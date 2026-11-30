@@ -22,6 +22,11 @@ set word-diff = false
 set diff-highlight = true
 # Match GitHub's "Hide whitespace changes" behavior by default.
 set ignore-space = some
+# Long diff lines are cut at the window edge by default, hiding the end of the
+# change. tigrc(5) calls it incompatible with line numbers; the diff, log,
+# stage and pager views here keep them off. Toggle at runtime with
+# `:toggle wrap-lines`.
+set wrap-lines = yes
 
 set refresh-mode = auto
 
