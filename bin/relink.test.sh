@@ -26,36 +26,25 @@
 
 set -u
 
-DIR=$(mktemp -d)
+# shellcheck source=bin/test-lib.sh
+. "$(dirname "$0")/test-lib.sh" || exit 2
+
+test_tmpdir
+DIR=$TEST_TMPDIR
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # The caller's PATH, for the relink runs below to prepend their stub to. `unit`
 # changes PATH only inside its subshell, so $PATH would do as well -- but the
 # linter cannot tell, and flags every later read of it (SC2031).
 BASE_PATH=$PATH
-fails=0
-trap 'rm -rf "$DIR"' EXIT
 
-ok() { printf 'ok   %s\n' "$1"; }
-fail() {
-  printf 'FAIL %s\n' "$1"
-  [ -z "${2-}" ] || printf '     %s\n' "$2"
-  fails=$((fails + 1))
-}
-eq() { # <name> <want> <got>
-  if [ "$2" = "$3" ]; then ok "$1"; else fail "$1" "want [$2], got [$3]"; fi
-}
-has() { # <name> <haystack> <needle>
-  case "$2" in
-    *"$3"*) ok "$1" ;;
-    *) fail "$1" "missing: $3" ;;
-  esac
-}
-lacks() { # <name> <haystack> <needle>
-  case "$2" in
-    *"$3"*) fail "$1" "present: $3" ;;
-    *) ok "$1" ;;
-  esac
-}
+# The suite's own vocabulary, kept as names over test-lib's checks so every
+# verdict reaches test_summary. ok/fail are for a condition an `if` already
+# decided; fail's optional second argument is shown as what was found.
+ok() { assert_eq "$1" pass pass; }
+fail() { assert_eq "$1" pass "fail${2:+: $2}"; }
+eq() { assert_eq "$@"; }              # <name> <want> <got>
+has() { assert_contains "$@"; }       # <name> <haystack> <needle>
+lacks() { assert_not_contains "$@"; } # <name> <haystack> <needle>
 # The whole tree, with each link's target, so "nothing changed" means it.
 # .cache is pruned: under amd64 emulation on Apple Silicon (bin/test-in-docker
 # with TEST_DOCKER_PLATFORM=linux/amd64)
@@ -172,6 +161,7 @@ mkdir -p "$B" "$H/a" "$H/b"
 printf 'old-backup\n' >"$B/settings.json"
 printf 'first\n' >"$H/a/settings.json"
 printf 'second\n' >"$H/b/settings.json"
+# shellcheck disable=SC2329 # invoked by name through `unit`
 two_backups() {
   link_with_backup "$R/rc" "$H/a/settings.json"
   link_with_backup "$R/rc" "$H/b/settings.json"
@@ -189,6 +179,7 @@ printf 'old-rc\n' >"$DIR/case/old-checkout/rc"
 ln -s "$DIR/case/old-checkout/rc" "$H/.drifted"
 printf 'mine\n' >"$H/.real"
 before=$(snapshot "$DIR/case")
+# shellcheck disable=SC2329 # invoked by name through `unit`
 check_all() {
   LINK_DRIFT=0
   LINK_CHECK=1 link_with_backup "$R/rc" "$H/.ok"
@@ -628,9 +619,4 @@ else
   eq "an unreadable config leaves no temp file" "" "$(find "$SC" -name 'config.tmp')"
 fi
 
-if [ "$fails" -eq 0 ]; then
-  echo "all tests passed"
-else
-  echo "$fails failure(s)"
-  exit 1
-fi
+test_summary
