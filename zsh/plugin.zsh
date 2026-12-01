@@ -53,7 +53,7 @@ zinit ice ver"559fee48bb74b75cec8b9887f8f3e046f01d5d8f"
 zinit light chrissicool/zsh-256color
 
 # zsh theme (renders the prompt, cannot be deferred)
-zinit ice ver"d05a1b00f9a61f9578bf9dc19b8451942dde8734"
+zinit ice ver"50a35cc8d9f1488d18fb8aea6cddcfc31189cc9f"
 zinit light romkatv/powerlevel10k # see ./zsh/.p10k.zsh
 
 # --- Deferred (loaded after first prompt via `wait lucid`) ---
