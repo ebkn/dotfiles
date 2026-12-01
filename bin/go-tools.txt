@@ -5,7 +5,7 @@
 #
 # <module> <version> <github repo> <branch> <package>...
 # {X.Y} in a branch is the release's own major.minor.
-golang.org/x/tools v0.52.0 golang/tools master golang.org/x/tools/...
+golang.org/x/tools v0.53.0 golang/tools master golang.org/x/tools/...
 golang.org/x/tools/gopls v0.24.0 golang/tools gopls-release-branch.{X.Y} golang.org/x/tools/gopls
 github.com/cweill/gotests v1.9.0 cweill/gotests develop github.com/cweill/gotests/...
 github.com/mattn/efm-langserver v0.0.57 mattn/efm-langserver master github.com/mattn/efm-langserver
@@ -18,4 +18,4 @@ github.com/cloudspannerecosystem/spanner-cli v0.11.2 cloudspannerecosystem/spann
 github.com/aquasecurity/tfsec v1.28.14 aquasecurity/tfsec master github.com/aquasecurity/tfsec/cmd/tfsec
 github.com/terraform-linters/tflint v0.66.0 terraform-linters/tflint master github.com/terraform-linters/tflint
 mvdan.cc/gofumpt v0.12.0 mvdan/gofumpt master mvdan.cc/gofumpt
-tailscale.com v1.104.7 tailscale/tailscale release-branch/{X.Y} tailscale.com/cmd/tailscale tailscale.com/cmd/tailscaled
+tailscale.com v1.106.0 tailscale/tailscale release-branch/{X.Y} tailscale.com/cmd/tailscale tailscale.com/cmd/tailscaled
