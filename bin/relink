@@ -36,6 +36,16 @@ if [ "$LINK_DRIFT" != "1" ]; then
 fi
 
 printf "\n"
+# Drop whatever is already waiting on the terminal before asking. update-all
+# runs this after many minutes of brew, nvim and npm, and a stray Enter pressed
+# meanwhile (or a reply some tool provoked from the terminal) sat in the input
+# buffer: the read below took it as the answer and printed "skipped." without
+# waiting. -n reads in non-canonical mode, so a fragment without a newline is
+# drained too; the loop ends on the 1-second timeout, which bash 3.2 accepts
+# (it has no fractional -t). Only on a terminal: piped answers are meant.
+if [ -t 0 ]; then
+  while read -r -s -t 1 -n 1024 _; do :; done
+fi
 printf "Create/fix the links above? Existing files are backed up to %s [y/N] " "$BACKUP_DIR"
 read -r reply
 case "$reply" in

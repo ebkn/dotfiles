@@ -14,7 +14,8 @@
 #   - a missing source is a warning and exit 0, so a setup run carries on;
 #   - LINK_CHECK=1 reports and touches nothing, a dangling link included;
 #   - every source link_dotfiles names exists, and one apply leaves no drift;
-#   - relink applies only on an explicit yes, never calls launchctl, and an
+#   - relink applies only on an explicit yes -- at a terminal, one typed after
+#     the question, not input already waiting -- never calls launchctl, and an
 #     apply that left a link missing or wrong exits non-zero rather than saying
 #     "done.";
 #   - ensure_ssh_base_include leaves the shared ssh defaults applying to every
@@ -338,6 +339,36 @@ eq "a failed apply leaves the file in the way intact" "mine" "$(cat "$RH/.tigrc"
 eq "a failed apply still runs to the end: the last link is created" \
   "$REPO/root/.agents/skills/retrospective/session-review" "$(readlink "$RH/.local/bin/session-review")"
 eq "a failed apply still creates the links it can" "$REPO/.tmux.conf" "$(readlink "$RH/.tmux.conf")"
+
+# At a terminal, the answer is what is typed after the question. update-all
+# runs relink after minutes of brew, nvim and npm, and an Enter pressed in that
+# time waited in the tty's input buffer: the read took it as the answer and
+# printed "skipped." without waiting. Only a pty shows it -- piped stdin is the
+# answer by design. `script` differs between BSD (macOS) and util-linux (CI),
+# so probe it as the tmux suites do. The Enter goes in at once, while relink
+# still surveys; the y only once the question is on screen. The typist stays
+# on the pipe until relink has answered, because script ends its session when
+# its stdin closes. (macOS script refuses a FIFO for stdin, so a pipe it is.)
+if script -q /dev/null echo probe 2>/dev/null | grep -q probe; then
+  in_pty() { script -q /dev/null "$@"; }
+else
+  in_pty() { script -qec "$*" /dev/null; }
+fi
+rm -rf "$RH"
+mkdir -p "$RH"
+: >"$DIR/pty.log"
+# shellcheck disable=SC2094 # the typist reads the screen relink writes, on purpose
+{
+  printf '\n'
+  wait_until 20 grep -q 'y/N' "$DIR/pty.log"
+  printf 'y\n'
+  wait_until 20 grep -qE 'done\.|skipped\.' "$DIR/pty.log"
+} 2>/dev/null | in_pty env HOME="$RH" BACKUP_DIR="$RH/backup" DOTFILES_DIR="$REPO" \
+  PATH="$DIR/lstub:$BASE_PATH" "$REPO/bin/relink" >"$DIR/pty.log" 2>&1
+lacks "at a terminal, an Enter typed before the question does not answer it" \
+  "$(cat "$DIR/pty.log")" "skipped."
+has "and the y typed after it applies the links" "$(cat "$DIR/pty.log")" "done."
+eq "so the links are created" "$REPO/.tmux.conf" "$(readlink "$RH/.tmux.conf")"
 
 rm -rf "$RH"
 mkdir -p "$RH"
