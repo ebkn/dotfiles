@@ -284,6 +284,18 @@ assert_contains "ctrl-o on a tab row is refused" "$out" "^o answers an agent row
 out=$(WEZTERM_PANE=4 agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting")
 assert_contains "ctrl-o from a tab with no tmux session is refused" "$out" "shows no tmux session"
 
+# tmux-agents failing must not leave ctrl-o a dead key: an empty transform does
+# nothing in fzf. A second sibling directory whose tmux-agents always fails.
+broken="$work/broken"
+mkdir -p "$broken"
+ln -s "$repo/bin/agent-sidebar" "$broken/agent-sidebar"
+ln -s "$bin/tmux-agent-view" "$broken/tmux-agent-view"
+printf '#!/bin/sh\nexit 1\n' >"$broken/tmux-agents"
+chmod +x "$broken/tmux-agents"
+out=$("$broken/agent-sidebar" --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting")
+assert_eq "ctrl-o says so when tmux-agents cannot be asked" \
+  "change-header(^o: could not ask tmux-agents whether that agent is blocked)" "$out"
+
 # Asked from BETA's sidebar about an agent in ALPHA: the popup belongs on the
 # client in front of you, not on the agent's own -- with both in one tab the
 # two answers would be the same client and the case could not tell them apart.
