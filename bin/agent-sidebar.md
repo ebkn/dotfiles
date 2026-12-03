@@ -145,8 +145,15 @@ The WezTerm fixture lists tab 1's **sidebar pane first**, so a version that took
 "the first pane of the tab" as the tab's own picks the sidebar; removing the
 sidebar filter fails three cases. The snapshot cases count `wezterm cli list`
 calls, because a second sidebar rebuilding within a tick shows up nowhere else.
-The last section runs the sidebar in a pane and presses enter and esc, then
-asserts the pane is still alive: that it does not exit is the feature.
+The last section runs the sidebar in a pane, presses enter and esc, and asserts
+**the same fzf pid** is still running: that it does not exit is the feature, and
+a live pane cannot show it, since the script restarts fzf in a loop. Confirmed
+by binding enter to `accept`: the pane survives, the pid changes, the case fails.
+
+ctrl-o is asked from **beta's** sidebar about an agent in **alpha**, so "the
+client in front of you" and "the agent's own client" are different answers.
+The lock cases age the lock past ten ticks while the snapshot is not, which is
+the case a lock judged by the snapshot's age never reaped.
 
 `AGENT_SIDEBAR_REFRESH` shortens or (in the suite) lengthens the tick
 (`bin/testing.md` rule 2).

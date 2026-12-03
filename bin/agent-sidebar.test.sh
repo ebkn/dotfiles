@@ -100,6 +100,8 @@ tmux new-session -d -s remote -n r-main "$IDLE"
 ssh_pane=$(pane_of remote:r-main)
 tmux set-option -p -t "$ssh_pane" @ssh_host box
 tmux set-option -p -t "$ssh_pane" @ssh_my_machine 1
+# A second window, so going to the remote agent has a window to move away from.
+tmux new-window -d -t remote -n r-other "$IDLE"
 # gamma: an agent in a session no tab shows.
 tmux new-session -d -s gamma -n g-main "$IDLE"
 agent gamma:g-main busy 10
@@ -128,16 +130,22 @@ assert_status "fixture: three clients attached" 0 wait_until 10 client_count 3
 alpha_tty=$(tty_of alpha)
 beta_tty=$(tty_of beta)
 remote_tty=$(tty_of remote)
-alpha_client=$(tmux list-clients -F '#{client_session} #{client_name}' | awk '$1 == "alpha" { print $2 }')
+
+beta_client=$(tmux list-clients -F '#{client_session} #{client_name}' | awk '$1 == "beta" { print $2 }')
 
 # Two WezTerm windows. Tab 1 carries a sidebar (pane 10) beside its real pane,
 # listed FIRST, so "the first pane of the tab" alone would pick the sidebar.
+# Tab 4 is a plain shell tab: no tmux client has its tty, which is a regular
+# file here so that what --go writes to it can be read back.
+plain_tty="$work/tty4"
+: >"$plain_tty"
 cat >"$work/wez.json" <<JSON
 [
   {"window_id": 0, "tab_id": 1, "pane_id": 10, "title": "agent-sidebar", "tty_name": "/dev/null"},
   {"window_id": 0, "tab_id": 1, "pane_id": 1, "title": "alpha-title", "tty_name": "$alpha_tty"},
   {"window_id": 0, "tab_id": 2, "pane_id": 2, "title": "beta-title", "tty_name": "$beta_tty"},
-  {"window_id": 1, "tab_id": 3, "pane_id": 3, "title": "remote-title", "tty_name": "$remote_tty"}
+  {"window_id": 1, "tab_id": 3, "pane_id": 3, "title": "remote-title", "tty_name": "$remote_tty"},
+  {"window_id": 1, "tab_id": 4, "pane_id": 4, "title": "plain-title", "tty_name": "$plain_tty"}
 ]
 JSON
 
@@ -158,6 +166,7 @@ A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy
 T|2|2|$beta_tty||||
 H|||||||
 T|3|3|$remote_tty||||
+T|4|4|$plain_tty||||
 H|||||||
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|asking
 H|||||||
@@ -185,12 +194,36 @@ sed -i.bak '1s/.*/0/' "$snap"
 AGENT_SIDEBAR_TAB=2 agent-sidebar --rows >/dev/null
 assert_eq "a stale snapshot is rebuilt" "$((before + 1))" "$(lists)"
 
-sed -i.bak '1s/.*/'"$(($(date +%s) - 120))"'/' "$snap"
-mkdir "$TMPDIR/agent-sidebar-$UID/lock"
+lock="$TMPDIR/agent-sidebar-$UID/lock"
+stale_snapshot() { sed -i.bak '1s/.*/'"$(($(date +%s) - 120))"'/' "$snap"; }
+take_lock() { # <age in seconds>
+  mkdir "$lock"
+  echo "$(($(date +%s) - $1))" >"$lock/at"
+}
+
+stale_snapshot
+take_lock 5
 before=$(lists)
 AGENT_SIDEBAR_TAB=2 agent-sidebar --rows >/dev/null
 assert_eq "while another sidebar holds the lock, the old snapshot is served" "$before" "$(lists)"
-rmdir "$TMPDIR/agent-sidebar-$UID/lock"
+assert_status "and that lock is left alone" 0 test -d "$lock"
+
+# The lock is aged by its own stamp: 1000s is past ten ticks of 60s, and the
+# snapshot (120s) is not -- judged by the snapshot, it would never be reaped.
+rm -rf "$lock"
+take_lock 1000
+AGENT_SIDEBAR_TAB=2 agent-sidebar --rows >/dev/null
+assert_status "a lock left by a builder that died is removed" 1 test -d "$lock"
+before=$(lists)
+AGENT_SIDEBAR_TAB=2 agent-sidebar --rows >/dev/null
+assert_eq "so the next sidebar rebuilds" "$((before + 1))" "$(lists)"
+
+rm -f "$snap"
+take_lock 5
+out=$(AGENT_SIDEBAR_TAB=2 agent-sidebar --rows)
+assert_contains "with no snapshot at all, a held lock does not leave the list empty" "$out" "beta-title"
+assert_status "and the unlocked build does not release the holder's lock" 0 test -d "$lock"
+rm -rf "$lock"
 
 # --- enter -------------------------------------------------------------------
 
@@ -208,6 +241,25 @@ assert_eq "an agent row brings its own tmux window forward" \
 assert_contains "and raises the tab showing its session" "$(cat "$work/wez.log")" "activate-tab --tab-id 1"
 tmux select-window -t alpha:a-main
 
+# Tab 4 is in the other WezTerm window. activate-tab alone switches tabs inside
+# that window without raising it; the user var written to its tty is what makes
+# wezterm.lua raise the window.
+: >"$work/wez.log"
+agent-sidebar --go "T|4|4|$plain_tty||||" >/dev/null
+assert_contains "a tab in another window is raised" "$(cat "$work/wez.log")" "activate-tab --tab-id 4"
+assert_contains "and its window is asked to come forward" \
+  "$(cat "$plain_tty")" $'\033]1337;SetUserVar=focus_window='
+
+# The remote agent's row, exactly as the list built it.
+remote_key=$(awk -F'|' '$5 == "box"' <<<"$keys")
+ssh_win=$(tmux display-message -p -t "$ssh_pane" '#{window_id}')
+tmux select-window -t remote:r-other
+: >"$work/wez.log"
+agent-sidebar --go "$remote_key" >/dev/null
+assert_eq "a remote agent's row brings forward the local window holding its ssh connection" \
+  "$ssh_win" "$(tmux display-message -p -t remote: '#{window_id}')"
+assert_contains "in the tab showing that session" "$(cat "$work/wez.log")" "activate-tab --tab-id 3"
+
 : >"$work/wez.log"
 out=$(agent-sidebar --go "A|||||@1|%1|busy")
 assert_contains "an agent no tab shows is refused, saying why" "$out" "no tab shows that session"
@@ -222,15 +274,27 @@ assert_eq "a heading does nothing" "" "$out$(cat "$work/wez.log")"
 out=$(agent-sidebar --answer "A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy")
 assert_contains "ctrl-o on a busy agent is refused with tmux-agents' reason" "$out" "not waiting on you"
 
-out=$(agent-sidebar --answer "A|3|3|$remote_tty|box|@1|$ssh_pane|asking")
-assert_contains "ctrl-o on a remote agent is refused" "$out" "remote"
-assert_status "and neither opened a view" 1 test -s "$work/view.log"
+out=$(agent-sidebar --answer "$remote_key")
+assert_eq "ctrl-o on a remote agent is refused with tmux-agents' reason" \
+  "change-header(ctrl-o: a remote agent cannot be answered here yet)" "$out"
 
-agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting" >/dev/null
+out=$(agent-sidebar --answer "T|1|1|$alpha_tty||||")
+assert_contains "ctrl-o on a tab row is refused" "$out" "^o answers an agent row"
+
+out=$(WEZTERM_PANE=4 agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting")
+assert_contains "ctrl-o from a tab with no tmux session is refused" "$out" "shows no tmux session"
+
+# Asked from BETA's sidebar about an agent in ALPHA: the popup belongs on the
+# client in front of you, not on the agent's own -- with both in one tab the
+# two answers would be the same client and the case could not tell them apart.
+WEZTERM_PANE=2 agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting" >/dev/null
 assert_status "ctrl-o on a blocked agent opens the view" 0 wait_until 5 test -s "$work/view.log"
-assert_eq "on this tab's client, at that agent" "open $alpha_client $a_other_win $a_other_pane" "$(cat "$work/view.log")"
+# Exact, and the only line: the refusals above ran first, so a run-shell -b
+# that one of them should not have started would be here too.
+assert_eq "on this tab's client, at that agent, and nothing else was opened" \
+  "open $beta_client $a_other_win $a_other_pane" "$(cat "$work/view.log")"
 assert_contains "and hands focus to this tab's pane, where the popup is" \
-  "$(cat "$work/wez.log")" "activate-pane-direction --pane-id 10 Right"
+  "$(cat "$work/wez.log")" "activate-pane-direction --pane-id 2 Right"
 
 # --- the sidebar itself: real fzf, in a pane ----------------------------------
 
@@ -252,10 +316,21 @@ logged() {
   case "$(cat "$work/wez.log")" in *"$1"*) return 0 ;; esac
   return 1
 }
+# The fzf process, not the pane: the script restarts fzf in a loop if it ever
+# exits, so a live pane proves nothing about enter and esc. The same pid
+# before and after does.
+# Found by its arguments, which name this suite's linked script: the pane's
+# pid is tmux's shell, not the script's, and other suites run their own fzf in
+# the same container.
+fzf_pid() {
+  ps -A -o pid= -o args= | awk -v me="$bin/agent-sidebar --rows" '$2 == "fzf" && index($0, me) { print $1 }'
+}
+before_pid=$(fzf_pid)
 tmux send-keys -t side Enter
 assert_status "enter on the starting row raises this tab" 0 wait_until 5 logged "activate-tab --tab-id 1"
 tmux send-keys -t side Escape
 assert_status "esc hands focus back to this tab's pane" 0 wait_until 5 logged "activate-pane-direction --pane-id 10 Right"
-assert_eq "and the sidebar is still running after both" "0" "$(tmux display-message -p -t side '#{pane_dead}')"
+assert_status "fixture: fzf was found" 1 test -z "$before_pid"
+assert_eq "and the same fzf is still running after both" "$before_pid" "$(fzf_pid)"
 
 test_summary
