@@ -129,7 +129,7 @@ build_rows() {
 # The first line is the epoch it was built at; date has 1s resolution, which is
 # enough against a REFRESH of seconds.
 refresh_snapshot() {
-  local now built tmp
+  local now built tmp locked own_lock=""
   now=$(date +%s)
   built=""
   if [ -f "$snapshot" ]; then
@@ -142,13 +142,21 @@ refresh_snapshot() {
   if ! mkdir "$cache_dir/lock" 2>/dev/null; then
     # A lock older than ten ticks belongs to a builder that died holding it.
     # Removed here and taken next time, so a crash costs one tick, not forever.
-    if [ $((now - built)) -gt $((10 * ${REFRESH%.*} + 10)) ]; then
-      rmdir "$cache_dir/lock" 2>/dev/null || true
+    # Aged by the stamp its taker wrote, not by the snapshot: a snapshot can be
+    # old while a live builder is a moment into replacing it. A lock with no
+    # stamp yet was taken an instant ago.
+    locked=""
+    IFS= read -r locked <"$cache_dir/lock/at" 2>/dev/null || true
+    case $locked in '' | *[!0-9]*) locked=$now ;; esac
+    if [ $((now - locked)) -gt $((10 * ${REFRESH%.*} + 10)) ]; then
+      rm -rf "$cache_dir/lock"
     fi
     [ "$built" -gt 0 ] && return 0
     # No snapshot at all yet: build one unlocked rather than show nothing.
   else
-    trap 'rmdir "$cache_dir/lock" 2>/dev/null || true' EXIT
+    own_lock=1
+    printf '%s\n' "$now" >"$cache_dir/lock/at"
+    trap 'rm -rf "$cache_dir/lock"' EXIT
   fi
 
   tmp=$(mktemp "$cache_dir/snapshot.XXXXXX")
@@ -159,8 +167,12 @@ refresh_snapshot() {
   # rename(2) is atomic, so a reader sees the old snapshot or the new one,
   # never a half-written file.
   mv -f "$tmp" "$snapshot"
-  rmdir "$cache_dir/lock" 2>/dev/null || true
-  trap - EXIT
+  # Only the taker's own lock: an unlocked build (no snapshot yet) must not
+  # release a lock another sidebar holds.
+  if [ -n "$own_lock" ]; then
+    rm -rf "$cache_dir/lock"
+    trap - EXIT
+  fi
 }
 
 # render [pos] — the snapshot, with this tab's row marked. With `pos`, prints
@@ -237,6 +249,12 @@ answer() {
   verdict=$("$agents" --answer-check "$host|$twin|$tpane|$state" 2>/dev/null) || true
   case $verdict in
     print*) ;;
+    '')
+      # tmux-agents failed or vanished: an empty transform does nothing at all,
+      # which reads as a dead key.
+      printf 'change-header(^o: could not ask tmux-agents whether that agent is blocked)\n'
+      return 0
+      ;;
     *)
       # Already a change-header(...) naming the reason.
       printf '%s\n' "$verdict"
