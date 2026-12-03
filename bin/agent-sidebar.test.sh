@@ -308,6 +308,15 @@ assert_eq "on this tab's client, at that agent, and nothing else was opened" \
 assert_contains "and hands focus to this tab's pane, where the popup is" \
   "$(cat "$work/wez.log")" "activate-pane-direction --pane-id 2 Right"
 
+# From tab 1, the one whose fixture lists its sidebar FIRST: taking "the first
+# pane of this tab" without skipping sidebars would find the sidebar's tty,
+# which no tmux client has, and refuse.
+: >"$work/view.log"
+alpha_client=$(tmux list-clients -F '#{client_session} #{client_name}' | awk '$1 == "alpha" { print $2 }')
+WEZTERM_PANE=10 agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting" >/dev/null
+assert_status "ctrl-o from a tab with a sidebar skips it to find the client" 0 wait_until 5 test -s "$work/view.log"
+assert_eq "and opens on that tab's client" "open $alpha_client $a_other_win $a_other_pane" "$(cat "$work/view.log")"
+
 # --- the sidebar itself: real fzf, in a pane ----------------------------------
 
 # Run in a pane of its own session, so its screen can be read. remain-on-exit
