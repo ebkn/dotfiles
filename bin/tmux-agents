@@ -596,9 +596,10 @@ render_list() {
       # and one would end it — the same trap session-review documents for jq.)
       if (fmt == "tsv") {
         # key, glyph, age, host, session, window_id, window_name, label, note,
-        # pane_id, state. The key belongs to this script (its layout is read by
-        # resolve_jump and answer_verdict here), so every part of it a reader
-        # needs is a field of its own too: a reader must never split the key.
+        # pane_id, state. The key layout is read by resolve_jump and
+        # answer_verdict here and composed by agent-sidebar answer() for
+        # --answer-check, so every part of it a reader needs is a field of its
+        # own too: no reader has to split the key.
         # The glyph keeps its padding to two cells, so the narrow-glyph rule
         # stays here and in agent-state.sh rather than in every reader.
         printf "%s\t%s\t%s|%s|%s|%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \

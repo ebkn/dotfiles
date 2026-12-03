@@ -151,8 +151,9 @@ refresh_snapshot() {
   mkdir -p "$cache_dir"
   if ! mkdir "$cache_dir/lock" 2>/dev/null; then
     # A lock older than ten ticks plus ten seconds belongs to a builder that
-    # died holding it. Removed here and taken next time, so a crash costs one
-    # tick, not forever. The ten seconds are a floor: ${REFRESH%.*} is 0 for a
+    # died holding it. Removed here and taken next time, so a crash freezes
+    # every sidebar on the old list for that long (~30s at REFRESH=2), not
+    # forever. The ten seconds are a floor: ${REFRESH%.*} is 0 for a
     # sub-second REFRESH, and without them a live builder's lock would be
     # reaped the moment another sidebar looked.
     # Aged by the stamp its taker wrote, not by the snapshot: a snapshot can be
@@ -259,6 +260,9 @@ answer() {
     printf 'change-header(^o answers an agent row, not a tab)\n'
     return 0
   fi
+  # tmux-agents' key layout, composed here (tmux-agents.md, `--actors`). On a
+  # remote row twin/tpane are the LOCAL ssh pane; answer_verdict reads only
+  # host and state, so that does not matter while remote rows are refused.
   verdict=$("$agents" --answer-check "$host|$twin|$tpane|$state" 2>/dev/null) || true
   case $verdict in
     print*) ;;

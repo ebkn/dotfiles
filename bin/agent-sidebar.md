@@ -73,7 +73,8 @@ it was built at:
   one or the new one, never half;
 - a lock older than ten ticks plus ten seconds (aged by the stamp its taker
   wrote) belongs to a builder that died holding it and is removed, so a crash
-  costs one tick, not the sidebar. The ten seconds are a floor for a
+  freezes every sidebar on the old list for that long — about 30s at the
+  default `REFRESH` of 2 — not forever. The ten seconds are a floor for a
   sub-second `REFRESH`, whose whole-second part is 0.
 
 Nothing in the snapshot depends on which tab asks; each sidebar adds only its
