@@ -140,6 +140,9 @@ link_dotfiles() {
   # sibling of $0, because the hop between them runs under `tmux run-shell`,
   # which uses the tmux server's $PATH rather than the caller's.
   link_with_backup "${DOTFILES_DIR}/bin/tmux-agent-view" "${HOME}/.local/bin/tmux-agent-view"
+  # Same directory again: agent-sidebar finds tmux-agents and tmux-agent-view
+  # as siblings of $0. wezterm.lua starts it by name from ~/.local/bin.
+  link_with_backup "${DOTFILES_DIR}/bin/agent-sidebar" "${HOME}/.local/bin/agent-sidebar"
   link_with_backup "${DOTFILES_DIR}/bin/tmux-cheatsheet" "${HOME}/.local/bin/tmux-cheatsheet"
   link_with_backup "${DOTFILES_DIR}/bin/tmux-tig" "${HOME}/.local/bin/tmux-tig"
   link_with_backup "${DOTFILES_DIR}/bin/tmux-open-github" "${HOME}/.local/bin/tmux-open-github"

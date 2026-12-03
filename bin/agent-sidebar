@@ -1,0 +1,333 @@
+#!/bin/bash
+# agent-sidebar: an always-on, clickable list of every WezTerm tab in every
+# window, with the Claude Code agents each tab's tmux session holds nested under
+# it. Runs in a narrow pane wezterm.lua splits off the left of every tab
+# (SUPER+b toggles it, SUPER+e moves focus in and out).
+#
+# Usage:
+#   agent-sidebar                 the sidebar itself (fzf, never exits on its own)
+#   agent-sidebar --rows          fzf reload: the list, marked for this tab
+#   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
+#   agent-sidebar --answer <key>  ctrl-o: answer a blocked agent here
+#   agent-sidebar --focus-main    esc: hand focus back to this tab's pane
+#
+# Every tab has a sidebar of its own, because WezTerm splits panes inside a tab
+# and has no window-level one. So the expensive half — reading WezTerm, tmux and
+# every agent — is done once per REFRESH for all of them, into a snapshot file
+# the others only read; each sidebar adds just its own "you are here" mark. See
+# bin/agent-sidebar.md.
+
+set -eo pipefail
+
+readonly TAB=$'\t'
+# The pane title, and how wezterm.lua and every other sidebar tell a sidebar
+# pane from a tab's real one. It must never contain the 🛑 glyph:
+# wezterm.lua counts that glyph across every pane title.
+readonly TITLE='agent-sidebar'
+# Seconds between refreshes. Overridable for the test (bin/testing.md rule 2).
+readonly REFRESH=${AGENT_SIDEBAR_REFRESH:-2}
+readonly HINT='⏎ go  ^o answer  esc back'
+
+self=$0
+case $self in
+  */*) ;;
+  *) self=$(command -v -- "$self") ;;
+esac
+self="$(cd "$(dirname "$self")" && pwd)/$(basename "$self")"
+bindir=$(dirname "$self")
+agents="$bindir/tmux-agents"
+view="$bindir/tmux-agent-view"
+
+cache_dir="${TMPDIR:-/tmp}"
+cache_dir="${cache_dir%/}/agent-sidebar-$UID"
+snapshot="$cache_dir/snapshot"
+
+# --no-auto-start: without it the CLI tries to START a mux server before giving
+# up, 3s on a host with no WezTerm (bin/tmux-agents.md, "Jumping to a tab").
+wez() { wezterm cli --no-auto-start "$@"; }
+
+# --- build the snapshot -------------------------------------------------------
+
+# build_rows — every tab and its agents, one fzf row each: a hidden key, a tab,
+# then what is shown. Shared by every sidebar, so nothing here may depend on
+# which tab is asking.
+#
+# Key: kind|tab|wezterm pane|tty|host|tmux window|tmux pane|state
+#   H  a heading, which does nothing
+#   T  a tab
+#   A  an agent; for a remote one, the tmux window/pane are the LOCAL pane
+#      holding its ssh connection, since that is what a jump can focus
+build_rows() {
+  local panes clients ssh actors
+  panes=$(wez list --format json 2>/dev/null) || panes='[]'
+  # client_tty is the tty WezTerm reports for the tab's pane: the link between
+  # a tab and the tmux session it shows (as in tmux-agents' resolve_jump).
+  clients=$(tmux -u list-clients -F $'#{client_tty}\t#{client_session}' 2>/dev/null) || true
+  ssh=$(tmux -u list-panes -a -F $'#{@ssh_host}\t#{session_name}\t#{window_id}\t#{pane_id}' 2>/dev/null) || true
+  actors=$("$agents" --actors 2>/dev/null) || true
+
+  jq -r --arg me "$TITLE" --arg clients "$clients" --arg ssh "$ssh" --arg actors "$actors" '
+    def lines($s): $s | split("\n") | map(select(length > 0) | split("\t"));
+    def uniq: reduce .[] as $x ([]; if any(.[]; . == $x) then . else . + [$x] end);
+    def lpad4: ("    " + tostring) | .[-4:];
+    def esc: "\u001b";
+    def dim($s): esc + "[2m" + $s + esc + "[0m";
+
+    (lines($clients) | map({(.[0]): .[1]}) | add // {}) as $session_of_tty
+    | lines($actors) as $actors
+    | (lines($ssh) | map(select(.[0] != ""))) as $ssh_panes
+
+    # One row per tab: the first pane in it that is not a sidebar.
+    | [.[] | select(.title != $me)] as $panes
+    | ($panes | map(.tab_id) | uniq) as $tab_ids
+    | [$tab_ids[] as $t | $panes | map(select(.tab_id == $t)) | .[0]
+       | . + {session: ($session_of_tty[.tty_name] // "")}] as $tabs
+    | ($tabs | map(select(.session != "") | {(.session): .}) | add // {}) as $tab_of_session
+
+    | def agent($a; $tab; $twin; $tpane):
+        ($a[0] | split("|")) as $k
+        | ([ "A", ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
+             ($tab.tty_name // ""), $k[0], $twin, $tpane, $k[3] ] | join("|"))
+          + "\t    " + (if $a[1] == "▶" then "▶ " else $a[1] end)
+          + " " + ($a[2] | lpad4) + " "
+          + (if $a[7] != "" then $a[7] else $a[6] end)
+          + (if $a[8] != "" then "  " + dim($a[8]) else "" end);
+
+    ($tabs | map(.window_id) | uniq) as $windows
+    | [ ($windows | to_entries[]) as $w
+        | (if ($windows | length) > 1
+           then "H|||||||\t" + dim("── window \($w.key + 1) ──") else empty end),
+          ( $tabs[] | select(.window_id == $w.value) as $tab
+            | ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
+                 "", "", "", "" ] | join("|")) + "\t  " + $tab.title,
+              ( $actors[] | select(.[3] == "" and $tab.session != "" and .[4] == $tab.session)
+                | agent(.; $tab; .[5]; (.[0] | split("|") | .[2])) ) )
+      ]
+    # Agents on another machine, under their host: which ssh tab shows which
+    # remote session is not known here, so a jump goes to the first local pane
+    # connected to that host, as prefix + a does. (No apostrophes in this
+    # program: it is one single-quoted shell string.)
+    + [ ($actors | map(select(.[3] != "")) | map(.[3]) | uniq)[] as $host
+        | ($ssh_panes | map(select(.[0] == $host)) | .[0]) as $sp
+        | "H|||||||\t" + dim("≫ " + $host),
+          ( $actors[] | select(.[3] == $host)
+            | agent(.; ($tab_of_session[$sp[1] // ""] // {}); ($sp[2] // ""); ($sp[3] // "")) ) ]
+    # Agents in a session no tab shows: listed so nothing running is hidden,
+    # though there is nowhere to jump (C-q w attaches a tab to it).
+    + ( [ $actors[] | select(.[3] == "" and ($tab_of_session[.[4]] == null)) ] as $loose
+        | if ($loose | length) > 0
+          then [ "H|||||||\t" + dim("no tab") ]
+             + [ $loose[] | agent(.; {}; .[5]; (.[0] | split("|") | .[2])) ]
+          else [] end )
+    | .[]
+  ' <<<"$panes"
+}
+
+# refresh_snapshot — rebuild the shared snapshot if it is older than REFRESH.
+# Whoever finds it stale takes the lock (mkdir is atomic) and rebuilds; the
+# others read the old one rather than wait, which is at most one tick behind.
+# The first line is the epoch it was built at; date has 1s resolution, which is
+# enough against a REFRESH of seconds.
+refresh_snapshot() {
+  local now built tmp
+  now=$(date +%s)
+  built=""
+  if [ -f "$snapshot" ]; then
+    IFS= read -r built <"$snapshot" || true
+  fi
+  case $built in '' | *[!0-9]*) built=0 ;; esac
+  [ $((now - built)) -ge "${REFRESH%.*}" ] || return 0
+
+  mkdir -p "$cache_dir"
+  if ! mkdir "$cache_dir/lock" 2>/dev/null; then
+    # A lock older than ten ticks belongs to a builder that died holding it.
+    # Removed here and taken next time, so a crash costs one tick, not forever.
+    if [ $((now - built)) -gt $((10 * ${REFRESH%.*} + 10)) ]; then
+      rmdir "$cache_dir/lock" 2>/dev/null || true
+    fi
+    [ "$built" -gt 0 ] && return 0
+    # No snapshot at all yet: build one unlocked rather than show nothing.
+  else
+    trap 'rmdir "$cache_dir/lock" 2>/dev/null || true' EXIT
+  fi
+
+  tmp=$(mktemp "$cache_dir/snapshot.XXXXXX")
+  {
+    printf '%s\n' "$now"
+    build_rows
+  } >"$tmp"
+  # rename(2) is atomic, so a reader sees the old snapshot or the new one,
+  # never a half-written file.
+  mv -f "$tmp" "$snapshot"
+  rmdir "$cache_dir/lock" 2>/dev/null || true
+  trap - EXIT
+}
+
+# render [pos] — the snapshot, with this tab's row marked. With `pos`, prints
+# only the 1-based index of that row instead, for the cursor's start position.
+render() {
+  awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" '
+    BEGIN { OFS = FS }
+    NR == 1 { next }
+    {
+      n++
+      split($1, k, "|")
+      if (k[1] == "T" && k[2] == own) {
+        if (mode == "pos") { print n; exit }
+        sub(/^  /, "\033[1m▸ ", $2)
+        $2 = $2 "\033[0m"
+      }
+      if (mode != "pos") print
+    }
+  ' "$snapshot"
+}
+
+# --- actions ------------------------------------------------------------------
+
+# This tab's real pane: wezterm.lua splits the sidebar off as the leftmost
+# top-level pane, so the one to its right is it.
+focus_main() {
+  wez activate-pane-direction --pane-id "${WEZTERM_PANE:-}" Right >/dev/null 2>&1 || true
+}
+
+# go <key> — raise the row's tab, focus its pane, and for an agent bring its
+# tmux pane forward. Prints fzf actions: a refusal goes in the header, where it
+# is seen; success puts the hint back.
+go() {
+  local kind tab wpane tty host twin tpane state
+  IFS='|' read -r kind tab wpane tty host twin tpane state <<<"$1"
+  case $kind in
+    T | A) ;;
+    *) return 0 ;;
+  esac
+  if [ -z "$tab" ]; then
+    printf 'change-header(no tab shows that session — C-q w attaches one)\n'
+    return 0
+  fi
+  # The tmux side first, so the tab is already showing the agent when it is
+  # raised. select-window moves the session's current window, which is what
+  # this tab's client shows: one tab = one session, so no other tab changes.
+  if [ "$kind" = A ] && [ -n "$tpane" ]; then
+    tmux select-window -t "$twin" 2>/dev/null || true
+    tmux select-pane -t "$tpane" 2>/dev/null || true
+  fi
+  wez activate-tab --tab-id "$tab" >/dev/null 2>&1 || true
+  # Focus leaves the sidebar for the pane picked, as an IDE's file list does.
+  wez activate-pane --pane-id "$wpane" >/dev/null 2>&1 || true
+  # activate-tab never raises another OS window; the user-var handler in
+  # wezterm.lua does, for the window owning the tty this is written to. Same
+  # mechanism and value as tmux-agents' jump.
+  if [ -n "$tty" ] && [ -w "$tty" ]; then
+    printf '\033]1337;SetUserVar=focus_window=MQ==\007' >"$tty" 2>/dev/null || true
+  fi
+  printf 'change-header(%s)+clear-query\n' "$HINT"
+}
+
+# answer <key> — ctrl-o: open tmux-agent-view on a blocked agent, in a popup on
+# THIS tab's tmux client, then hand focus to it so the keys reach the popup.
+# Whether a row may be answered is tmux-agents' answer_verdict, asked through
+# --answer-check, so the sidebar cannot disagree with the picker about it.
+answer() {
+  local kind host twin tpane state verdict own_tty client
+  IFS='|' read -r kind _ _ _ host twin tpane state <<<"$1"
+  if [ "$kind" != A ]; then
+    printf 'change-header(^o answers an agent row, not a tab)\n'
+    return 0
+  fi
+  verdict=$("$agents" --answer-check "$host|$twin|$tpane|$state" 2>/dev/null) || true
+  case $verdict in
+    print*) ;;
+    *)
+      # Already a change-header(...) naming the reason.
+      printf '%s\n' "$verdict"
+      return 0
+      ;;
+  esac
+  own_tty=$(wez list --format json 2>/dev/null |
+    jq -r --arg me "${WEZTERM_PANE:-}" --arg t "$TITLE" '
+      (map(select((.pane_id | tostring) == $me)) | .[0].tab_id) as $tab
+      | map(select(.tab_id == $tab and .title != $t)) | .[0].tty_name // empty') || true
+  client=$(tmux -u list-clients -F $'#{client_tty}\t#{client_name}' 2>/dev/null |
+    awk -F"$TAB" -v t="$own_tty" '$1 == t { print $2; exit }') || true
+  if [ -z "$client" ]; then
+    printf 'change-header(^o: this tab shows no tmux session to answer in)\n'
+    return 0
+  fi
+  tmux run-shell -b "$view open $client $twin $tpane"
+  focus_main
+  printf 'change-header(%s)\n' "$HINT"
+}
+
+case ${1:-} in
+  --rows)
+    refresh_snapshot
+    render
+    exit 0
+    ;;
+  --go)
+    go "${2:-}"
+    exit 0
+    ;;
+  --answer)
+    answer "${2:-}"
+    exit 0
+    ;;
+  --focus-main)
+    focus_main
+    exit 0
+    ;;
+  '') ;;
+  *)
+    echo "usage: ${0##*/} [--rows | --go <key> | --answer <key> | --focus-main]" >&2
+    exit 2
+    ;;
+esac
+
+# --- the sidebar --------------------------------------------------------------
+
+# The title marks this pane as a sidebar for every other reader (see TITLE);
+# the user var is the same mark for wezterm.lua, which reads user vars without
+# a process. "MQ==" is base64 "1".
+printf '\033]2;%s\007' "$TITLE"
+printf '\033]1337;SetUserVar=agent_sidebar=MQ==\007'
+
+# This tab, for the mark. Exported: fzf's reload runs this script again.
+AGENT_SIDEBAR_TAB=$(wez list --format json 2>/dev/null |
+  jq -r --arg me "${WEZTERM_PANE:-}" 'map(select((.pane_id | tostring) == $me)) | .[0].tab_id // empty') || true
+export AGENT_SIDEBAR_TAB
+
+# The caller's FZF_DEFAULT_OPTS is tuned for picking files (.zshenv) and breaks
+# a key/display list quietly — see tmux-agents, which replaces it the same way.
+export FZF_DEFAULT_OPTS=
+unset FZF_DEFAULT_OPTS_FILE
+
+# fzf exits on nothing bound below, but if it ever does (a crash, a signal) the
+# pane would close and wezterm.lua would split a new one a second later. Looping
+# here keeps the same pane; the sleep keeps a broken fzf from spinning.
+while :; do
+  refresh_snapshot
+  pos=$(render pos)
+  # --track with --id-nth 1 keeps the cursor on the same row (by its key)
+  # across every reload, however rows come and go above it. --sync makes
+  # `start` wait for the first list, so pos() lands on this tab's row.
+  # /bin/bash for the bindings: fzf runs them through $SHELL otherwise, and
+  # `zsh -c` rebuilds PATH (tmux-agents.md, the transform trap).
+  render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
+    --id-nth=1 --track --sync \
+    --no-sort --layout=reverse --no-multi \
+    --info=hidden --no-scrollbar --prompt='  ' --pointer='▌' \
+    --header="$HINT" \
+    --with-shell='/bin/bash -c' \
+    --bind="start:pos(${pos:-1})" \
+    --bind="every($REFRESH):reload-sync($self --rows)" \
+    --bind="enter:transform($self --go {1})" \
+    --bind="left-click:transform($self --go {1})" \
+    --bind="double-click:ignore" \
+    --bind="ctrl-o:transform($self --answer {1})" \
+    --bind="esc:clear-query+execute-silent($self --focus-main)" \
+    --bind="ctrl-c:clear-query+execute-silent($self --focus-main)" \
+    --bind="ctrl-g:clear-query+execute-silent($self --focus-main)" \
+    --bind="ctrl-q:ignore" \
+    >/dev/null || true
+  sleep 1
+done

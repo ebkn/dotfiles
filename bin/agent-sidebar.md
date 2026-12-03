@@ -1,0 +1,152 @@
+# agent-sidebar
+
+An always-on list of every WezTerm tab in every window, with the Claude Code
+agents each tab's tmux session holds nested under it — the "open editors" pane of
+an IDE, for agents. Click a row (or move to it and press enter) and that tab is
+raised, in whichever window owns it, with the keyboard in it.
+
+| Key | Where | Does |
+| --- | --- | --- |
+| `SUPER+b` | anywhere | show / hide the sidebar in every tab |
+| `SUPER+e` | anywhere | keyboard into the sidebar, or back out of it |
+| click, `enter` | sidebar | go to that tab; on an agent row, its tmux window too |
+| `ctrl-o` | sidebar | answer a blocked agent in a popup on this tab (as `prefix + a`'s) |
+| `esc` | sidebar | back to this tab's pane |
+| typing | sidebar | filter the rows |
+
+```
+── window 1 ──
+▸ ▶ dotfiles              ← the tab this sidebar is in
+    🛑   3m dotfiles  Bash: rm -rf …
+    ▶    1m dotfiles [explore]
+  🟢 api-server
+    🟢  12m api-server
+── window 2 ──
+  ≫ 🟢estimate
+≫ mbp2022
+    ▶   40s estimate
+```
+
+The tab row is the tab's own title (what the tab bar shows), so a tab's glyphs
+read the same in both places. Rows come from `tmux-agents --actors`: the same
+ranking, glyphs and blocked set as `prefix + a`, laid out by tab.
+
+## One pane per tab, because WezTerm has no other kind
+
+WezTerm splits panes inside a tab; there is no window-level panel. So the
+sidebar is a pane wezterm.lua splits off the left of **every** tab (`top_level`,
+`SIDEBAR_COLS` cells), and `SUPER+b` adds or removes all of them at once.
+`update-status`, which runs about once a second, adds one to any tab opened
+while the sidebar is on, and closes a tab left holding nothing but its sidebar
+(its tmux client exited) — that tab would otherwise stay open showing a list
+and nothing else.
+
+Consequences worth knowing:
+
+- **Each tab's sidebar is its own process**, so moving between tabs does not
+  carry the cursor. It does not need to: each sidebar starts on, and marks
+  (`▸`), the tab it is in.
+- **A sidebar pane is recognised by its title (`agent-sidebar`) or its
+  `agent_sidebar` user var**, both set by the script on start, and in the gap
+  before that by the pane id wezterm.lua recorded at split time. Without that
+  id, the next `update-status` found no sidebar in the tab and split a second
+  one. The title must never contain 🛑: the blocked counter in wezterm.lua counts
+  that glyph across every pane title.
+- **`tab_label` skips the sidebar** when it has focus, or clicking into the
+  sidebar would rename the tab `agent-sidebar`.
+- The pane is spawned through `/bin/sh` to repair `PATH`: a GUI app on macOS
+  inherits launchd's, which has no Homebrew prefix for tmux, fzf and jq.
+
+## One build per tick, however many sidebars
+
+Ten tabs are ten sidebars, and each refreshes every `REFRESH` seconds (2).
+Building the list costs a `wezterm cli list`, three tmux listings, `tmux-agents
+--actors` and, when a `myssh` pane is open, an ssh round trip per host — paid
+ten times over it would be most of a core. So the list is built **once per
+tick** into `$TMPDIR/agent-sidebar-$UID/snapshot`, whose first line is the epoch
+it was built at:
+
+- whoever finds it older than `REFRESH` takes the lock (`mkdir`, atomic) and
+  rebuilds; the rest read the old snapshot rather than wait — at most a tick
+  behind;
+- it is written to a temp file and `mv`'d into place, so a reader sees the old
+  one or the new one, never half;
+- a lock older than ten ticks belongs to a builder that died holding it and is
+  removed, so a crash costs one tick, not the sidebar.
+
+Nothing in the snapshot depends on which tab asks; each sidebar adds only its
+own `▸` while reading it.
+
+**The rows are not corrected against `claude agents --json`** the way the
+picker's are (`tmux-agents.md`, "The list corrects itself"): that call is
+~140ms of node per tick, forever. The launchd `tmux-agents --sync` writes the
+correction back onto the pane options every 5s, and the sidebar reads those, so
+it lags the picker by at most one sync.
+
+## Keeping the cursor still
+
+fzf ≥ 0.73's `every(N)` event drives the refresh (`reload-sync`, so the list is
+replaced only when complete), and `--track --id-nth 1` keeps the cursor on the
+same row **by its key** across reloads, however rows come and go above it.
+Index-based tracking, which the picker gets away with, would slide the cursor
+onto a neighbour every time an agent appeared. `--sync` makes `start` wait for
+the first list, so `pos()` lands on this tab's row. CI pins fzf 0.74.3.
+
+**It never exits on its own.** enter, click, esc and ctrl-c are all bound to
+actions that keep fzf running; a sidebar that closed on enter would be a picker.
+If fzf exits anyway the script loops (with a 1s pause, so a broken fzf cannot
+spin) rather than let the pane close, which wezterm.lua would only replace a
+second later.
+
+Bindings run under `--with-shell='/bin/bash -c'`: fzf otherwise runs them
+through `$SHELL`, and `zsh -c` rebuilds PATH (the trap `tmux-agents.md`
+records for its transform bindings).
+
+## Going to a row
+
+The key hidden in field 1 is `kind|tab|wezterm pane|tty|host|tmux window|tmux
+pane|state`. `--go`:
+
+1. for an agent, `select-window` + `select-pane` on its tmux pane first, so the
+   tab is already showing it when it comes up. That changes the session's
+   current window, which only this tab's client shows: one tab = one session;
+2. `activate-tab`, then `activate-pane` on the tab's own pane, so the keyboard
+   leaves the sidebar, as an IDE's file list hands focus to the editor;
+3. the `focus_window` user var written to that pane's tty, because
+   `activate-tab` never raises another OS window — the same mechanism and value
+   as `tmux-agents`' jump.
+
+A row with no tab (an agent in a session no tab shows) is refused in the
+header, as the picker refuses: there is nowhere to go, and `C-q w` is the key
+that attaches a tab to it.
+
+**ctrl-o asks `tmux-agents --answer-check`** whether the row may be answered,
+rather than keeping its own copy of the blocked set: the two would drift, as
+the copies inside tmux-agents once did. The popup opens on **this** tab's tmux
+client, and focus moves to this tab's pane so the keys reach it.
+
+## Remote agents sit under their host, not under a tab
+
+A `myssh` tab shows one remote session, but which one is known only on the
+remote (`tmux-track-session` records it per connection), so mapping a remote
+agent to its exact tab would cost a second ssh query per host per tick. They
+are listed under `≫ host` instead, and going to one raises the first local pane
+connected to that host — what `prefix + a` does. The ssh tab's own row still
+shows its remote session's glyphs, through the title.
+
+## Testing (`agent-sidebar.test.sh`)
+
+A tmux suite (container only). Real tmux with pty clients — the join is client
+tty to session, so there must be clients — real `tmux-agents` and real fzf;
+`wezterm`, `ssh` and `tmux-agent-view` are stubs, linked as siblings of the
+script in one directory, since each script finds the others beside `$0`.
+
+The WezTerm fixture lists tab 1's **sidebar pane first**, so a version that took
+"the first pane of the tab" as the tab's own picks the sidebar; removing the
+sidebar filter fails three cases. The snapshot cases count `wezterm cli list`
+calls, because a second sidebar rebuilding within a tick shows up nowhere else.
+The last section runs the sidebar in a pane and presses enter and esc, then
+asserts the pane is still alive: that it does not exit is the feature.
+
+`AGENT_SIDEBAR_REFRESH` shortens or (in the suite) lengthens the tick
+(`bin/testing.md` rule 2).
