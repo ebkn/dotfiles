@@ -24,6 +24,15 @@ readonly TAB=$'\t'
 # pane from a tab's real one. It must never contain the 🛑 glyph:
 # wezterm.lua counts that glyph across every pane title.
 readonly TITLE='agent-sidebar'
+# The two lookups every jq program here makes on `wezterm cli list`, written
+# once: which panes are a tab's own (not a sidebar), and which tab a pane is in.
+# A copy that missed a change to how a sidebar is recognised would resolve the
+# sidebar's own tty and make ctrl-o refuse with no tmux session.
+# shellcheck disable=SC2016 # jq variables, expanded by jq, not the shell
+readonly JQ_PANES='
+  def own_panes($sidebar): map(select(.title != $sidebar));
+  def tab_of($pane): map(select((.pane_id | tostring) == $pane)) | .[0].tab_id;
+'
 # Seconds between refreshes. Overridable for the test (bin/testing.md rule 2).
 readonly REFRESH=${AGENT_SIDEBAR_REFRESH:-2}
 readonly HINT='⏎ go  ^o answer  esc back'
@@ -66,7 +75,7 @@ build_rows() {
   ssh=$(tmux -u list-panes -a -F $'#{@ssh_host}\t#{session_name}\t#{window_id}\t#{pane_id}' 2>/dev/null) || true
   actors=$("$agents" --actors 2>/dev/null) || true
 
-  jq -r --arg me "$TITLE" --arg clients "$clients" --arg ssh "$ssh" --arg actors "$actors" '
+  jq -r --arg me "$TITLE" --arg clients "$clients" --arg ssh "$ssh" --arg actors "$actors" "$JQ_PANES"'
     def lines($s): $s | split("\n") | map(select(length > 0) | split("\t"));
     def uniq: reduce .[] as $x ([]; if any(.[]; . == $x) then . else . + [$x] end);
     def lpad4: ("    " + tostring) | .[-4:];
@@ -78,17 +87,18 @@ build_rows() {
     | (lines($ssh) | map(select(.[0] != ""))) as $ssh_panes
 
     # One row per tab: the first pane in it that is not a sidebar.
-    | [.[] | select(.title != $me)] as $panes
+    | own_panes($me) as $panes
     | ($panes | map(.tab_id) | uniq) as $tab_ids
     | [$tab_ids[] as $t | $panes | map(select(.tab_id == $t)) | .[0]
        | . + {session: ($session_of_tty[.tty_name] // "")}] as $tabs
     | ($tabs | map(select(.session != "") | {(.session): .}) | add // {}) as $tab_of_session
 
+    # $a is one --actors row: 3 host, 5 window, 9 pane, 10 state (see
+    # tmux-agents.md). Its field 0 is the picker key, never split here.
     | def agent($a; $tab; $twin; $tpane):
-        ($a[0] | split("|")) as $k
-        | ([ "A", ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
-             ($tab.tty_name // ""), $k[0], $twin, $tpane, $k[3] ] | join("|"))
-          + "\t    " + (if $a[1] == "▶" then "▶ " else $a[1] end)
+        ([ "A", ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
+           ($tab.tty_name // ""), $a[3], $twin, $tpane, $a[10] ] | join("|"))
+          + "\t    " + $a[1]
           + " " + ($a[2] | lpad4) + " "
           + (if $a[7] != "" then $a[7] else $a[6] end)
           + (if $a[8] != "" then "  " + dim($a[8]) else "" end);
@@ -101,7 +111,7 @@ build_rows() {
             | ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
                  "", "", "", "" ] | join("|")) + "\t  " + $tab.title,
               ( $actors[] | select(.[3] == "" and $tab.session != "" and .[4] == $tab.session)
-                | agent(.; $tab; .[5]; (.[0] | split("|") | .[2])) ) )
+                | agent(.; $tab; .[5]; .[9]) ) )
       ]
     # Agents on another machine, under their host: which ssh tab shows which
     # remote session is not known here, so a jump goes to the first local pane
@@ -117,7 +127,7 @@ build_rows() {
     + ( [ $actors[] | select(.[3] == "" and ($tab_of_session[.[4]] == null)) ] as $loose
         | if ($loose | length) > 0
           then [ "H|||||||\t" + dim("no tab") ]
-             + [ $loose[] | agent(.; {}; .[5]; (.[0] | split("|") | .[2])) ]
+             + [ $loose[] | agent(.; {}; .[5]; .[9]) ]
           else [] end )
     | .[]
   ' <<<"$panes"
@@ -140,8 +150,11 @@ refresh_snapshot() {
 
   mkdir -p "$cache_dir"
   if ! mkdir "$cache_dir/lock" 2>/dev/null; then
-    # A lock older than ten ticks belongs to a builder that died holding it.
-    # Removed here and taken next time, so a crash costs one tick, not forever.
+    # A lock older than ten ticks plus ten seconds belongs to a builder that
+    # died holding it. Removed here and taken next time, so a crash costs one
+    # tick, not forever. The ten seconds are a floor: ${REFRESH%.*} is 0 for a
+    # sub-second REFRESH, and without them a live builder's lock would be
+    # reaped the moment another sidebar looked.
     # Aged by the stamp its taker wrote, not by the snapshot: a snapshot can be
     # old while a live builder is a moment into replacing it. A lock with no
     # stamp yet was taken an instant ago.
@@ -262,9 +275,9 @@ answer() {
       ;;
   esac
   own_tty=$(wez list --format json 2>/dev/null |
-    jq -r --arg me "${WEZTERM_PANE:-}" --arg t "$TITLE" '
-      (map(select((.pane_id | tostring) == $me)) | .[0].tab_id) as $tab
-      | map(select(.tab_id == $tab and .title != $t)) | .[0].tty_name // empty') || true
+    jq -r --arg me "${WEZTERM_PANE:-}" --arg t "$TITLE" "$JQ_PANES"'
+      tab_of($me) as $tab
+      | own_panes($t) | map(select(.tab_id == $tab)) | .[0].tty_name // empty') || true
   client=$(tmux -u list-clients -F $'#{client_tty}\t#{client_name}' 2>/dev/null |
     awk -F"$TAB" -v t="$own_tty" '$1 == t { print $2; exit }') || true
   if [ -z "$client" ]; then
@@ -311,7 +324,7 @@ printf '\033]1337;SetUserVar=agent_sidebar=MQ==\007'
 
 # This tab, for the mark. Exported: fzf's reload runs this script again.
 AGENT_SIDEBAR_TAB=$(wez list --format json 2>/dev/null |
-  jq -r --arg me "${WEZTERM_PANE:-}" 'map(select((.pane_id | tostring) == $me)) | .[0].tab_id // empty') || true
+  jq -r --arg me "${WEZTERM_PANE:-}" "$JQ_PANES"'tab_of($me) // empty') || true
 export AGENT_SIDEBAR_TAB
 
 # The caller's FZF_DEFAULT_OPTS is tuned for picking files (.zshenv) and breaks

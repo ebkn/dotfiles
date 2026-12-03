@@ -132,8 +132,11 @@ What the merge does, and does not, do:
 so it needs the rows as fields rather than as the padded picker line. It is a
 `tsv` switch on `render_list`'s one awk pass, not a pass of its own: which rows
 exist (per-actor listing over the aggregate, no `_*` sessions) and their order
-(`BLOCKED_STATES` first) must not be decided twice. Fields: key, glyph (without
-its padding), age, host, session, window id, window name, label, note.
+(`BLOCKED_STATES` first) must not be decided twice. Fields: key, glyph (padded
+to two cells, as in the picker), age, host, session, window id, window name,
+label, note, pane id, state. The pane id and state are also inside the key, and
+are repeated as fields so that no reader splits the key: its `host|window|pane|state`
+layout is this script's own, read by `resolve_jump` and `answer_verdict`.
 
 It skips `correct_rows`. The sidebar refreshes forever, not only while a popup
 is open, and ~140ms of `claude agents --json` per tick is not a cost an

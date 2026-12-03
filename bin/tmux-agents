@@ -562,7 +562,7 @@ render_list() {
     # so the rows differ only in what they say, which is the point: the blocked
     # subagent sorts to the top on its own instead of hiding behind whichever
     # actor happened to write the pane options last.
-    function emit(st, since, note, label,   rank, glyph, where, name, g) {
+    function emit(st, since, note, label,   rank, glyph, where, name) {
       # Every state in BLOCKED_STATES shares rank 0: each means nothing moves
       # until you answer, ctrl-o answers all of them where you are, and which
       # kind of block is more urgent is not for this script to guess -- so the
@@ -595,12 +595,14 @@ render_list() {
       # apostrophes in this program: it is one long single-quoted shell string,
       # and one would end it — the same trap session-review documents for jq.)
       if (fmt == "tsv") {
-        # key, glyph, age, host, session, window_id, window_name, label, note.
-        # The glyph without its padding: the reader lays out its own columns.
-        g = glyph
-        sub(/ +$/, "", g)
-        printf "%s\t%s\t%s|%s|%s|%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
-          rank, since, $1, $3, $4, st, g, age(since), $1, $2, $3, $5, label, note
+        # key, glyph, age, host, session, window_id, window_name, label, note,
+        # pane_id, state. The key belongs to this script (its layout is read by
+        # resolve_jump and answer_verdict here), so every part of it a reader
+        # needs is a field of its own too: a reader must never split the key.
+        # The glyph keeps its padding to two cells, so the narrow-glyph rule
+        # stays here and in agent-state.sh rather than in every reader.
+        printf "%s\t%s\t%s|%s|%s|%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
+          rank, since, $1, $3, $4, st, glyph, age(since), $1, $2, $3, $5, label, note, $4, st
         return
       }
       printf "%s\t%s\t%s|%s|%s|%s\t%s %4s  %-12s %-28s %s\n", \
