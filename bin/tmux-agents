@@ -7,6 +7,7 @@
 #   tmux-agents --jump-check <key>      fzf `enter`: jump, or say why not
 #   tmux-agents --answer-check <key>    fzf `ctrl-o`: answer here, or say why not
 #   tmux-agents --rows                  fzf reload: the corrected, ranked list
+#   tmux-agents --actors                the ranked rows as fields (agent-sidebar)
 #   tmux-agents --sync                  launchd pass: write corrections back
 #
 # The state itself is published by ~/.claude/hooks/agent-state.sh as tmux pane
@@ -535,10 +536,16 @@ correct_rows() { # $1 rows
     '
 }
 
-# render_list <rows> — the finished, sorted list fzf reads. A function for the
-# same reason collect_rows is one: the picker renders again on every refresh.
+# render_list <rows> [tsv] — the finished, sorted list fzf reads. A function for
+# the same reason collect_rows is one: the picker renders again on every refresh.
+#
+# `tsv` emits the same rows, in the same order, as fields instead of a padded
+# line — for bin/agent-sidebar, which lays them out under their WezTerm tab. It
+# is a format switch on this one pass rather than a pass of its own because the
+# rules deciding WHICH rows exist and in what order (per-actor listing over the
+# aggregate, no `_*` sessions, BLOCKED_STATES first) must not exist twice.
 render_list() {
-  printf '%s\n' "$1" | awk -F"$TAB" -v now="$now" -v rsep="$RS" -v usep="$US" -v blocked="$BLOCKED_STATES" '
+  printf '%s\n' "$1" | awk -F"$TAB" -v now="$now" -v rsep="$RS" -v usep="$US" -v blocked="$BLOCKED_STATES" -v fmt="${2:-}" '
     BEGIN {
       n = split(blocked, b, " ")
       for (i = 1; i <= n; i++) bset[b[i]] = 1
@@ -555,7 +562,7 @@ render_list() {
     # so the rows differ only in what they say, which is the point: the blocked
     # subagent sorts to the top on its own instead of hiding behind whichever
     # actor happened to write the pane options last.
-    function emit(st, since, note, label,   rank, glyph, where, name) {
+    function emit(st, since, note, label,   rank, glyph, where, name, g) {
       # Every state in BLOCKED_STATES shares rank 0: each means nothing moves
       # until you answer, ctrl-o answers all of them where you are, and which
       # kind of block is more urgent is not for this script to guess -- so the
@@ -587,6 +594,15 @@ render_list() {
       # only offers to answer the dialog it is actually reporting. (No
       # apostrophes in this program: it is one long single-quoted shell string,
       # and one would end it — the same trap session-review documents for jq.)
+      if (fmt == "tsv") {
+        # key, glyph, age, host, session, window_id, window_name, label, note.
+        # The glyph without its padding: the reader lays out its own columns.
+        g = glyph
+        sub(/ +$/, "", g)
+        printf "%s\t%s\t%s|%s|%s|%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
+          rank, since, $1, $3, $4, st, g, age(since), $1, $2, $3, $5, label, note
+        return
+      }
       printf "%s\t%s\t%s|%s|%s|%s\t%s %4s  %-12s %-28s %s\n", \
         rank, since, $1, $3, $4, st, glyph, age(since), where, name, note
     }
@@ -626,6 +642,17 @@ render_list() {
 # a moment later.
 if [ "${1:-}" = "--rows" ]; then
   render_list "$(correct_rows "$(collect_rows)")"
+  exit 0
+fi
+
+# --actors — the same ranked rows as fields, for bin/agent-sidebar. Uncorrected
+# on purpose: the sidebar refreshes forever, not only while a popup is open, and
+# `claude agents --json` at ~140ms per tick is not a cost an always-on view may
+# impose. The launchd `--sync` below writes the correction back onto the panes
+# every 5s, and these rows are read from those panes, so they catch up within
+# one tick of it.
+if [ "${1:-}" = "--actors" ]; then
+  render_list "$(collect_rows)" tsv
   exit 0
 fi
 

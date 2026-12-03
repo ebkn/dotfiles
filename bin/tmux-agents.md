@@ -126,6 +126,20 @@ What the merge does, and does not, do:
   "since the state was entered": the CLI publishes no timestamp for its status,
   and keeping the hook's would date a state it disagrees with.
 
+## `--actors` — the same rows, as fields
+
+[agent-sidebar](agent-sidebar.md) lays the agents out under their WezTerm tab,
+so it needs the rows as fields rather than as the padded picker line. It is a
+`tsv` switch on `render_list`'s one awk pass, not a pass of its own: which rows
+exist (per-actor listing over the aggregate, no `_*` sessions) and their order
+(`BLOCKED_STATES` first) must not be decided twice. Fields: key, glyph (without
+its padding), age, host, session, window id, window name, label, note.
+
+It skips `correct_rows`. The sidebar refreshes forever, not only while a popup
+is open, and ~140ms of `claude agents --json` per tick is not a cost an
+always-on view may impose; `--sync` below writes the correction onto the panes
+these rows are read from.
+
 ## `--sync` — the same correction, written back onto the panes
 
 `--rows` fixes the picker and nothing else. The WezTerm tab glyph is read
