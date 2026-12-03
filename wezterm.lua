@@ -149,14 +149,157 @@ local SSH_TAB_MARK = '≫'
 local SSH_TAB_ACTIVE = { bg = '#463f48', fg = '#d699b6' }
 local SSH_TAB_INACTIVE = { bg = '#332c36', fg = '#a88fa3' }
 
+-- Agent sidebar (bin/agent-sidebar, bin/agent-sidebar.md): a narrow pane on the
+-- left of every tab listing every tab of every window with its Claude agents.
+--
+-- WezTerm has no window-level sidebar, only panes inside a tab, so "a sidebar"
+-- is one pane per tab: SUPER+b adds or removes it in every tab at once, and
+-- update-status adds it to a tab opened while it is on. The script sets this
+-- title and the agent_sidebar user var; either marks a sidebar pane.
+local SIDEBAR_TITLE = 'agent-sidebar'
+-- Cells, not a fraction: the list has a natural width, the window does not.
+local SIDEBAR_COLS = 40
+-- Through sh to repair PATH, as read-doc below: a GUI app on macOS inherits
+-- launchd's PATH, with no Homebrew prefix for the tmux, fzf and jq it runs.
+local SIDEBAR_ARGS = {
+  '/bin/sh', '-c',
+  'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" exec agent-sidebar',
+}
+
+local function sidebar_on()
+  return wezterm.GLOBAL.agent_sidebar_on == true
+end
+
+-- The sidebar pane of a mux tab, or nil. The id recorded at split time covers
+-- the moment before the script has set its title: without it, the next
+-- update-status would find no sidebar there and split a second one.
+local function sidebar_of(tab)
+  local spawned = wezterm.GLOBAL['agent_sidebar_' .. tab:tab_id()]
+  for _, p in ipairs(tab:panes()) do
+    if p:pane_id() == spawned
+      or p:get_title() == SIDEBAR_TITLE
+      or p:get_user_vars().agent_sidebar == '1' then
+      return p
+    end
+  end
+  return nil
+end
+
+local function main_of(tab)
+  local side = sidebar_of(tab)
+  local active
+  for _, info in ipairs(tab:panes_with_info()) do
+    if not side or info.pane:pane_id() ~= side:pane_id() then
+      if info.is_active then
+        return info.pane
+      end
+      active = active or info.pane
+    end
+  end
+  return active
+end
+
+local function add_sidebar(tab)
+  if sidebar_of(tab) then
+    return
+  end
+  local main = main_of(tab)
+  if not main then
+    return
+  end
+  local side = main:split {
+    direction = 'Left',
+    top_level = true,
+    size = SIDEBAR_COLS,
+    args = SIDEBAR_ARGS,
+  }
+  wezterm.GLOBAL['agent_sidebar_' .. tab:tab_id()] = side:pane_id()
+  -- Adding the sidebar must not take the keyboard from whatever you were in.
+  main:activate()
+end
+
+local function close_pane(mux_window, pane)
+  local gui = mux_window:gui_window()
+  if gui then
+    gui:perform_action(act.CloseCurrentPane { confirm = false }, pane)
+  end
+end
+
+local function toggle_sidebar()
+  local on = not sidebar_on()
+  wezterm.GLOBAL.agent_sidebar_on = on
+  for _, mux_window in ipairs(wezterm.mux.all_windows()) do
+    for _, tab in ipairs(mux_window:tabs()) do
+      if on then
+        add_sidebar(tab)
+      else
+        local side = sidebar_of(tab)
+        if side then
+          close_pane(mux_window, side)
+        end
+      end
+    end
+  end
+end
+
+-- SUPER+e: into the sidebar, or back out of it to the tab's own pane. Turns
+-- the sidebar on first when it is off, since focusing nothing is not an answer.
+local function focus_sidebar(window, pane)
+  local tab = pane:tab()
+  if not tab then
+    return
+  end
+  local side = sidebar_of(tab)
+  if side and side:pane_id() == pane:pane_id() then
+    local main = main_of(tab)
+    if main then
+      main:activate()
+    end
+    return
+  end
+  if not sidebar_on() then
+    toggle_sidebar()
+    side = sidebar_of(tab)
+  end
+  if side then
+    side:activate()
+  end
+end
+
+-- Called from update-status, about once a second for the focused window: put
+-- a sidebar into a tab opened since it was turned on, and close a tab whose
+-- own pane has gone (tmux exited) and left only its sidebar behind -- that tab
+-- would otherwise stay open showing a list and nothing else.
+local function maintain_sidebars(window)
+  local mux_window = window:mux_window()
+  for _, tab in ipairs(mux_window:tabs()) do
+    local side = sidebar_of(tab)
+    if side and #tab:panes() == 1 then
+      close_pane(mux_window, side)
+    elseif sidebar_on() and not side then
+      add_sidebar(tab)
+    end
+  end
+end
+
 -- What WezTerm itself would show: an explicitly set tab title, else the active
--- pane's title (which under tmux is set-titles-string).
+-- pane's title (which under tmux is set-titles-string). When the sidebar has
+-- the focus, the tab's own pane's title instead, or every tab you click into
+-- the sidebar of would be renamed "agent-sidebar".
 local function tab_label(tab)
   local explicit = tab.tab_title
   if explicit and #explicit > 0 then
     return explicit
   end
-  return tab.active_pane.title or ''
+  local title = tab.active_pane.title or ''
+  if title == SIDEBAR_TITLE then
+    local mux_tab = wezterm.mux.get_tab(tab.tab_id)
+    local main = mux_tab and main_of(mux_tab)
+    if main then
+      return main:get_title() or ''
+    end
+  end
+  return title
 end
 
 wezterm.on('format-tab-title', function(tab, _tabs, _panes, _config, _hover, max_width)
@@ -231,6 +374,7 @@ local function blocked_agents()
 end
 
 wezterm.on('update-status', function(window, _pane)
+  maintain_sidebars(window)
   local n = blocked_agents()
   if n == 0 then
     window:set_right_status('')
@@ -258,6 +402,13 @@ local keys = {
       window:perform_action(act.SpawnTab 'CurrentPaneDomain', pane)
     end
   end)},
+  -- Agent sidebar (bin/agent-sidebar.md): SUPER+b shows or hides it in every
+  -- tab, SUPER+e moves the keyboard into it and back out. Not C-q chords: tmux
+  -- owns that prefix, which is why WezTerm's leader is commented out below.
+  { mods = "SUPER", key = "b", action = wezterm.action_callback(function(_window, _pane)
+    toggle_sidebar()
+  end)},
+  { mods = "SUPER", key = "e", action = wezterm.action_callback(focus_sidebar) },
   -- Cmd+W で現在のtmux windowを閉じる
   { mods = "CMD", key = "w", action = wezterm.action.PromptInputLine {
     description = 'Close tmux window? (y/n)',
