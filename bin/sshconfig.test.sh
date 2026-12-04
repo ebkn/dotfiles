@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Tests for .sshconfig_base's key exchange preference.
+#
+# macOS ships /etc/ssh/crypto.conf with `KexAlgorithms ^ecdh-sha2-nistp256`,
+# which moves a classical, non-post-quantum KEX ahead of OpenSSH's own
+# mlkem768x25519 default. GitHub and Tailscale SSH both offer mlkem768x25519,
+# yet every connection silently negotiated P-256 -- nothing fails, so only
+# `ssh -v` shows it. config_base is read before /etc/ssh, and ssh keeps the
+# first value it reads, so a line there decides.
+#
+# The same file is linked on Ubuntu and WSL, whose OpenSSH may predate
+# mlkem768x25519 (9.9). An algorithm name a client does not know is a fatal
+# config error, which would break every ssh and git push on that machine. So
+# the second check is that the file parses at all, on whatever OpenSSH runs
+# the suite: CI's Linux one and a developer's macOS one.
+#
+# Run: bash bin/sshconfig.test.sh   (exit 0 = pass)
+set -uo pipefail
+. "$(dirname "$0")/test-lib.sh" || exit 2
+
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+test_tmpdir
+
+# The system override, read after config_base exactly as macOS reads it.
+cat >"$TEST_TMPDIR/apple-crypto.conf" <<'EOF'
+KexAlgorithms ^ecdh-sha2-nistp256
+EOF
+cat >"$TEST_TMPDIR/config" <<EOF
+Host *
+Include $repo/.sshconfig_base
+Host *
+Include $TEST_TMPDIR/apple-crypto.conf
+EOF
+
+resolved="$(ssh -G -F "$TEST_TMPDIR/config" example.com 2>&1)"
+assert_status "config_base parses on this OpenSSH ($(ssh -V 2>&1))" 0 \
+  ssh -G -F "$TEST_TMPDIR/config" example.com
+
+kex="$(awk '$1 == "kexalgorithms" { print $2 }' <<<"$resolved")"
+first="${kex%%,*}"
+case "$first" in
+  mlkem* | sntrup*) ok=0 ;;
+  *) ok=1 ;;
+esac
+assert_status "a post-quantum hybrid KEX comes first despite the system override (got: $first)" 0 \
+  test "$ok" -eq 0
+
+# mlkem768x25519 is the one both GitHub and Tailscale SSH accept; Tailscale SSH
+# refuses sntrup761, so on a client that has it, it must lead.
+if ssh -Q kex | grep -qx 'mlkem768x25519-sha256'; then
+  assert_eq "mlkem768x25519-sha256 leads where the client supports it" \
+    "mlkem768x25519-sha256" "$first"
+fi
+
+# The preference must not turn into a requirement: a server without a PQ KEX
+# still has to be reachable.
+assert_contains "curve25519-sha256 stays available as a fallback" "$kex" "curve25519-sha256"
+
+test_summary

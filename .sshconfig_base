@@ -19,6 +19,23 @@ Host github.com
   ControlPersist 10m
 
 Host *
+  # Undo macOS's /etc/ssh/crypto.conf, which puts `^ecdh-sha2-nistp256` --
+  # classical, broken by a quantum computer -- ahead of OpenSSH's own
+  # mlkem768x25519 default. GitHub and Tailscale SSH both accept mlkem768x25519,
+  # but every session negotiated P-256 until this line. Being read first, it
+  # makes ssh ignore that file's KexAlgorithms altogether.
+  #
+  # Removal (`-`), not `^mlkem768x25519-sha256`: OpenSSH rejects a name it does
+  # not know as a fatal config error, and does not check names it removes. This
+  # file is linked on Ubuntu/WSL too, where OpenSSH older than 9.9 has no
+  # mlkem768x25519 and a `^` would break every ssh and git push. What remains is
+  # the client's own default order: a PQ hybrid first (mlkem768x25519 from 9.9,
+  # sntrup761x25519 from 9.0), curve25519 kept as the fallback.
+  #
+  # Both hybrids are lattice-based: X25519 still protects a session if lattices
+  # fall, but nothing does if a quantum computer arrives as well.
+  # bin/sshconfig.test.sh pins this.
+  KexAlgorithms -ecdh-sha2-nistp256
   TCPKeepAlive yes
   ServerAliveInterval 15
   ServerAliveCountMax 6

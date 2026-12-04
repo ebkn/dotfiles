@@ -167,6 +167,10 @@ by itself. Add a line when you add a suite.
   every update-all: a backup that replaces an earlier one, or a "backup" of a
   file that is the repo's own, loses data with no error. The setup workflows
   only show a bootstrap exited 0.
+- **`sshconfig.test.sh`** — `.sshconfig_base` must parse on every OpenSSH it
+  is linked under (an unknown KEX name is fatal, so every ssh and git push
+  would stop), and must keep a post-quantum hybrid KEX first despite macOS's
+  `/etc/ssh/crypto.conf`. A lost preference only shows under `ssh -v`.
 - **`git-generated.test.sh`** — asserts on what `git diff` prints after it
   writes `$GIT_DIR/info/attributes`.
 - **`fzf-files.test.sh`** — the list behind prefix + o and nvim's `:Files`; its
