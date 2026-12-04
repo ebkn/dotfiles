@@ -11,7 +11,7 @@ paths:
 
 # Shell script conventions
 
-Adopted from `tetsunavi-monorepo`'s `015_shell_scripts.md`, divergences recorded below. Enforced by `bin/lint-shell` (`shellcheck` + `shfmt -i 2 -ci` + `zsh -n`), which CI runs on every push. See [bin/lint-shell.md](../../bin/lint-shell.md).
+Adopted from a private monorepo's shell-script rules, divergences recorded below. Enforced by `bin/lint-shell` (`shellcheck` + `shfmt -i 2 -ci` + `zsh -n`), which CI runs on every push. See [bin/lint-shell.md](../../bin/lint-shell.md).
 
 - **Formatting is `shfmt -i 2 -ci`** (`bin/lint-shell --write`). `-ci` keeps `case` branches indented, as the repo already did. **zsh is formatted by nobody**: shfmt parses as bash, and `shfmt -f` claims `*.zsh` by extension, so a list built with `shfmt -f` would rewrite `zsh/` modules through a parser that cannot represent them. `bin/lint-shell` feeds shfmt its own shebang-discovered list; `bin/lint-shell.test.sh` pins that no zsh module reaches shfmt.
 - **The shebang is `#!/bin/bash`, deliberately — not `#!/usr/bin/env bash`.** `env bash` resolves Homebrew's 5.x on a developed Mac, so `mapfile` or `declare -A` pass locally and break on a stock machine. This repo provisions such machines: `bin/init/*` runs before Homebrew exists, and the hooks under `root/.claude/` run wherever Claude Code starts. `#!/bin/bash` pins **3.2** on macOS, so the constraint is enforced by running the script at all: no `mapfile`, no associative arrays, no `${var^^}`, no empty-array expansion under `set -u`. Portable scripts that never touch a bare machine keep `env bash`. **Never "modernise" a `#!/bin/bash` to `env bash`** — nothing fails until someone runs it on a fresh Mac.
