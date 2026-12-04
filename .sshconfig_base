@@ -17,6 +17,13 @@ Host github.com
   ControlMaster auto
   ControlPath ~/.ssh/sockets/%r@%h:%p
   ControlPersist 10m
+  # GitHub publishes ed25519, ECDSA and RSA host keys, and its docs suggest
+  # adding all three to known_hosts. With a key type's line present, an
+  # attacker who can forge that type offers only it and is trusted. With only
+  # the ed25519 line, ssh already refuses another type as a changed key, so this
+  # pin is the backstop for when the other lines come back: those types are then
+  # never negotiated. Pinned by bin/sshconfig.test.sh.
+  HostKeyAlgorithms ssh-ed25519
 
 Host *
   # Undo macOS's /etc/ssh/crypto.conf, which puts `^ecdh-sha2-nistp256` --

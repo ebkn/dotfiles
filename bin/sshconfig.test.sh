@@ -58,4 +58,10 @@ fi
 # still has to be reachable.
 assert_contains "curve25519-sha256 stays available as a fallback" "$kex" "curve25519-sha256"
 
+# github.com negotiates only its ed25519 host key, whatever known_hosts holds
+# (the reason is in .sshconfig_base).
+github="$(ssh -G -F "$TEST_TMPDIR/config" github.com 2>&1)"
+assert_eq "github.com trusts only its ed25519 host key" "ssh-ed25519" \
+  "$(awk '$1 == "hostkeyalgorithms" { print $2 }' <<<"$github")"
+
 test_summary
