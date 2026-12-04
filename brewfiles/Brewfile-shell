@@ -89,3 +89,7 @@ brew 'imagemagick'
 
 # util
 brew 'tree'
+
+# curl with a post-quantum TLS key exchange (X25519MLKEM768), which
+# /usr/bin/curl lacks. Keg-only: zsh/path.zsh puts it ahead of /usr/bin.
+brew 'curl'

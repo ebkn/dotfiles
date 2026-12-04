@@ -12,6 +12,14 @@ case "$OSTYPE" in
     # Homebrew
     export PATH="/opt/homebrew/bin:$PATH"
 
+    # Homebrew's curl ahead of /usr/bin/curl: the system one (SecureTransport,
+    # LibreSSL 3.3.6) negotiates plain X25519, this one X25519MLKEM768, so a
+    # token sent today cannot be decrypted later by a quantum computer. It is
+    # keg-only, never linked into /opt/homebrew/bin. macOS's own tools call
+    # /usr/bin/curl by absolute path and are unaffected. Pinned by
+    # zsh/path.test.zsh.
+    export PATH="/opt/homebrew/opt/curl/bin:$PATH"
+
     # Node.js
     # Use $(<file) instead of $(cat file) to avoid fork.
     export NVM_DIR="$HOME/.nvm"

@@ -215,6 +215,7 @@ or gets the flag on its own line here, with the reason.
 | --- | --- |
 | `zshrc-resolve.test.zsh` | which directory `.zshrc`'s `source` lines resolve to |
 | `zshenv-autofs.test.zsh` | the `$OSTYPE` guard on the Linuxbrew probe |
+| `path.test.zsh` | that macOS runs Homebrew's ML-KEM capable curl ahead of `/usr/bin/curl` |
 | `ssh-parse-argv.test.zsh` | which argv element is the host — see [ssh.md](ssh.md) |
 | `ssh-decorate.test.zsh` | the pane decoration pair being exact inverses |
 | `ssh-keepalive.test.zsh` | the keepalive ping's lifetime, one per host |
