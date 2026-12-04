@@ -8,7 +8,7 @@
 # `ssh -v` shows it. config_base is read before /etc/ssh, and ssh keeps the
 # first value it reads, so a line there decides.
 #
-# The same file is linked on Ubuntu and WSL, whose OpenSSH may predate
+# The same file is linked on WSL, whose Ubuntu OpenSSH may predate
 # mlkem768x25519 (9.9). An algorithm name a client does not know is a fatal
 # config error, which would break every ssh and git push on that machine. So
 # the second check is that the file parses at all, on whatever OpenSSH runs
@@ -45,11 +45,13 @@ esac
 assert_status "a post-quantum hybrid KEX comes first despite the system override (got: $first)" 0 \
   test "$ok" -eq 0
 
-# mlkem768x25519 is the one both GitHub and Tailscale SSH accept; Tailscale SSH
-# refuses sntrup761, so on a client that has it, it must lead.
+# mlkem768x25519 is the only PQ hybrid Tailscale SSH accepts (it refuses
+# sntrup761), so where the client has it, it must stay offered. Offered, not
+# first: the server picks the client's first algorithm it also supports, and
+# OpenSSH 9.9 lists it after sntrup761 by default.
 if ssh -Q kex | grep -qx 'mlkem768x25519-sha256'; then
-  assert_eq "mlkem768x25519-sha256 leads where the client supports it" \
-    "mlkem768x25519-sha256" "$first"
+  assert_contains "mlkem768x25519-sha256 stays offered where the client supports it" \
+    "$kex" "mlkem768x25519-sha256"
 fi
 
 # The preference must not turn into a requirement: a server without a PQ KEX
