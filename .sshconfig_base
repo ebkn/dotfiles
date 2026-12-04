@@ -27,10 +27,11 @@ Host *
   #
   # Removal (`-`), not `^mlkem768x25519-sha256`: OpenSSH rejects a name it does
   # not know as a fatal config error, and does not check names it removes. This
-  # file is linked on Ubuntu/WSL too, where OpenSSH older than 9.9 has no
-  # mlkem768x25519 and a `^` would break every ssh and git push. What remains is
-  # the client's own default order: a PQ hybrid first (mlkem768x25519 from 9.9,
-  # sntrup761x25519 from 9.0), curve25519 kept as the fallback.
+  # file is linked on WSL too (bin/init/wsl.sh), whose Ubuntu may ship OpenSSH
+  # older than 9.9, without mlkem768x25519: a `^` would break every ssh and git
+  # push there. What remains is the client's own default order: a PQ hybrid
+  # first from 9.0 (sntrup761x25519; mlkem768x25519 was added in 9.9 and leads
+  # from 10.0), curve25519 kept as the fallback.
   #
   # Both hybrids are lattice-based: X25519 still protects a session if lattices
   # fall, but nothing does if a quantum computer arrives as well.
