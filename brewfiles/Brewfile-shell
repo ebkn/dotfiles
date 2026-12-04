@@ -92,4 +92,6 @@ brew 'tree'
 
 # curl with a post-quantum TLS key exchange (X25519MLKEM768), which
 # /usr/bin/curl lacks. Keg-only: zsh/path.zsh puts it ahead of /usr/bin.
-brew 'curl'
+# macOS only: on Linux it is not keg-only, so Homebrew would link it into the
+# Linuxbrew bin that .zshenv puts first for every zsh -- a far wider change.
+brew 'curl' if OS.mac?
