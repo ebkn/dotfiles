@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for .sshconfig_base's key exchange preference.
+# Tests for .sshconfig_base's key exchange preference, and for the ed25519-only
+# host key pin on github.com (its reason is beside it in .sshconfig_base).
 #
 # macOS ships /etc/ssh/crypto.conf with `KexAlgorithms ^ecdh-sha2-nistp256`,
 # which moves a classical, non-post-quantum KEX ahead of OpenSSH's own

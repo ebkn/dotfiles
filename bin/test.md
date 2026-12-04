@@ -170,7 +170,9 @@ by itself. Add a line when you add a suite.
 - **`sshconfig.test.sh`** — `.sshconfig_base` must parse on every OpenSSH it
   is linked under (an unknown KEX name is fatal, so every ssh and git push
   would stop), and must keep a post-quantum hybrid KEX first despite macOS's
-  `/etc/ssh/crypto.conf`. A lost preference only shows under `ssh -v`.
+  `/etc/ssh/crypto.conf`. A lost preference only shows under `ssh -v`. Also
+  that github.com negotiates no host key but ed25519 and other hosts keep the
+  default list: losing the pin fails nothing (`.sshconfig_base` says why).
 - **`git-generated.test.sh`** — asserts on what `git diff` prints after it
   writes `$GIT_DIR/info/attributes`.
 - **`fzf-files.test.sh`** — the list behind prefix + o and nvim's `:Files`; its
