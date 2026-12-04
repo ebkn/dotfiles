@@ -35,6 +35,7 @@ Claude Code loads these from `.claude/rules/` when a matching file is touched. C
 - **Executables live in `bin/`, never at the repo root.** Moving a `bin/` script leaves `~/.local/bin/<name>` dangling until `relink` runs, and callers discard stderr, so the only symptom is a feature quietly not happening.
 - **Everything clones over SSH.** `.gitconfig` rewrites every `https://github.com/…` URL to SSH, zinit's included, so a new machine fetches nothing from GitHub until it has an SSH key, and changing a URL here to HTTPS does nothing. Check with `GIT_SSH_COMMAND=false git ls-remote https://github.com/…`; only `GIT_CONFIG_GLOBAL=/dev/null` neutralises the rewrite.
 - **This repository is public.** `root/.claude/settings.json` collects machine-local state from `/config` and private-repo profiles in `autoMode.environment`; read [root/README.md](root/README.md) before staging it.
+- **Never name a private repository, organisation or work project** in code, comments, docs, tests or commit messages. "Measured on <repo>#<PR>" is the usual way it slips in: write "a private monorepo (~9k files)" instead, keeping the numbers that make the point. History keeps whatever reaches a push.
 
 ## Testing
 
