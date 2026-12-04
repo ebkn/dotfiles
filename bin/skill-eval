@@ -9,7 +9,7 @@
 # The point is to answer "did that SKILL.md edit make the behaviour better or
 # worse", which is otherwise unanswerable: a skill's behaviour is not visible in
 # the diff, and trying it once by hand proves nothing about a non-deterministic
-# model. Ported from tetsunavi-monorepo's scripts/skill_eval; see
+# model. Ported from a private monorepo's scripts/skill_eval; see
 # bin/skill-eval.md for what was left behind and why.
 #
 # Usage:

@@ -155,7 +155,7 @@ last_modified=
 # -- because the notification's own updated_at cannot serve: a notification
 # thread is one row per PR and ANY activity bumps it (a check suite finishing, a
 # push), so it routinely postdates the review that triggered it and would file
-# that review as history. Measured on eversteel/tetsunavi-monorepo#6989: review
+# that review as history. Measured on a private monorepo PR: review
 # submitted 02:13:51Z, notification 02:15:31Z, all 9 items seeded as seen and
 # nothing queued. Everything a conditional poll returns is by definition newer
 # than the value it was conditional on, and nothing can bump that value.

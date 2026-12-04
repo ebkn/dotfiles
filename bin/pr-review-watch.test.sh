@@ -479,7 +479,7 @@ echo "-- first sight: a notification that LAGS its own review still queues it --
 # being routed. So the notification is routinely NEWER than the review that
 # triggered it, and seeding history against it files that review as history:
 # nothing is queued, silently, and no later poll can recover it because the item
-# only gets older. Measured on eversteel/tetsunavi-monorepo#6989 -- review
+# only gets older. Measured on a private monorepo PR -- review
 # submitted 02:13:51Z, notification 02:15:31Z, 100s later -- where all 9 items
 # including the triggering review were classified as history.
 #

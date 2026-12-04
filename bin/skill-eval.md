@@ -10,7 +10,7 @@ help" cannot be read off the change, and trying it once by hand proves nothing
 about a non-deterministic system. The cases here are the only way to compare
 before and after on something other than an impression.
 
-Ported from `tetsunavi-monorepo`'s `scripts/skill_eval` (PR #7032 added the
+Ported from a private monorepo's `scripts/skill_eval` (a later PR added the
 proactive case there). The divergences are recorded below rather than papered
 over.
 

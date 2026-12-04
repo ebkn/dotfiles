@@ -146,11 +146,11 @@ routinely postdates the review that triggered it, and seeding against it files
 that review as history. Nothing reports it, and no later poll recovers it: the
 item only ever gets older than the next cutoff.
 
-Measured on eversteel/tetsunavi-monorepo#6989 — CodeRabbit review submitted
+Measured on a PR in a private monorepo — CodeRabbit review submitted
 `02:13:51Z`, notification `02:15:31Z`, 100 seconds later — running this script's
 own seeding expression against the live API returned
-`{total: 9, seeded_as_history: 9, would_be_pending: 0}`. A second case,
-#7063, showed the same shape at +22s.
+`{total: 9, seeded_as_history: 9, would_be_pending: 0}`. A second PR
+showed the same shape at +22s.
 
 **This only bites on first sight**, which is exactly why it looked intermittent:
 once a job file exists, `seen` is the authority and the cutoff is never consulted

@@ -86,7 +86,7 @@ other there.
 
 ## What `gw` spends its time on
 
-Measured on tetsunavi-monorepo (~9,000 tracked files, a `.worktree-copy`
+Measured on a private monorepo (~9,000 tracked files, a `.worktree-copy`
 expanding to ~200 files):
 
 | Phase | Time |
