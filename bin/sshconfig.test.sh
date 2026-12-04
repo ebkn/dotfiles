@@ -64,4 +64,9 @@ github="$(ssh -G -F "$TEST_TMPDIR/config" github.com 2>&1)"
 assert_eq "github.com trusts only its ed25519 host key" "ssh-ed25519" \
   "$(awk '$1 == "hostkeyalgorithms" { print $2 }' <<<"$github")"
 
+# The pin must stay on github.com: under `Host *` it would still pass the check
+# above, and break every server without an ed25519 host key.
+assert_contains "other hosts keep the default host key algorithms" \
+  "$(awk '$1 == "hostkeyalgorithms" { print $2 }' <<<"$resolved")" "ecdsa-sha2-nistp256"
+
 test_summary
