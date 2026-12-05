@@ -18,8 +18,10 @@ at a version:
 
 `update-all` runs the cooldown, then the install, whether or not the cooldown
 decided every module: a module it held stays at the version vetted before. The
-init scripts run only the install (`install_go_tools`); WSL leaves out
-`tailscale.com`, as it always did.
+init scripts run only the install (`install_go_tools`). On WSL both leave out
+`tailscale.com` (`bin/init/wsl.sh` and `zsh/update.zsh`, kept in step): WSL2
+uses the Windows Tailscale app, and a Linux `tailscale` on `$PATH` shadows
+`tailscale.exe` with no `tailscaled` behind it.
 
 The zinit and lazy.nvim counterparts are [zinit-cooldown.md](zinit-cooldown.md)
 and [lazy-cooldown.md](lazy-cooldown.md); all three share `bin/cooldown.zsh`.

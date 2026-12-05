@@ -65,8 +65,8 @@ update-all::lazy_restore() {
 }
 
 # update-all::is_wsl [version-file] — whether this is WSL. The same test as
-# bin/init/common.sh:is_wsl, in zsh builtins: update.test.zsh runs update-all
-# with an empty $path, where grep is not found and real WSL would read as not.
+# bin/init/common.sh:is_wsl, in zsh builtins, so a run under update.test.zsh's
+# empty $path detects WSL as a real run does.
 # WSL_DISTRO_NAME alone is not enough: only wsl.exe sets it (zsh/ssh-agent.zsh).
 update-all::is_wsl() {
   [[ -n ${WSL_DISTRO_NAME-} ]] && return 0
