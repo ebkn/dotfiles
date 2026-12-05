@@ -188,7 +188,8 @@ log_step "Skipping Docker CE (use Docker Desktop for Windows with WSL integratio
 log_step "Installing Go tools"
 # bin/go-tools.txt is the list, shared with update-all. Tailscale is left
 # out: WSL2 uses the Windows-side Tailscale app and shares the Windows network
-# stack via mirrored networking mode.
+# stack via mirrored networking mode. update-all (zsh/update.zsh) leaves it out
+# on WSL too; keep the two in step.
 install_go_tools --except tailscale.com
 
 link_with_backup "${DOTFILES_DIR}/.vimrc" "${HOME}/.vimrc"
