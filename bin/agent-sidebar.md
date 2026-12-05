@@ -7,12 +7,44 @@ raised, in whichever window owns it, with the keyboard in it.
 
 | Key | Where | Does |
 | --- | --- | --- |
+| `C-q b` | tmux | open the sidebar if it is not, and move the keyboard into it |
 | `SUPER+b` | anywhere | show / hide the sidebar in every tab |
 | `SUPER+e` | anywhere | keyboard into the sidebar, or back out of it |
+| `j` / `k`, `g` / `G` | sidebar | down / up, top / bottom (arrows too) |
 | click, `enter` | sidebar | go to that tab; on an agent row, its tmux window too |
-| `ctrl-o` | sidebar | answer a blocked agent in a popup on this tab (as `prefix + a`'s) |
-| `esc` | sidebar | back to this tab's pane |
-| typing | sidebar | filter the rows |
+| `o`, `ctrl-o` | sidebar | answer a blocked agent in a popup on this tab (as `prefix + a`'s) |
+| `/` | sidebar | filter the rows; typing goes into the filter until `esc` |
+| `esc` | sidebar | close the filter; with none open, back to this tab's pane |
+| `ctrl-q` | sidebar | the tmux prefix: focus moves to this tab's pane and the next key reaches its tmux |
+
+## `C-q b`, and C-q from inside the sidebar
+
+The sidebar is a WezTerm pane and tmux cannot reach one, so `C-q b` writes the
+`agent_sidebar_focus` user var to its client's own tty and wezterm.lua's
+`user-var-changed` handler opens and focuses the sidebar — the same door
+`tmux-agents` uses to raise a window. It always acts on the local WezTerm, in a
+`myssh` pane too. It is **not a toggle**: closing is `SUPER+b`.
+
+Inside the sidebar fzf has the keyboard, and fzf cannot read a two-key chord.
+So `ctrl-q` hands the chord over whole: focus moves to this tab's pane and a
+`C-q` is sent there with `wezterm cli send-text`, so the next key reaches tmux.
+Every `C-q` binding therefore works from the sidebar, and `C-q b` lands back in
+the sidebar — which is why it cannot be a toggle: from inside, a toggle would
+bounce you out.
+
+## Navigation first, filtering on `/`
+
+The list is walked more than it is searched, and typing-to-filter makes `j`/`k`
+impossible. So fzf starts with `--no-input`, `j k g G o /` bound, and `/` shows
+the input and unbinds them so they type. Leaving the filter (`esc`, or going to
+a row) hides it and binds them again. Two fzf 0.74 behaviours shaped this, both
+found by the pane cases that filter twice:
+
+- **With the input hidden, the list is not re-searched when the query
+  changes**; leaving therefore runs `search()` to show every row again.
+- **Neither `clear-query` nor `change-query()` took effect** in the actions
+  that leave the filter, nor in `/` before `show-input`: the old query came back
+  on the next `/`. `/` clears it after `show-input`, where it works.
 
 ```
 ── window 1 ──
@@ -95,8 +127,9 @@ Index-based tracking, which the picker gets away with, would slide the cursor
 onto a neighbour every time an agent appeared. `--sync` makes `start` wait for
 the first list, so `pos()` lands on this tab's row. CI pins fzf 0.74.3.
 
-**It never exits on its own.** enter, click, esc and ctrl-c are all bound to
-actions that keep fzf running; a sidebar that closed on enter would be a picker.
+**It never exits on its own.** enter, click, esc, ctrl-c and ctrl-q are all
+bound to actions that keep fzf running; a sidebar that closed on enter would be
+a picker.
 If fzf exits anyway the script loops (with a 1s pause, so a broken fzf cannot
 spin) rather than let the pane close, which wezterm.lua would only replace a
 second later.

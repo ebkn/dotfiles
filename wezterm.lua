@@ -59,9 +59,22 @@ end
 -- larger, so the name is stripped to a bare filename and the body is capped.
 local READ_DOC_MAX = 1024 * 1024
 
-wezterm.on('user-var-changed', function(window, _pane, name, value)
+-- Assigned with the agent sidebar's functions below; declared here because the
+-- handler that calls it is registered first.
+local open_and_focus_sidebar
+
+wezterm.on('user-var-changed', function(window, pane, name, value)
   if name == 'focus_window' then
     window:focus()
+    return
+  end
+
+  -- C-q b (.tmux.conf) writes this to its client's tty: open the agent sidebar
+  -- if it is not, and move the keyboard into it. tmux cannot reach WezTerm any
+  -- other way, and the pane it arrives on is the tab's own, which is the tab
+  -- whose sidebar is wanted.
+  if name == 'agent_sidebar_focus' then
+    open_and_focus_sidebar(pane)
     return
   end
 
@@ -153,7 +166,8 @@ local SSH_TAB_INACTIVE = { bg = '#332c36', fg = '#a88fa3' }
 -- left of every tab listing every tab of every window with its Claude agents.
 --
 -- WezTerm has no window-level sidebar, only panes inside a tab, so "a sidebar"
--- is one pane per tab: SUPER+b adds or removes it in every tab at once, and
+-- is one pane per tab: C-q b opens it and moves into it, SUPER+b adds or
+-- removes it in every tab at once, and
 -- update-status adds it to a tab opened while it is on. The script sets this
 -- title and the agent_sidebar user var; either marks a sidebar pane.
 local SIDEBAR_TITLE = 'agent-sidebar'
@@ -261,6 +275,27 @@ local function focus_sidebar(window, pane)
     toggle_sidebar()
     side = sidebar_of(tab)
   end
+  if side then
+    side:activate()
+  end
+end
+
+-- C-q b: into the sidebar, opening it everywhere first when it is off. Never a
+-- toggle -- from inside the sidebar the chord comes back here (the sidebar
+-- hands C-q to the tab's tmux), and it must land in the sidebar again rather
+-- than bounce out. Closing has keys of its own (SUPER+b).
+open_and_focus_sidebar = function(pane)
+  local tab = pane:tab()
+  if not tab then
+    return
+  end
+  if not sidebar_on() then
+    toggle_sidebar()
+  end
+  if not sidebar_of(tab) then
+    add_sidebar(tab)
+  end
+  local side = sidebar_of(tab)
   if side then
     side:activate()
   end
