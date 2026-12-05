@@ -63,6 +63,9 @@ cat >"$bin/wezterm" <<STUB
 shift 2   # cli --no-auto-start
 printf '%s\n' "\$*" >>"$work/wez.log"
 [ "\$1" = list ] && cat "$work/wez.json"
+# What send-text was given on stdin, byte for byte: the ctrl-q case asserts
+# that it is exactly C-q, not merely that send-text ran.
+[ "\$1" = send-text ] && cat >>"$work/sent"
 exit 0
 STUB
 
@@ -300,8 +303,9 @@ assert_eq "ctrl-o says so when tmux-agents cannot be asked" \
 # Asked from BETA's sidebar about an agent in ALPHA: the popup belongs on the
 # client in front of you, not on the agent's own -- with both in one tab the
 # two answers would be the same client and the case could not tell them apart.
-WEZTERM_PANE=2 agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting" >/dev/null
+out=$(WEZTERM_PANE=2 agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting")
 assert_status "ctrl-o on a blocked agent opens the view" 0 wait_until 5 test -s "$work/view.log"
+assert_contains "and leaves the filter, as going somewhere does" "$out" "hide-input+search()+rebind(j,k,g,G,o,/)"
 # Exact, and the only line: the refusals above ran first, so a run-shell -b
 # that one of them should not have started would be here too.
 assert_eq "on this tab's client, at that agent, and nothing else was opened" \
@@ -317,6 +321,15 @@ alpha_client=$(tmux list-clients -F '#{client_session} #{client_name}' | awk '$1
 WEZTERM_PANE=10 agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting" >/dev/null
 assert_status "ctrl-o from a tab with a sidebar skips it to find the client" 0 wait_until 5 test -s "$work/view.log"
 assert_eq "and opens on that tab's client" "open $alpha_client $a_other_win $a_other_pane" "$(cat "$work/view.log")"
+
+# --- ctrl-q, headless ----------------------------------------------------------
+
+# A sidebar whose own pane cannot be found must send nothing anywhere, rather
+# than a C-q to `--pane-id ""`.
+: >"$work/wez.log"
+assert_status "ctrl-q with no pane of its own exits cleanly" 0 env WEZTERM_PANE=99 agent-sidebar --prefix
+assert_not_contains "and sends nothing" "$(cat "$work/wez.log")" "send-text"
+assert_not_contains "and moves no focus" "$(cat "$work/wez.log")" "activate-pane"
 
 # --- the sidebar itself: real fzf, in a pane ----------------------------------
 
@@ -383,15 +396,59 @@ tmux send-keys -t side / x
 assert_status "fixture: the filter is open" 0 wait_until 5 showing "/ x"
 tmux send-keys -t side Escape
 assert_status "esc in the filter closes it" 0 wait_until 5 not_showing "/ x"
+assert_status "and shows every row again" 0 wait_until 5 showing "alpha-title"
 tmux send-keys -t side Escape
 assert_status "the next esc leaves the sidebar" 0 wait_until 5 logged "activate-pane-direction"
 assert_eq "and only that second esc left it" "1" "$(grep -c 'activate-pane-direction' "$work/wez.log")"
 
+# After esc closed the filter, the navigation keys are bound again: G to the
+# bottom (gamma, no tab), k twice past the "no tab" heading to the remote
+# agent, whose row goes to tab 3.
+: >"$work/wez.log"
+tmux send-keys -t side G k k Enter
+assert_status "after esc, G and k move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 3"
+
+# A filter typed with navigation keys in it: o and e must reach the query, not
+# answer an agent or move the cursor (unbind). Then, after enter left this
+# filter, g and j move again: top heading, then tab 1.
+: >"$work/wez.log"
+: >"$work/view.log"
+tmux send-keys -t side / r e m o t e
+# The query as typed, not just what it matches: matching is fuzzy, so a query
+# that lost its o ("remte") still finds remote-title.
+assert_status "o and the other letters type into the filter (unbind)" 0 wait_until 5 showing "/ remote"
+assert_status "and match what they spell" 0 wait_until 5 not_showing "alpha-title"
+assert_status "o typed in the filter answers nothing" 1 test -s "$work/view.log"
+tmux send-keys -t side Enter
+assert_status "fixture: enter went to the match" 0 wait_until 5 logged "activate-tab --tab-id 3"
+: >"$work/wez.log"
+assert_status "fixture: the list is whole again" 0 wait_until 5 showing "alpha-title"
+tmux send-keys -t side g j Enter
+assert_status "after enter, g and j move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 1"
+
+# o on alpha's blocked agent (top heading, tab 1, then that agent) answers it
+# on this tab's client.
+: >"$work/view.log"
+tmux send-keys -t side g j j o
+assert_status "o answers the blocked agent under the cursor" 0 wait_until 5 test -s "$work/view.log"
+assert_eq "on this tab's client" "open $alpha_client $a_other_win $a_other_pane" "$(cat "$work/view.log")"
+
+# ctrl-c inside a filter: closes it and hands focus back, never ending fzf
+# (whose own ctrl-c would abort; the pid check below is what tells).
+: >"$work/wez.log"
+tmux send-keys -t side / z
+assert_status "fixture: a filter is open" 0 wait_until 5 showing "/ z"
+tmux send-keys -t side C-c
+assert_status "ctrl-c hands focus back" 0 wait_until 5 logged "activate-pane-direction"
+assert_status "and closes the filter" 0 wait_until 5 showing "alpha-title"
+
 # ctrl-q cannot be a chord in fzf, so it is handed to this tab's pane whole.
 : >"$work/wez.log"
+rm -f "$work/sent"
 tmux send-keys -t side C-q
-assert_status "ctrl-q sends C-q to this tab's own pane" 0 wait_until 5 logged "send-text --no-paste --pane-id 1"
-assert_contains "after moving focus there" "$(cat "$work/wez.log")" "activate-pane --pane-id 1"
+assert_status "ctrl-q sends to this tab's own pane" 0 wait_until 5 logged "send-text --no-paste --pane-id 1"
+assert_eq "exactly one C-q byte" "$(printf '\021' | od -An -c)" "$(od -An -c <"$work/sent")"
+assert_contains "and moves focus there" "$(cat "$work/wez.log")" "activate-pane --pane-id 1"
 
 assert_status "fixture: fzf was found" 1 test -z "$before_pid"
 assert_eq "and the same fzf is still running after all of it" "$before_pid" "$(fzf_pid)"
