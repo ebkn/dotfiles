@@ -244,6 +244,9 @@ own_main() {
 
 # esc — leave the filter when one is open, otherwise hand focus back. fzf
 # exports the input state to the commands it runs; hidden means navigating.
+# An fzf too old to export FZF_INPUT_STATE reads as hidden, so esc in a filter
+# would leave the sidebar instead of the filter; --no-input needs a newer fzf
+# than that anyway, and CI pins 0.74, which has both.
 on_esc() {
   if [ "${FZF_INPUT_STATE:-hidden}" != hidden ]; then
     printf '%s\n' "$LEAVE_FILTER"
