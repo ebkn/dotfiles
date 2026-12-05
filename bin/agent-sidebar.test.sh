@@ -232,7 +232,8 @@ out=$(agent-sidebar --go "T|2|2|$beta_tty||||")
 wez=$(cat "$work/wez.log")
 assert_contains "a tab row raises that tab" "$wez" "activate-tab --tab-id 2"
 assert_contains "and focuses its pane, leaving the sidebar" "$wez" "activate-pane --pane-id 2"
-assert_contains "and puts the hint back" "$out" "change-header(⏎ go"
+assert_contains "and puts the hint back" "$out" "change-header(j/k ⏎ go"
+assert_contains "and leaves the filter, so j/k move again" "$out" "hide-input+search()+rebind(j,k,g,G,o,/)"
 
 : >"$work/wez.log"
 agent-sidebar --go "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting" >/dev/null
@@ -351,7 +352,48 @@ tmux send-keys -t side Enter
 assert_status "enter on the starting row raises this tab" 0 wait_until 5 logged "activate-tab --tab-id 1"
 tmux send-keys -t side Escape
 assert_status "esc hands focus back to this tab's pane" 0 wait_until 5 logged "activate-pane-direction --pane-id 10 Right"
+
+# The keyboard: navigation first, typing only after `/`. Rows from the top:
+# window heading, tab 1 (the start), alpha's blocked agent, alpha's busy one.
+# shellcheck disable=SC2329 # invoked by name through wait_until
+alpha_shows() { [ "$(tmux display-message -p -t alpha: '#{window_id}')" = "$1" ]; }
+tmux select-window -t alpha:a-main
+tmux send-keys -t side j Enter
+assert_status "j moves down a row, and enter goes to that agent" 0 wait_until 5 alpha_shows "$a_other_win"
+tmux select-window -t alpha:a-main
+
+: >"$work/wez.log"
+# Each key waits for the screen the last one produced, as a person does: fzf
+# matches asynchronously, so an enter sent with the query lands on the row the
+# cursor was on before the filter applied, and two escapes sent together can
+# reach fzf as one escape sequence.
+# shellcheck disable=SC2329 # invoked by name through wait_until
+not_showing() { ! showing "$1"; }
+tmux send-keys -t side / b e t a
+assert_status "/ opens a filter that typing goes into" 0 wait_until 5 not_showing "alpha-title"
+tmux send-keys -t side Enter
+assert_status "and enter goes to what it matched" 0 wait_until 5 logged "activate-tab --tab-id 2"
+
+# esc inside the filter leaves the filter, and only a second esc leaves the
+# sidebar: one focus hand-back logged, after two presses.
+: >"$work/wez.log"
+assert_status "going somewhere clears the filter it was found with" 0 wait_until 5 showing "alpha-title"
+# The second filter must start empty, not from the "beta" the first one left.
+tmux send-keys -t side / x
+assert_status "fixture: the filter is open" 0 wait_until 5 showing "/ x"
+tmux send-keys -t side Escape
+assert_status "esc in the filter closes it" 0 wait_until 5 not_showing "/ x"
+tmux send-keys -t side Escape
+assert_status "the next esc leaves the sidebar" 0 wait_until 5 logged "activate-pane-direction"
+assert_eq "and only that second esc left it" "1" "$(grep -c 'activate-pane-direction' "$work/wez.log")"
+
+# ctrl-q cannot be a chord in fzf, so it is handed to this tab's pane whole.
+: >"$work/wez.log"
+tmux send-keys -t side C-q
+assert_status "ctrl-q sends C-q to this tab's own pane" 0 wait_until 5 logged "send-text --no-paste --pane-id 1"
+assert_contains "after moving focus there" "$(cat "$work/wez.log")" "activate-pane --pane-id 1"
+
 assert_status "fixture: fzf was found" 1 test -z "$before_pid"
-assert_eq "and the same fzf is still running after both" "$before_pid" "$(fzf_pid)"
+assert_eq "and the same fzf is still running after all of it" "$before_pid" "$(fzf_pid)"
 
 test_summary

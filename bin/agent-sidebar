@@ -2,14 +2,17 @@
 # agent-sidebar: an always-on, clickable list of every WezTerm tab in every
 # window, with the Claude Code agents each tab's tmux session holds nested under
 # it. Runs in a narrow pane wezterm.lua splits off the left of every tab
-# (SUPER+b toggles it, SUPER+e moves focus in and out).
+# (C-q b opens it and moves into it; SUPER+b toggles it, SUPER+e moves focus in
+# and out).
 #
 # Usage:
 #   agent-sidebar                 the sidebar itself (fzf, never exits on its own)
 #   agent-sidebar --rows          fzf reload: the list, marked for this tab
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
-#   agent-sidebar --answer <key>  ctrl-o: answer a blocked agent here
-#   agent-sidebar --focus-main    esc: hand focus back to this tab's pane
+#   agent-sidebar --answer <key>  o / ctrl-o: answer a blocked agent here
+#   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
+#   agent-sidebar --focus-main    ctrl-c: back to this tab's pane
+#   agent-sidebar --prefix        ctrl-q: hand C-q to the tmux in this tab
 #
 # Every tab has a sidebar of its own, because WezTerm splits panes inside a tab
 # and has no window-level one. So the expensive half — reading WezTerm, tmux and
@@ -35,7 +38,20 @@ readonly JQ_PANES='
 '
 # Seconds between refreshes. Overridable for the test (bin/testing.md rule 2).
 readonly REFRESH=${AGENT_SIDEBAR_REFRESH:-2}
-readonly HINT='⏎ go  ^o answer  esc back'
+readonly HINT='j/k ⏎ go  o answer  / filter  esc'
+# Navigation is vim-like: the input is hidden and these keys move and act. `/`
+# shows the input and unbinds them, so they type into the filter; leaving the
+# filter (esc, or going somewhere) hides it and binds them again. Typing that
+# filters at once would make j/k impossible, and a list you mostly walk is
+# walked more than it is searched.
+readonly NAV_KEYS='j,k,g,G,o,/'
+# Leaving does not clear the query, because it cannot: measured on fzf 0.74,
+# neither clear-query nor change-query() took effect from here, before or after
+# hide-input, and the old query reappeared on the next `/`. So search() shows
+# the whole list again with the stale query left hidden, and `/` clears it
+# AFTER show-input (cleared before, it is ignored too). The pane cases that
+# filter twice are what found both halves.
+readonly LEAVE_FILTER="hide-input+search()+rebind($NAV_KEYS)"
 
 self=$0
 case $self in
@@ -216,6 +232,39 @@ focus_main() {
   wez activate-pane-direction --pane-id "${WEZTERM_PANE:-}" Right >/dev/null 2>&1 || true
 }
 
+# own_main — "<pane id><TAB><tty>" of this tab's own (non-sidebar) pane, or
+# nothing.
+own_main() {
+  wez list --format json 2>/dev/null |
+    jq -r --arg me "${WEZTERM_PANE:-}" --arg t "$TITLE" "$JQ_PANES"'
+      tab_of($me) as $tab
+      | own_panes($t) | map(select(.tab_id == $tab)) | .[0]
+      | if . == null then empty else "\(.pane_id)\t\(.tty_name)" end' || true
+}
+
+# esc — leave the filter when one is open, otherwise hand focus back. fzf
+# exports the input state to the commands it runs; hidden means navigating.
+on_esc() {
+  if [ "${FZF_INPUT_STATE:-hidden}" != hidden ]; then
+    printf '%s\n' "$LEAVE_FILTER"
+    return 0
+  fi
+  focus_main
+}
+
+# prefix — ctrl-q in the sidebar. fzf cannot read a two-key chord, so the
+# chord is handed over whole: focus moves to this tab's pane and C-q is sent
+# there, so the next key reaches tmux as the second half. Every C-q binding
+# then works from the sidebar too, C-q b included (it lands back here).
+send_prefix() {
+  local main
+  main=$(own_main)
+  main=${main%%"$TAB"*}
+  [ -n "$main" ] || return 0
+  wez activate-pane --pane-id "$main" >/dev/null 2>&1 || true
+  printf '\021' | wez send-text --no-paste --pane-id "$main" >/dev/null 2>&1 || true
+}
+
 # go <key> — raise the row's tab, focus its pane, and for an agent bring its
 # tmux pane forward. Prints fzf actions: a refusal goes in the header, where it
 # is seen; success puts the hint back.
@@ -246,7 +295,7 @@ go() {
   if [ -n "$tty" ] && [ -w "$tty" ]; then
     printf '\033]1337;SetUserVar=focus_window=MQ==\007' >"$tty" 2>/dev/null || true
   fi
-  printf 'change-header(%s)+clear-query\n' "$HINT"
+  printf 'change-header(%s)+%s\n' "$HINT" "$LEAVE_FILTER"
 }
 
 # answer <key> — ctrl-o: open tmux-agent-view on a blocked agent, in a popup on
@@ -278,10 +327,8 @@ answer() {
       return 0
       ;;
   esac
-  own_tty=$(wez list --format json 2>/dev/null |
-    jq -r --arg me "${WEZTERM_PANE:-}" --arg t "$TITLE" "$JQ_PANES"'
-      tab_of($me) as $tab
-      | own_panes($t) | map(select(.tab_id == $tab)) | .[0].tty_name // empty') || true
+  own_tty=$(own_main)
+  own_tty=${own_tty#*"$TAB"}
   client=$(tmux -u list-clients -F $'#{client_tty}\t#{client_name}' 2>/dev/null |
     awk -F"$TAB" -v t="$own_tty" '$1 == t { print $2; exit }') || true
   if [ -z "$client" ]; then
@@ -290,7 +337,7 @@ answer() {
   fi
   tmux run-shell -b "$view open $client $twin $tpane"
   focus_main
-  printf 'change-header(%s)\n' "$HINT"
+  printf 'change-header(%s)+%s\n' "$HINT" "$LEAVE_FILTER"
 }
 
 case ${1:-} in
@@ -311,9 +358,17 @@ case ${1:-} in
     focus_main
     exit 0
     ;;
+  --esc)
+    on_esc
+    exit 0
+    ;;
+  --prefix)
+    send_prefix
+    exit 0
+    ;;
   '') ;;
   *)
-    echo "usage: ${0##*/} [--rows | --go <key> | --answer <key> | --focus-main]" >&2
+    echo "usage: ${0##*/} [--rows | --go <key> | --answer <key> | --esc | --focus-main | --prefix]" >&2
     exit 2
     ;;
 esac
@@ -347,22 +402,26 @@ while :; do
   # `start` wait for the first list, so pos() lands on this tab's row.
   # /bin/bash for the bindings: fzf runs them through $SHELL otherwise, and
   # `zsh -c` rebuilds PATH (tmux-agents.md, the transform trap).
+  # --no-input starts in navigation (see NAV_KEYS); `/` shows the input.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
     --id-nth=1 --track --sync \
-    --no-sort --layout=reverse --no-multi \
-    --info=hidden --no-scrollbar --prompt='  ' --pointer='▌' \
+    --no-sort --layout=reverse --no-multi --no-input \
+    --info=hidden --no-scrollbar --prompt='/ ' --pointer='▌' \
     --header="$HINT" \
     --with-shell='/bin/bash -c' \
     --bind="start:pos(${pos:-1})" \
     --bind="every($REFRESH):reload-sync($self --rows)" \
+    --bind="j:down,k:up,g:first,G:last" \
+    --bind="/:show-input+clear-query+unbind($NAV_KEYS)" \
     --bind="enter:transform($self --go {1})" \
     --bind="left-click:transform($self --go {1})" \
     --bind="double-click:ignore" \
+    --bind="o:transform($self --answer {1})" \
     --bind="ctrl-o:transform($self --answer {1})" \
-    --bind="esc:clear-query+execute-silent($self --focus-main)" \
-    --bind="ctrl-c:clear-query+execute-silent($self --focus-main)" \
-    --bind="ctrl-g:clear-query+execute-silent($self --focus-main)" \
-    --bind="ctrl-q:ignore" \
+    --bind="esc:transform($self --esc)" \
+    --bind="ctrl-c:$LEAVE_FILTER+execute-silent($self --focus-main)" \
+    --bind="ctrl-g:$LEAVE_FILTER+execute-silent($self --focus-main)" \
+    --bind="ctrl-q:execute-silent($self --prefix)" \
     >/dev/null || true
   sleep 1
 done
