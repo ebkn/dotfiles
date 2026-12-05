@@ -321,6 +321,9 @@ is_wsl_with() {
 # kernel string alone (zsh/ssh-agent.zsh).
 check 'is_wsl: a WSL2 kernel, without WSL_DISTRO_NAME' \
   0 "$(is_wsl_with '' 'Linux version 6.18.58.1-microsoft-standard-WSL2 (root@1) #1 SMP')"
+# WSL1 kernels capitalise it; common.sh's grep -qi takes both, and so must this.
+check 'is_wsl: a WSL1 kernel (capitalised Microsoft)' \
+  0 "$(is_wsl_with '' 'Linux version 4.4.0-19041-Microsoft (Microsoft@Microsoft.com) #1')"
 check 'is_wsl: WSL_DISTRO_NAME alone' 0 "$(is_wsl_with Ubuntu 'Linux version 6.8.0-45-generic')"
 check 'is_wsl: not on a plain Linux kernel' 1 "$(is_wsl_with '' 'Linux version 6.8.0-45-generic')"
 check 'is_wsl: not without /proc/version (macOS)' 1 "$(is_wsl_with '' -)"
