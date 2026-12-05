@@ -285,6 +285,46 @@ golines() { local -a l=(${(M)${(f)out}:#go*}); print -rl -- $l; }
 check 'update-all cools the Go tools down, then installs them, and nothing else' \
   $'go-cooldown\ngo-tools-install' "$(golines)"
 
+# WSL2 reaches the tailnet through the Windows Tailscale app (mirrored
+# networking). A Linux tailscale in ~/go/bin shadows tailscale.exe on $PATH and
+# then fails for want of a tailscaled, so update-all leaves it out on WSL, as
+# bin/init/wsl.sh does -- and only there: elsewhere it is the only client.
+# go_install_on <is_wsl status> — the go-tools-install line update-all runs.
+go_install_on() {
+  (
+    OSTYPE=linux
+    typeset -g WSL=$1
+    update-all::is_wsl() { return $WSL; }
+    relink() { :; }
+    go-tools-install() { print -r -- go-tools-install ${(qq)@}; }
+    path=()
+    update-all 2>/dev/null
+  ) | grep '^go-tools-install'
+}
+check 'on WSL, update-all installs the Go tools except tailscale' \
+  "go-tools-install '--except' 'tailscale.com'" "$(go_install_on 0)"
+check '  ... and elsewhere, all of them' 'go-tools-install' "$(go_install_on 1)"
+
+# is_wsl_with <WSL_DISTRO_NAME> <kernel version string, or - for no file> —
+# update-all::is_wsl's status on such a machine.
+is_wsl_with() {
+  (
+    if [[ -n $1 ]]; then WSL_DISTRO_NAME=$1; else unset WSL_DISTRO_NAME; fi
+    local f=$TMP/proc-version
+    rm -f $f
+    [[ $2 == - ]] || print -r -- $2 > $f
+    update-all::is_wsl $f
+    print -r -- $?
+  )
+}
+# Only wsl.exe sets WSL_DISTRO_NAME; a shell started by tmux or sshd has the
+# kernel string alone (zsh/ssh-agent.zsh).
+check 'is_wsl: a WSL2 kernel, without WSL_DISTRO_NAME' \
+  0 "$(is_wsl_with '' 'Linux version 6.18.58.1-microsoft-standard-WSL2 (root@1) #1 SMP')"
+check 'is_wsl: WSL_DISTRO_NAME alone' 0 "$(is_wsl_with Ubuntu 'Linux version 6.8.0-45-generic')"
+check 'is_wsl: not on a plain Linux kernel' 1 "$(is_wsl_with '' 'Linux version 6.8.0-45-generic')"
+check 'is_wsl: not without /proc/version (macOS)' 1 "$(is_wsl_with '' -)"
+
 out=$(update_with 0 0 0 1 0)
 check 'a failed go-cooldown still lets the install run' '*go-cooldown'$'\n''go-tools-install*' "$out"
 check '  ... and is named, alone' 'update-all: go-cooldown failed;*' "$(lists)"

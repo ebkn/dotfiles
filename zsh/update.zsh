@@ -64,6 +64,18 @@ update-all::lazy_restore() {
   return st
 }
 
+# update-all::is_wsl [version-file] — whether this is WSL. The same test as
+# bin/init/common.sh:is_wsl, in zsh builtins: update.test.zsh runs update-all
+# with an empty $path, where grep is not found and real WSL would read as not.
+# WSL_DISTRO_NAME alone is not enough: only wsl.exe sets it (zsh/ssh-agent.zsh).
+update-all::is_wsl() {
+  [[ -n ${WSL_DISTRO_NAME-} ]] && return 0
+  local f=${1:-/proc/version} v
+  [[ -r $f ]] || return 1
+  v=$(<$f)
+  [[ ${(L)v} == *microsoft* ]]
+}
+
 # Every tool here is named bare, never by absolute path. update.test.zsh runs
 # this whole function with an empty $path, which turns each line into "command
 # not found" so it reaches the warning at the end without touching the machine;
@@ -102,8 +114,12 @@ update-all() {
   # which builds and runs a release the minute it is published. The install
   # runs whether or not the cooldown decided every module: what it held stays
   # at the version already vetted. See bin/go-cooldown.md.
+  # Not tailscale on WSL, as bin/init/wsl.sh: WSL2 uses the Windows app, and a
+  # Linux tailscale on $PATH shadows tailscale.exe with no tailscaled behind it.
+  local -a go_except=()
+  update-all::is_wsl && go_except=(--except tailscale.com)
   go-cooldown || failed+=(go-cooldown)
-  go-tools-install || failed+=(go-tools-install)
+  go-tools-install $go_except || failed+=(go-tools-install)
   # Check the tmux plugins out at the commits in bin/tmux-plugins.txt. tpm
   # cannot pin one, and its update is a `git pull` to the tip; this is how a
   # moved pin reaches a machine. See bin/tmux-plugins-install.md.
