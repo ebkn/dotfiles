@@ -22,9 +22,9 @@ raised, in whichever window owns it, with the keyboard in it.
   🟢 api-server
     🟢  12m api-server
 ── window 2 ──
-  ≫ 🟢estimate
-≫ mbp2022
-    ▶   40s estimate
+  ≫ 🟢notes
+≫ devbox
+    ▶   40s notes
 ```
 
 The tab row is the tab's own title (what the tab bar shows), so a tab's glyphs
