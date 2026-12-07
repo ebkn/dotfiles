@@ -19,6 +19,8 @@ set -u
 # A tmux suite: container or CI only (see bin/tmux-test-guard.sh).
 # shellcheck source=bin/tmux-test-guard.sh
 . "$(dirname "$0")/tmux-test-guard.sh" || exit 2
+# shellcheck source=bin/test-lib.sh
+. "$(dirname "$0")/test-lib.sh" || exit 2
 
 DIR=$(mktemp -d)
 export TMUX_TMPDIR="$DIR/tmux"
@@ -28,7 +30,6 @@ mkdir -p "$TMUX_TMPDIR"
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/tmux-session-swap"
 IDLE='sleep 600'
 CLIENT_PIDS=""
-fails=0
 
 command -v tmux >/dev/null || {
   echo "tmux is required" >&2
@@ -41,15 +42,6 @@ cleanup() {
   rm -rf "$DIR"
 }
 trap cleanup EXIT
-
-t() {
-  if [ "$2" = "$3" ]; then
-    printf 'ok   %s\n' "$1"
-  else
-    printf 'FAIL %s\n       expected: %s\n       actual:   %s\n' "$1" "$2" "$3"
-    fails=$((fails + 1))
-  fi
-}
 
 # script(1) is the only way to hand tmux a pty, and its command-line differs
 # between BSD (macOS: `script -q <file> <cmd...>`) and util-linux (CI:
@@ -128,43 +120,43 @@ place "$ttyA" alpha
 place "$ttyB" bravo
 "$SCRIPT" arm "$ttyA"
 "$SCRIPT" go '=bravo:'
-t "swap: the picker lands on its choice" "bravo" "$(where "$ttyA")"
-t "swap: the incumbent takes the vacated one" "alpha" "$(where "$ttyB")"
-t "swap: no session ends up with two clients" "" "$(doubled)"
+assert_eq "swap: the picker lands on its choice" "bravo" "$(where "$ttyA")"
+assert_eq "swap: the incumbent takes the vacated one" "alpha" "$(where "$ttyB")"
+assert_eq "swap: no session ends up with two clients" "" "$(doubled)"
 
 # --- picking a free session: a plain move, nobody else is touched ------------
 place "$ttyA" alpha
 place "$ttyB" bravo
 "$SCRIPT" arm "$ttyA"
 "$SCRIPT" go '=idle:'
-t "free: the picker lands on its choice" "idle" "$(where "$ttyA")"
-t "free: the other client is left alone" "bravo" "$(where "$ttyB")"
-t "free: no session ends up with two clients" "" "$(doubled)"
+assert_eq "free: the picker lands on its choice" "idle" "$(where "$ttyA")"
+assert_eq "free: the other client is left alone" "bravo" "$(where "$ttyB")"
+assert_eq "free: no session ends up with two clients" "" "$(doubled)"
 
 # --- a window row and a pane row resolve to their session --------------------
 place "$ttyA" idle
 place "$ttyB" alpha
 "$SCRIPT" arm "$ttyA"
 "$SCRIPT" go "=alpha:$win_idx."
-t "window target: resolved to its session" "alpha" "$(where "$ttyA")"
-t "window target: the incumbent was swapped" "idle" "$(where "$ttyB")"
-t "window target: no session has two clients" "" "$(doubled)"
+assert_eq "window target: resolved to its session" "alpha" "$(where "$ttyA")"
+assert_eq "window target: the incumbent was swapped" "idle" "$(where "$ttyB")"
+assert_eq "window target: no session has two clients" "" "$(doubled)"
 
 place "$ttyA" idle
 place "$ttyB" alpha
 "$SCRIPT" arm "$ttyA"
 "$SCRIPT" go "=alpha:$win_idx.$pane_id"
-t "pane target: resolved to its session" "alpha" "$(where "$ttyA")"
-t "pane target: the incumbent was swapped" "idle" "$(where "$ttyB")"
+assert_eq "pane target: resolved to its session" "alpha" "$(where "$ttyA")"
+assert_eq "pane target: the incumbent was swapped" "idle" "$(where "$ttyB")"
 
 # --- picking the session you are already on is a no-op ----------------------
 place "$ttyA" alpha
 place "$ttyB" idle
 "$SCRIPT" arm "$ttyA"
 "$SCRIPT" go '=alpha:'
-t "same session: nothing moves" "alpha" "$(where "$ttyA")"
-t "same session: the other client is left alone" "idle" "$(where "$ttyB")"
-t "same session: no session has two clients" "" "$(doubled)"
+assert_eq "same session: nothing moves" "alpha" "$(where "$ttyA")"
+assert_eq "same session: the other client is left alone" "idle" "$(where "$ttyB")"
+assert_eq "same session: no session has two clients" "" "$(doubled)"
 
 # --- without an arm it degrades to a plain switch, not to nothing -----------
 #
@@ -185,19 +177,19 @@ tmux new-session -d -s spare "$IDLE"
 rm -f "$XDG_STATE_HOME/tmux-session-swap/armed"
 before_spare=$(attached_on spare)
 "$SCRIPT" go '=spare:' >/dev/null 2>&1
-t "unarmed: the target session gains a client" "0 -> 1" "$before_spare -> $(attached_on spare)"
+assert_eq "unarmed: the target session gains a client" "0 -> 1" "$before_spare -> $(attached_on spare)"
 
 # --- a target that no longer exists is ignored rather than erroring ---------
 place "$ttyA" alpha
 "$SCRIPT" arm "$ttyA"
 "$SCRIPT" go '=no-such-session:' >/dev/null 2>&1
-t "dead target: the picker did not move" "alpha" "$(where "$ttyA")"
+assert_eq "dead target: the picker did not move" "alpha" "$(where "$ttyA")"
 # `go` consumes the arm, on every path. The dead-target branch used to return
 # before reaching the removal, so a pick that resolved to nothing left the tty
 # on disk. Harmless in the binding, which re-arms before every chooser, but it
 # means the file no longer says "a chooser is open right now" -- and that is the
 # only thing it is for.
-t "dead target: the arm was consumed anyway" "gone" \
+assert_eq "dead target: the arm was consumed anyway" "gone" \
   "$([ -f "$XDG_STATE_HOME/tmux-session-swap/armed" ] && echo left-behind || echo gone)"
 
 # An empty target is the other early exit, and it must consume the arm too.
@@ -205,7 +197,7 @@ t "dead target: the arm was consumed anyway" "gone" \
 # binding -- either way the file must stop claiming a chooser is open.
 "$SCRIPT" arm "$ttyA"
 "$SCRIPT" go "" >/dev/null 2>&1
-t "empty target: the arm was consumed anyway" "gone" \
+assert_eq "empty target: the arm was consumed anyway" "gone" \
   "$([ -f "$XDG_STATE_HOME/tmux-session-swap/armed" ] && echo left-behind || echo gone)"
 
 # --- anything that is not arm or go is a usage error ------------------------
@@ -213,8 +205,8 @@ t "empty target: the arm was consumed anyway" "gone" \
 # reason bin/tmux-popup.test.sh pins its own usage path.
 out=$("$SCRIPT" wobble 2>&1)
 rc=$?
-t "unknown subcommand: exits non-zero" "1" "$rc"
-t "unknown subcommand: says how to call it" "usage" "$(case "$out" in *Usage*) echo usage ;; *) echo "silent: $out" ;; esac)"
+assert_eq "unknown subcommand: exits non-zero" "1" "$rc"
+assert_eq "unknown subcommand: says how to call it" "usage" "$(case "$out" in *Usage*) echo usage ;; *) echo "silent: $out" ;; esac)"
 
 # --- more than one client on the chosen session ------------------------------
 #
@@ -238,9 +230,9 @@ tmux switch-client -c "$ttyB" -t '=crowd'
 tmux switch-client -c "$ttyA" -t '=lonely'
 "$SCRIPT" arm "$ttyA"
 "$SCRIPT" go '=crowd:'
-t "crowded target: the picker ends up on it alone" "1" "$(attached_on crowd)"
-t "crowded target: and the picker is who is there" "crowd" "$(where "$ttyA")"
-t "crowded target: every incumbent was moved off" "lonely lonely" \
+assert_eq "crowded target: the picker ends up on it alone" "1" "$(attached_on crowd)"
+assert_eq "crowded target: and the picker is who is there" "crowd" "$(where "$ttyA")"
+assert_eq "crowded target: every incumbent was moved off" "lonely lonely" \
   "$(where "$ttyB") $(where "$ttyC")"
 
 # Not covered on purpose: the branch taken when the picking client vanished
@@ -251,9 +243,4 @@ t "crowded target: every incumbent was moved off" "lonely lonely" \
 # without the branch, which is the kind of assertion this file has one of too
 # many already.
 
-if [ "$fails" -eq 0 ]; then
-  echo "PASS"
-else
-  echo "$fails failure(s)"
-  exit 1
-fi
+test_summary
