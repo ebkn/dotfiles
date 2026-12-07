@@ -485,6 +485,38 @@ else
   fail "F12 in a window with no ssh pane closes it without asking" "$(screen)"
 fi
 
+# Inside a popup (tig, the shell, fzf-nvim, an agent view) the pane keys
+# refuse: a popup is one pane, and in an agent view the window is the real
+# tab's, so a split or kill there lands on the tab behind it. Pressed for real
+# in a popup-named session holding two panes -- made from the CLI, since the
+# keys under test cannot -- so every refusal has something it could have done:
+# a split adds a third pane, a focus key moves the active one, a resize changes
+# the layout, q asks to kill.
+popup_pane=$(tmux -L "$socket" new-session -d -P -F '#{pane_id}' -s _popup_panes -x 100 -y 30 "$probe_cmd")
+tmux -L "$socket" split-window -h -t "$popup_pane" "$probe_cmd"
+tmux -L "$socket" split-window -v -t "$popup_pane" "$probe_cmd"
+tmux -L "$socket" select-pane -t "$popup_pane"
+tmux -L "$socket" switch-client -t '=_popup_panes'
+popup_state() {
+  tmux -L "$socket" display-message -p -t _popup_panes: '#{window_panes} #{pane_id} #{window_layout}'
+}
+refusal='no panes in a popup'
+for k in v s h j k l H J K L q; do
+  before=$(popup_state)
+  $outer send-keys C-q "$k"
+  if screen_has "$refusal" && [ "$(popup_state)" = "$before" ] && screen_lacks 'kill-pane?'; then
+    pass "prefix + $k refuses inside a popup"
+  else
+    fail "prefix + $k refuses inside a popup" "before: $before" "after:  $(popup_state)" "$(screen)"
+  fi
+  # Any key clears a status message; Escape only reaches cat -v. Waited for,
+  # so the next key's check cannot read this one's message.
+  $outer send-keys Escape
+  screen_lacks "$refusal" >/dev/null
+done
+tmux -L "$socket" switch-client -t '=guard'
+tmux -L "$socket" kill-session -t _popup_panes
+
 # Last, because it ends the client: the LOCAL item of d detaches.
 tmux -L "$socket" set-option -p -t guard: @ssh_host devbox
 $outer send-keys C-q d
@@ -794,6 +826,22 @@ case "$w_binding" in
       "the %% template did not survive parsing:" "${w_binding:-<no w binding found>}"
     ;;
 esac
+
+# tmux's own pane keys are unbound: v/s/h/j/k/l/H/J/K/L/q do the same, and
+# only those carry the popup guard, so a default left bound splits, moves or
+# kills inside tig as if the guard were not there. Read as the key column of
+# every prefix row, so a key bound with -r or -N is still found.
+prefix_key_column=$(tmux -L "$socket" list-keys -T prefix 2>/dev/null |
+  awk '{ for (i = 1; i < NF; i++) if ($i == "prefix") { print $(i + 1); break } }')
+still_bound=""
+for k in '\%' '\"' '\;' x Up Down Left Right C-Up C-Down C-Left C-Right M-Up M-Down M-Left M-Right; do
+  if printf '%s\n' "$prefix_key_column" | grep -qxF -- "$k"; then still_bound="$still_bound $k"; fi
+done
+if [ -z "$still_bound" ] && printf '%s\n' "$prefix_key_column" | grep -qxF v; then
+  pass "tmux's own split, focus, resize and kill-pane keys are unbound"
+else
+  fail "tmux's own split, focus, resize and kill-pane keys are unbound" "still bound:$still_bound"
+fi
 
 # The root x that keeps tmux 3.8's choose-tree x from killing the server
 # (bin/tmux-session-swap.md). Both halves fail quietly: without the tree half

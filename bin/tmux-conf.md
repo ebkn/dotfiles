@@ -221,6 +221,13 @@ What it asserts:
   and `p`/`t`/`o`/`a`/`A`/`g`/`?` each refuse on it as the TRUE branch. It is checked as a
   format on the loaded server, not as text, because the glob only means anything
   once tmux expands it.
+- The pane keys `v`/`s`/`h`/`j`/`k`/`l`/`H`/`J`/`K`/`L`/`q` are pressed in a
+  `_`-named session holding three panes and must change nothing: no pane is
+  added, moved to, resized or asked about, and "no panes in a popup" shows. A
+  popup is one pane, and an agent view shows the real tab's window, so a split
+  or kill there lands on the tab behind it. tmux's own `%`, `"`, `;`, `x` and
+  arrow keys (plain, `C-`, `M-`) must be unbound, read off the key column of
+  `list-keys -T prefix`, or they would split and kill past that guard.
 - `@ssh_view` is evaluated the same way, in a plain session, a `local-*` one and
   an ssh pane, through the full `status-style` and `pane-active-border-style`
   values, so a lost `E:` (which reads the unexpanded format as always true)
