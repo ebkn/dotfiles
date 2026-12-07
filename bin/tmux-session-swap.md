@@ -83,9 +83,15 @@ What this costs, compared with the native `x`:
 
 A kill pending from a chooser that never reached `go` is dropped by `arm`, which
 every `prefix + w` runs first. A stale one would otherwise turn the next
-ordinary pick into a kill prompt. A target with a quote, backslash, `$` or
-backtick in it is refused, not escaped, because it is spliced into a command
-tmux parses and a shell then runs.
+ordinary pick into a kill prompt. The target waits for the `y` in
+`$STATE_DIR/kill-target` rather than being spliced into the prompt's command.
+That command is parsed by tmux, which expands `$` and formats inside double
+quotes, and then by a shell, and a session name may hold anything either one
+acts on.
+
+`go` asks with `confirm-before -b`. Without `-b` the CLI waits for the answer,
+and while it waits, the `run-shell` in choose-tree's template that started `go`
+holds the client's command queue.
 
 **Drop the root `x` once a release carries the fix** (3.8a or 3.9). It is a
 workaround for one version and costs the three things above.
@@ -117,13 +123,19 @@ holding two clients.
 
 The `pick-kill` cases pin the route, not the crash: the suite runs on the pinned
 3.7c, whose `x` never crashed. They check that the tree is gone before anything
-dies, that the y kills the row's session, window or pane and nothing else, and
-that a stale pending kill does not survive `arm`. Nothing shows a test that
-`confirm-before`'s prompt is up (no format exposes a client's prompt), so they
-press `y` until the kill shows, which is harmless because a `y` with no prompt
-open goes to the idle pane. The swallowed-Enter branch of `pick-kill` has no
-case: on 3.7c the search prompt is on the status line and the root `x` never
-sees its keys.
+dies, that an `n` kills nothing, that the `y` kills the row's session, window or
+pane and nothing else (names with `'` or `$` included), and that a stale
+pending kill does not survive `arm`. No format exposes a client's prompt, so
+they press `y` until the kill shows. That is harmless, because a `y` with no
+prompt open goes to the idle pane. The `n` instead waits for `go` to have
+exited, which `confirm-before -b` does only once the prompt is open.
+
+The swallowed-Enter branch of `pick-kill` has no case: on 3.7c the search prompt
+is on the status line, so the root `x` never sees its keys.
+
+An earlier version refused names with quotes instead of using the file. Its
+test stayed green with the refusal deleted, because a spliced quote breaks the
+command anyway, so the case asserted nothing.
 
 **Three lessons, each of which was a green test proving nothing:**
 

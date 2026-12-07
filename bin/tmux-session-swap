@@ -20,8 +20,8 @@
 #                                 or, with a kill pending, ask to kill it
 #   pick-kill <pane> <client_tty> leave the chooser on <pane> through Enter
 #                                 with a kill pending, so `go` gets the row
-#   kill <target>                 kill a choose-tree target: session, window
-#                                 or pane, by the shape of the string
+#   kill                          kill the choose-tree target the prompt named
+#                                 (session, window or pane, by its shape)
 #
 # Why two steps, why `go` clears the arm before anything else, and why x is
 # routed through Enter rather than left to choose-tree: see
@@ -33,6 +33,8 @@ ARM_FILE="$STATE_DIR/armed"
 # Holds the tty of the client that pressed x; present means "the Enter in
 # flight is a kill, not a pick".
 KILL_FILE="$STATE_DIR/kill"
+# The target the open kill prompt names, for `kill` to read on its y.
+KILL_TARGET_FILE="$STATE_DIR/kill-target"
 
 # Session name of a tmux target ("%%" from choose-tree is a window or session
 # target, e.g. "=local-85:" or "=local-85:2." -- window-tree.c's forms, with
@@ -51,26 +53,25 @@ pane_mode() {
 }
 
 # confirm_kill <client_tty> <target> -- ask on that client, then kill. The
-# target is spliced into a command tmux parses and a shell then runs, so a name
-# carrying a quote, backslash, $ or backtick is refused rather than escaped.
+# target waits in a file for `kill` rather than being spliced into the command:
+# that command is parsed by tmux (which expands $ and formats inside it) and
+# then by a shell, and a session name may hold anything either one acts on.
 confirm_kill() {
   local tty=$1 target=$2 what
-  case "$target" in
-    *[\'\"\\\$\`]*)
-      tmux display-message -c "$tty" "not killing $target: its name has a quote in it" 2>/dev/null
-      return 0
-      ;;
-  esac
   what=${target#=}
   case "$target" in
     *:) what="session ${what%:}" ;;
     *.) what="window ${what%.}" ;;
     *) what="pane ${target##*.}" ;;
   esac
+  printf '%s' "$target" >"$KILL_TARGET_FILE"
+  # -b: without it the CLI waits for the answer, and with it this script and
+  # the run-shell in choose-tree's template that started it, holding the
+  # client's command queue while the prompt is up.
   # run-shell -b: the kill must not run inside a key handler (see F12 in
   # .tmux.conf), and the prompt's y is one.
-  tmux confirm-before -t "$tty" -p "Kill $what? (y/n)" \
-    "run-shell -b \"'$0' kill '$target'\"" 2>/dev/null
+  tmux confirm-before -b -t "$tty" -p "Kill $what? (y/n)" \
+    "run-shell -b \"'$0' kill\"" 2>/dev/null
 }
 
 case "${1:-}" in
@@ -100,7 +101,12 @@ case "${1:-}" in
     ;;
 
   kill)
-    target="${2:-}"
+    # Consumed, so a y can kill only what its own prompt named. A prompt
+    # answered n leaves the file; the next confirm_kill overwrites it before
+    # asking.
+    target=""
+    [ -f "$KILL_TARGET_FILE" ] && target=$(cat "$KILL_TARGET_FILE")
+    rm -f "$KILL_TARGET_FILE"
     case "$target" in
       '') ;;
       *:) tmux kill-session -t "${target%:}" ;;
@@ -170,7 +176,7 @@ EOF
     ;;
 
   *)
-    echo "Usage: tmux-session-swap {arm <client_tty>|go <target>|pick-kill <pane> <client_tty>|kill <target>}" >&2
+    echo "Usage: tmux-session-swap {arm <client_tty>|go <target>|pick-kill <pane> <client_tty>|kill}" >&2
     exit 1
     ;;
 esac

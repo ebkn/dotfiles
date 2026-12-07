@@ -290,8 +290,25 @@ open_tree "$paneA" victim
 "$SCRIPT" pick-kill "$paneA" "$ttyA"
 assert_status "x on a session row: the chooser is gone before anything is killed" 0 \
   wait_until 5 not_tree "$paneA"
-assert_eq "x on a session row: nothing dies without a y" "alive" \
-  "$(gone victim && echo gone || echo alive)"
+# Once `go` has taken the pending kill and exited, its confirm-before is up:
+# the CLI returns only after the server has opened the prompt. That is the
+# positive event the n below waits for, so it lands on the prompt.
+go_done() {
+  [ ! -f "$XDG_STATE_HOME/tmux-session-swap/kill" ] &&
+    ! pgrep -f "tmux-session-swap go" >/dev/null
+}
+assert_status "x on a session row: go has asked" 0 wait_until 5 go_done
+tmux send-keys -K -c "$ttyA" n
+# A wrong kill would come from a run-shell -b, with nothing to wait for but its
+# effect, so this absence gets a bounded wait of its own: one second, paid on
+# every green run, instead of a snapshot a late kill would slip past.
+assert_status "x on a session row: n kills nothing" 1 wait_until 1 gone victim
+assert_eq "x on a session row: n leaves no kill pending" "none" \
+  "$([ -f "$XDG_STATE_HOME/tmux-session-swap/kill" ] && echo pending || echo none)"
+
+"$SCRIPT" arm "$ttyA"
+open_tree "$paneA" victim
+"$SCRIPT" pick-kill "$paneA" "$ttyA"
 assert_status "x on a session row: y kills that session" 0 answer_until "$ttyA" y gone victim
 assert_eq "x on a session row: the picker did not move" "alpha" "$(where "$ttyA")"
 assert_eq "x on a session row: the other client is left alone" "bravo" "$(where "$ttyB")"
@@ -339,6 +356,30 @@ wait_until 5 not_tree "$paneA"
 "$SCRIPT" go '=calm:'
 assert_eq "stale kill: the next pick switches" "calm" "$(where "$ttyA")"
 assert_eq "stale kill: and kills nothing" "alive" "$(gone calm && echo gone || echo alive)"
+
+# The target reaches `kill` through a file, never through the command tmux and
+# then a shell parse, so a name either would act on is killed as written. Both
+# names below break that command if spliced in: the quote ends the shell's
+# quoting, and tmux expands $HOME inside its double quotes. Through the binding
+# a quoted name never gets this far -- it already breaks the template's own
+# run-shell, so `go` does not run -- which is why `go` is called directly here,
+# with a kill left pending the way the stale case above leaves one.
+for odd in "it's" 'cost$HOME'; do
+  tmux new-session -d -s "$odd" "$IDLE"
+  "$SCRIPT" arm "$ttyA"
+  open_tree "$paneA" calm "display-message %%"
+  "$SCRIPT" pick-kill "$paneA" "$ttyA"
+  wait_until 5 not_tree "$paneA"
+  "$SCRIPT" go "=$odd:"
+  assert_status "an odd name ($odd): y kills that session" 0 answer_until "$ttyA" y gone "$odd"
+done
+
+# Not covered: pick-kill's branch for an Enter swallowed by the tree's own
+# search or filter prompt. 3.8 draws those prompts inside the pane; the pinned
+# 3.7c draws them on the status line, where the root x never sees the keys, so
+# the branch cannot be reached here. The re-check it rests on is not a race:
+# send-keys runs the tree's Enter, and the mode reset with it, before the CLI
+# returns.
 
 # The case this exists for: x on the session the chooser itself is drawn in.
 # On 3.8 the native x took the server down here.
