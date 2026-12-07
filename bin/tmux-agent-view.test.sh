@@ -213,9 +213,10 @@ case "$footer" in
   *) fail 'the footer is centred' "got: $footer" ;;
 esac
 
-# The cross-file half of the naming contract: .tmux.conf refuses prefix +
-# p/t/o/a/A when @in_popup holds, which is what stops a popup being opened from
-# inside the mirror. Its glob is read from the file, not restated here.
+# The cross-file half of the naming contract: the bindings that ask @in_popup
+# (roster at that line in .tmux.conf) treat the mirror as a popup, which stops
+# a popup opening from inside it and keeps the pane keys off the real tab. Its
+# glob is read from the file, not restated here.
 session=$(sed -n 's/.*new-session -d -t work -s \([^ ]*\).*/\1/p' "$work/calls" | head -1)
 guard_glob=$(sed -n "s/^set -g @in_popup '#{m:\([^,]*\),#{session_name}}'\$/\1/p" "$conf")
 if [ -z "$guard_glob" ]; then

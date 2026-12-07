@@ -53,10 +53,15 @@ to join two listings to reach it.
 
 ## Session naming and reopening
 
-The `_agent_<window>_<pid>` name puts the mirror under the same `_*` guard that
-stops `prefix + p/t/o/a` opening a popup inside a popup — see
-[tmux-popup.md](tmux-popup.md). Leaving reopens the picker, so several blocked
-agents can be answered in a row.
+The `_agent_<window>_<pid>` name puts the mirror under the same `_*` guard as
+the popups (`@in_popup`; the bindings that read it are listed once, at that
+line in `.tmux.conf`, and [tmux-popup.md](tmux-popup.md) has the contract).
+Two of its consequences matter here. No popup opens from inside the view.
+**The pane keys (split, focus, resize, kill) refuse in it**, because the
+mirror shows the real tab's window: a split or kill pressed in the view would
+land on the tab behind it. A name without the `_` loses both, with no error.
+
+Leaving reopens the picker, so several blocked agents can be answered in a row.
 
 ## The view is inset and bordered
 

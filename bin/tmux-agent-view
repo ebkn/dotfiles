@@ -114,8 +114,8 @@ case $mode in
     session="_agent_${window_id#@}_$$"
 
     # The leading underscore is the same contract bin/tmux-popup relies on:
-    # every binding that asks .tmux.conf's @in_popup refuses here (the roster
-    # is at that line). Two of its consequences are this file's own: no popup
+    # every binding that asks .tmux.conf's @in_popup treats this session as a
+    # popup (the roster is at that line). Two of its consequences are this file's own: no popup
     # opens from inside this one, and the pane keys (split, focus, resize,
     # kill) refuse, so none of them lands on the real tab whose window this
     # session shares. A name without the underscore would lose both quietly.
