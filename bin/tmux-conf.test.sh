@@ -763,9 +763,9 @@ fi
 # prefix + w is the one binding here whose body is a two-level quoting puzzle:
 # choose-tree's command template is a string inside the binding, and the %%
 # substitution inside *that* has to reach bin/tmux-session-swap with its quotes
-# intact. bin/tmux-session-swap.test.sh covers the script in thirteen cases, but
-# nothing covered the wiring, so the whole feature could stop working with every
-# one of those still green.
+# intact. bin/tmux-session-swap.test.sh covers the script, but nothing covered
+# the wiring, so the whole feature could stop working with every one of its
+# cases still green.
 #
 # It fails quietly in both directions. If the arm half is lost, `go` finds no
 # recorded tty and degrades to a plain switch -- the mirroring bug the swap

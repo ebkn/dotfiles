@@ -256,3 +256,6 @@ What it asserts:
   legitimately exceed a narrow width.
 - The `prefix + w` binding still carries both halves of the swap wiring — see
   [tmux-session-swap](tmux-session-swap.md).
+- The root `x` sends tree-mode through `pick-kill` and sends `x` on everywhere
+  else — the tmux 3.8 choose-tree crash workaround, see
+  [tmux-session-swap](tmux-session-swap.md#x-in-the-chooser-is-routed-through-enter-pick-kill).

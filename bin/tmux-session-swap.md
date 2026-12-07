@@ -64,7 +64,9 @@ to learn the selected row: tree-mode shows it to no format. `go` finds the kill
 pending and asks with `confirm-before` on that client. The kill itself runs
 through `run-shell -b`, by which time no mode is left to read freed memory.
 The target's shape says what to kill: `=name:` a session, `=name:idx.` a
-window, `=name:idx.%id` a pane.
+window, `=name:idx.%id` a pane. `go` decides that once and hands `kill` the verb
+along with the target, so the prompt's wording and what its `y` kills cannot
+disagree.
 
 What this costs, compared with the native `x`:
 
@@ -76,10 +78,11 @@ What this costs, compared with the native `x`:
   prompt is open. The Enter then goes to the prompt. `pick-kill` sees the tree
   still up afterwards and drops the pending kill, so the next pick is not
   turned into a kill. The `x` is lost.
-- `X` (kill tagged) is untouched and crashes the same way when the tagged rows
-  include the chooser's own pane.
 - Every `x` typed anywhere goes through an `if-shell -F`, a format check with
   no process behind it.
+
+**Not covered: `X`** (kill tagged) is untouched, and still crashes the server
+the same way when the tagged rows include the chooser's own pane.
 
 A kill pending from a chooser that never reached `go` is dropped by `arm`, which
 every `prefix + w` runs first. A stale one would otherwise turn the next
@@ -87,14 +90,27 @@ ordinary pick into a kill prompt. The target waits for the `y` in
 `$STATE_DIR/kill-target` rather than being spliced into the prompt's command.
 That command is parsed by tmux, which expands `$` and formats inside double
 quotes, and then by a shell, and a session name may hold anything either one
-acts on.
+acts on. That makes `kill` safe for any name `go` receives, but not every name
+gets that far: the `w` template, `run-shell 'tmux-session-swap go "%%"'`,
+already breaks on a `'` and expands a `$`. Such a session is reached neither by
+the swap nor by `x`. The tree closes and nothing happens.
 
 `go` asks with `confirm-before -b`. Without `-b` the CLI waits for the answer,
 and while it waits, the `run-shell` in choose-tree's template that started `go`
 holds the client's command queue.
 
-**Drop the root `x` once a release carries the fix** (3.8a or 3.9). It is a
-workaround for one version and costs the three things above.
+**Remove all of it once a release carries the fix** (3.8a or 3.9). It is a
+workaround for one version and costs the three things above. Only the binding
+fails loudly when it is left half-removed. The rest stays green and dead:
+
+- the root `x` block in `.tmux.conf`;
+- in `bin/tmux-session-swap`: `pick-kill`, `kill`, `confirm_kill`, `pane_mode`,
+  `KILL_FILE`/`KILL_TARGET_FILE`, the `rm` of the kill in `arm`, the kill
+  branch of `go`, and their lines in the header and the usage message;
+- the root `x` readback in `bin/tmux-conf.test.sh`, and its bullet in
+  [tmux-conf.md](tmux-conf.md);
+- the `pick-kill` section of `bin/tmux-session-swap.test.sh`;
+- this section, and the `pick-kill` paragraph under Testing.
 
 ## The binding survives tmux's parser
 

@@ -200,7 +200,7 @@ assert_eq "dead target: the arm was consumed anyway" "gone" \
 assert_eq "empty target: the arm was consumed anyway" "gone" \
   "$([ -f "$XDG_STATE_HOME/tmux-session-swap/armed" ] && echo left-behind || echo gone)"
 
-# --- anything that is not arm or go is a usage error ------------------------
+# --- an unknown subcommand is a usage error ---------------------------------
 # A silent exit 0 here would look exactly like a working key, which is the same
 # reason bin/tmux-popup.test.sh pins its own usage path.
 out=$("$SCRIPT" wobble 2>&1)
