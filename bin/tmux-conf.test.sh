@@ -386,6 +386,42 @@ else
     "active: $(tmux -L "$socket" display-message -p -t guard: '#{pane_id}')"
 fi
 
+# Every focus and resize key still acts outside a popup. Each now sits inside
+# the popup guard's else block, so a brace or quote lost in one of them would
+# only show as a key that does nothing. In a plain session the corner pane has
+# a neighbour right and below, and focus wraps, so each focus key moves off it
+# and each resize key changes the layout.
+corner=$(tmux -L "$socket" new-session -d -P -F '#{pane_id}' -s local_panes -x 100 -y 30 "$probe_cmd")
+tmux -L "$socket" split-window -h -t "$corner" "$probe_cmd"
+tmux -L "$socket" split-window -v -t "$corner" "$probe_cmd"
+tmux -L "$socket" switch-client -t '=local_panes'
+local_state() { tmux -L "$socket" display-message -p -t local_panes: '#{pane_id} #{window_layout}'; }
+state_moves() {
+  local _
+  for _ in $(seq 100); do
+    [ "$(local_state)" != "$1" ] && return 0
+    sleep 0.05
+  done
+  return 1
+}
+for k in h j k l H J K L; do
+  tmux -L "$socket" select-pane -t "$corner"
+  tmux -L "$socket" select-layout -t local_panes: tiled >/dev/null
+  before=$(local_state)
+  $outer send-keys C-q "$k"
+  if state_moves "$before"; then
+    pass "prefix + $k acts on a local window outside a popup"
+  else
+    fail "prefix + $k acts on a local window outside a popup" "state: $(local_state)"
+  fi
+done
+# L is a -r key: the client is still in its repeat window, where the next
+# case's C-q would be read as a prefix-table key. Enter is bound in no table, so it
+# ends the repeat and only reaches cat -v.
+$outer send-keys Enter
+tmux -L "$socket" switch-client -t '=guard'
+tmux -L "$socket" kill-session -t local_panes
+
 # The split menu does not depend on the pane count: with a second local pane
 # the myssh pane is still ambiguous. Its LOCAL item splits here.
 tmux -L "$socket" select-pane -t "$ssh_pane"
@@ -488,7 +524,7 @@ fi
 # Inside a popup (tig, the shell, fzf-nvim, an agent view) the pane keys
 # refuse: a popup is one pane, and in an agent view the window is the real
 # tab's, so a split or kill there lands on the tab behind it. Pressed for real
-# in a popup-named session holding two panes -- made from the CLI, since the
+# in a popup-named session holding three panes -- made from the CLI, since the
 # keys under test cannot -- so every refusal has something it could have done:
 # a split adds a third pane, a focus key moves the active one, a resize changes
 # the layout, q asks to kill.
@@ -509,13 +545,35 @@ for k in v s h j k l H J K L q; do
   else
     fail "prefix + $k refuses inside a popup" "before: $before" "after:  $(popup_state)" "$(screen)"
   fi
-  # Any key clears a status message; Escape only reaches cat -v. Waited for,
+  # Any key clears a status message; Enter only reaches cat -v (not Escape: within escape-time it fuses with the next C-q into M-C-q). Waited for,
   # so the next key's check cannot read this one's message.
-  $outer send-keys Escape
+  $outer send-keys Enter
+  screen_lacks "$refusal" >/dev/null
+done
+
+# The guard comes before the ssh branches, not inside them. An agent view shows
+# the real tab's window, which may be one myssh pane; there v/s would otherwise
+# open the LOCAL/remote menu, and h..L and q would send C-q down to the remote
+# tmux. One myssh pane makes @remote_panes true, the case that forwards.
+ssh_popup=$(tmux -L "$socket" new-session -d -P -F '#{pane_id}' -s _popup_ssh -x 100 -y 30 "$probe_cmd")
+tmux -L "$socket" set-option -p -t "$ssh_popup" @ssh_host devbox
+tmux -L "$socket" set-option -p -t "$ssh_popup" @ssh_my_machine 1
+tmux -L "$socket" switch-client -t '=_popup_ssh'
+for k in v h q; do
+  $outer send-keys C-q "$k"
+  if screen_has "$refusal" && ! screen | grep -qF 'LOCAL tmux' &&
+    ! tmux -L "$socket" capture-pane -p -t "$ssh_popup" | grep -qF '^Q'; then
+    pass "prefix + $k refuses in a popup showing a myssh pane, before asking or forwarding"
+  else
+    fail "prefix + $k refuses in a popup showing a myssh pane, before asking or forwarding" \
+      "$(screen)" "pane: $(tmux -L "$socket" capture-pane -p -t "$ssh_popup")"
+  fi
+  $outer send-keys Enter
   screen_lacks "$refusal" >/dev/null
 done
 tmux -L "$socket" switch-client -t '=guard'
 tmux -L "$socket" kill-session -t _popup_panes
+tmux -L "$socket" kill-session -t _popup_ssh
 
 # Last, because it ends the client: the LOCAL item of d detaches.
 tmux -L "$socket" set-option -p -t guard: @ssh_host devbox
