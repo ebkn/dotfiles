@@ -545,8 +545,9 @@ for k in v s h j k l H J K L q; do
   else
     fail "prefix + $k refuses inside a popup" "before: $before" "after:  $(popup_state)" "$(screen)"
   fi
-  # Any key clears a status message; Enter only reaches cat -v (not Escape: within escape-time it fuses with the next C-q into M-C-q). Waited for,
-  # so the next key's check cannot read this one's message.
+  # Any key clears a status message; Enter only reaches cat -v. Not Escape:
+  # within escape-time it fuses with the next C-q into M-C-q. Waited for, so
+  # the next key's check cannot read this one's message.
   $outer send-keys Enter
   screen_lacks "$refusal" >/dev/null
 done
@@ -595,9 +596,9 @@ $outer kill-server 2>/dev/null
 tmux -L "$socket" kill-session -t guard 2>/dev/null
 
 # "Am I in a popup?" is one option, @in_popup, because bin/tmux-popup and
-# bin/tmux-agent-view name their sessions `_...` and eight bindings have to agree
-# on what that means: p/t/o/a/A/g and the command popup ? refuse to open a
-# popup inside one, d skips its confirmation there. Written out per binding it
+# bin/tmux-agent-view name their sessions `_...` and every binding that reads it
+# (the roster is at the @in_popup line in .tmux.conf) has to agree on what that
+# means. Written out per binding it
 # was six copies of a glob (g and ? had none at all), and a
 # seventh binding copied wrong would stack popups with no error anywhere. So the
 # value is checked as a FORMAT, against a popup-named session and an ordinary
