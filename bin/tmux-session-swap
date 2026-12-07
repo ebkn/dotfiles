@@ -12,16 +12,27 @@
 # On the remote side this also keeps bin/tmux-track-session's per-connection
 # binding single-valued.
 #
-# Subcommands (both called from the `w` binding in .tmux.conf):
-#   arm <client_tty>   record the picking client before choose-tree opens
-#   go  <target>       swap into the chosen target, then disarm
+# Subcommands (arm and go from the `w` binding in .tmux.conf, pick-kill from
+# its root-table `x`, kill from the confirmation pick-kill leads to):
+#   arm <client_tty>              record the picking client before choose-tree
+#                                 opens, and drop any kill left pending
+#   go  <target>                  swap into the chosen target, then disarm --
+#                                 or, with a kill pending, ask to kill it
+#   pick-kill <pane> <client_tty> leave the chooser on <pane> through Enter
+#                                 with a kill pending, so `go` gets the row
+#   kill <target>                 kill a choose-tree target: session, window
+#                                 or pane, by the shape of the string
 #
-# Why two steps, and why `go` clears the arm before anything else: see
+# Why two steps, why `go` clears the arm before anything else, and why x is
+# routed through Enter rather than left to choose-tree: see
 # bin/tmux-session-swap.md.
 set -u
 
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-session-swap"
 ARM_FILE="$STATE_DIR/armed"
+# Holds the tty of the client that pressed x; present means "the Enter in
+# flight is a kill, not a pick".
+KILL_FILE="$STATE_DIR/kill"
 
 # Session name of a tmux target ("%%" from choose-tree is a window or session
 # target, e.g. "=local-85:" or "=local-85:2." -- window-tree.c's forms, with
@@ -35,12 +46,67 @@ clients_on() {
   tmux list-clients -f "#{==:#{client_session},$1}" -F '#{client_tty}' 2>/dev/null
 }
 
+pane_mode() {
+  tmux display-message -p -t "$1" '#{pane_mode}' 2>/dev/null
+}
+
+# confirm_kill <client_tty> <target> -- ask on that client, then kill. The
+# target is spliced into a command tmux parses and a shell then runs, so a name
+# carrying a quote, backslash, $ or backtick is refused rather than escaped.
+confirm_kill() {
+  local tty=$1 target=$2 what
+  case "$target" in
+    *[\'\"\\\$\`]*)
+      tmux display-message -c "$tty" "not killing $target: its name has a quote in it" 2>/dev/null
+      return 0
+      ;;
+  esac
+  what=${target#=}
+  case "$target" in
+    *:) what="session ${what%:}" ;;
+    *.) what="window ${what%.}" ;;
+    *) what="pane ${target##*.}" ;;
+  esac
+  # run-shell -b: the kill must not run inside a key handler (see F12 in
+  # .tmux.conf), and the prompt's y is one.
+  tmux confirm-before -t "$tty" -p "Kill $what? (y/n)" \
+    "run-shell -b \"'$0' kill '$target'\"" 2>/dev/null
+}
+
 case "${1:-}" in
   arm)
     tty="${2:-}"
     [ -n "$tty" ] || exit 0
     mkdir -p "$STATE_DIR"
+    # A kill pending from a chooser that never reached `go` (its template
+    # was not ours) must not turn this chooser's pick into a kill.
+    rm -f "$KILL_FILE"
     printf '%s' "$tty" >"$ARM_FILE"
+    ;;
+
+  pick-kill)
+    pane="${2:-}"
+    tty="${3:-}"
+    [ -n "$pane" ] && [ -n "$tty" ] || exit 0
+    # Anywhere but a chooser the Enter would run whatever sits at a prompt.
+    [ "$(pane_mode "$pane")" = tree-mode ] || exit 0
+    mkdir -p "$STATE_DIR"
+    printf '%s' "$tty" >"$KILL_FILE"
+    tmux send-keys -t "$pane" Enter
+    # Still a chooser: the Enter went to its search or filter prompt (3.8
+    # draws those inside the pane, where the root x catches keys too), so no
+    # `go` is coming to consume the kill. The x itself is lost.
+    if [ "$(pane_mode "$pane")" = tree-mode ]; then rm -f "$KILL_FILE"; fi
+    ;;
+
+  kill)
+    target="${2:-}"
+    case "$target" in
+      '') ;;
+      *:) tmux kill-session -t "${target%:}" ;;
+      *.) tmux kill-window -t "${target%.}" ;;
+      *) tmux kill-pane -t "${target##*.}" ;;
+    esac 2>/dev/null
     ;;
 
   go)
@@ -54,8 +120,17 @@ case "${1:-}" in
     from_tty=""
     [ -f "$ARM_FILE" ] && from_tty=$(cat "$ARM_FILE")
     rm -f "$ARM_FILE"
+    # The same holds for a pending kill: it describes this one Enter.
+    kill_tty=""
+    [ -f "$KILL_FILE" ] && kill_tty=$(cat "$KILL_FILE")
+    rm -f "$KILL_FILE"
 
     [ -n "$target" ] || exit 0
+
+    if [ -n "$kill_tty" ]; then
+      confirm_kill "$kill_tty" "$target"
+      exit 0
+    fi
 
     to_session=$(session_of "$target")
     [ -n "$to_session" ] || exit 0
@@ -95,7 +170,7 @@ EOF
     ;;
 
   *)
-    echo "Usage: tmux-session-swap {arm <client_tty>|go <target>}" >&2
+    echo "Usage: tmux-session-swap {arm <client_tty>|go <target>|pick-kill <pane> <client_tty>|kill <target>}" >&2
     exit 1
     ;;
 esac

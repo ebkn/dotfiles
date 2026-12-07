@@ -795,6 +795,30 @@ case "$w_binding" in
     ;;
 esac
 
+# The root x that keeps tmux 3.8's choose-tree x from killing the server
+# (bin/tmux-session-swap.md). Both halves fail quietly: without the tree half
+# x is choose-tree's own again, and the crash is back; without the else half
+# no pane receives an x at all.
+x_binding=$(tmux -L "$socket" list-keys -T root 2>/dev/null | grep -E '^bind-key +-T root +x ')
+case "$x_binding" in
+  *"tree-mode"*"tmux-session-swap pick-kill '#{pane_id}' '#{client_tty}'"*)
+    pass "x in the chooser goes through pick-kill"
+    ;;
+  *)
+    fail "x in the chooser goes through pick-kill" \
+      "what tmux parsed:" "${x_binding:-<no root x binding found>}"
+    ;;
+esac
+case "$x_binding" in
+  *"send-keys x"*)
+    pass "x anywhere else is sent on to the pane"
+    ;;
+  *)
+    fail "x anywhere else is sent on to the pane" \
+      "what tmux parsed:" "${x_binding:-<no root x binding found>}"
+    ;;
+esac
+
 # --- 3b. popups keep the terminal's background ------------------------------
 
 # tmux 3.8 paints popups bg=themedarkgrey (gray15 on a dark client), a neutral

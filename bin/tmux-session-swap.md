@@ -43,6 +43,53 @@ skipped the removal left a tty on disk describing a chooser that had closed. The
 binding papers over that by re-arming every time, which is exactly why it went
 unnoticed.
 
+## `x` in the chooser is routed through Enter (`pick-kill`)
+
+**On tmux 3.8, choose-tree's own `x` kills the whole server** when the row is
+the session, window or pane the chooser is drawn in, which is what "close this
+tab" from `prefix + w` is. 3.8 moved the y/n prompt into the pane. Its `y` is
+handled inside the tree's key handler, the kill frees that pane, and the
+handler then reads it (`mode_tree_get_current` in `window_tree_key`, SIGSEGV).
+That is [tmux/tmux#5728](https://github.com/tmux/tmux/issues/5728), fixed in
+master by 0985de0 after 3.8 shipped. Reproduced on a 3.8 build in the test
+container: the server died on the native `x`, and with the binding below it
+stayed up and the client moved to another session.
+
+Tree-mode has no key table of its own, so its keys pass through the **root**
+table first. `.tmux.conf` binds a root `x` that, in `tree-mode`, runs
+`pick-kill`, and sends `x` on unchanged everywhere else. `pick-kill` leaves a
+kill pending (the pressing client's tty, in `$STATE_DIR/kill`) and sends Enter.
+The tree then exits through its own template into `go`, which is the only way
+to learn the selected row: tree-mode shows it to no format. `go` finds the kill
+pending and asks with `confirm-before` on that client. The kill itself runs
+through `run-shell -b`, by which time no mode is left to read freed memory.
+The target's shape says what to kill: `=name:` a session, `=name:idx.` a
+window, `=name:idx.%id` a pane.
+
+What this costs, compared with the native `x`:
+
+- **The tree closes on `x`**, before the question, where the native one stayed
+  open around it. A `n` leaves you out of the chooser.
+- **On 3.8, `x` cannot be typed into the tree's search or filter prompt.** 3.8
+  draws those inside the pane too, so the root `x` catches the key, and nothing
+  tells a format or `capture-pane -M` (tree-mode has no `get_screen`) that a
+  prompt is open. The Enter then goes to the prompt. `pick-kill` sees the tree
+  still up afterwards and drops the pending kill, so the next pick is not
+  turned into a kill. The `x` is lost.
+- `X` (kill tagged) is untouched and crashes the same way when the tagged rows
+  include the chooser's own pane.
+- Every `x` typed anywhere goes through an `if-shell -F`, a format check with
+  no process behind it.
+
+A kill pending from a chooser that never reached `go` is dropped by `arm`, which
+every `prefix + w` runs first. A stale one would otherwise turn the next
+ordinary pick into a kill prompt. A target with a quote, backslash, `$` or
+backtick in it is refused, not escaped, because it is spliced into a command
+tmux parses and a shell then runs.
+
+**Drop the root `x` once a release carries the fix** (3.8a or 3.9). It is a
+workaround for one version and costs the three things above.
+
 ## The binding survives tmux's parser
 
 That the `\"%%\"` nesting comes through intact is no longer a hand-check on tmux
@@ -67,6 +114,16 @@ be `sleep`, not the login shell.
 
 Confirmed red against a plain `switch-client`: four failures, including a session
 holding two clients.
+
+The `pick-kill` cases pin the route, not the crash: the suite runs on the pinned
+3.7c, whose `x` never crashed. They check that the tree is gone before anything
+dies, that the y kills the row's session, window or pane and nothing else, and
+that a stale pending kill does not survive `arm`. Nothing shows a test that
+`confirm-before`'s prompt is up (no format exposes a client's prompt), so they
+press `y` until the kill shows, which is harmless because a `y` with no prompt
+open goes to the idle pane. The swallowed-Enter branch of `pick-kill` has no
+case: on 3.7c the search prompt is on the status line and the root `x` never
+sees its keys.
 
 **Three lessons, each of which was a green test proving nothing:**
 

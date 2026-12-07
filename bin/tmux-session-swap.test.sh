@@ -243,4 +243,112 @@ assert_eq "crowded target: every incumbent was moved off" "lonely lonely" \
 # without the branch, which is the kind of assertion this file has one of too
 # many already.
 
+# --- x in the chooser: leave choose-tree first, then kill (pick-kill) ---------
+#
+# tmux 3.8's own x frees the chooser's pane while its key handler still reads
+# it when the row is the session, window or pane the chooser is drawn in, and
+# the whole server dies (tmux/tmux#5728). The root-table x in .tmux.conf sends
+# Enter instead, so choose-tree exits through its template into `go`, and the
+# kill runs from a confirm-before after the mode is gone.
+#
+# The container pins 3.7c, which never crashed: these cases pin the route --
+# the tree is left before anything dies, and the right thing dies after y --
+# not the crash itself. Rows are chosen by filtering the tree down to one
+# session, whose row then comes first, and moving Down from it.
+TEMPLATE="run-shell '$SCRIPT go \"%%\"'"
+mode_of() { tmux display-message -p -t "$1" '#{pane_mode}'; }
+is_tree() { [ "$(mode_of "$1")" = tree-mode ]; }
+not_tree() { [ "$(mode_of "$1")" != tree-mode ]; }
+# open_tree <pane> <session> [<template>] -- choose-tree on <pane>, showing only
+# <session>, expanded: session row, window row, pane rows.
+open_tree() {
+  tmux choose-tree -t "$1" -f "#{==:#{session_name},$2}" "${3:-$TEMPLATE}"
+  wait_until 5 is_tree "$1"
+}
+gone() { ! tmux has-session -t "=$1" 2>/dev/null; }
+# answer_until <tty> <key> <cmd...> -- press <key> on the client until <cmd>
+# holds. Nothing tells a test that confirm-before's prompt is up (no format
+# shows a client's prompt), and a y with no prompt open only reaches the idle
+# pane, so repeating it is harmless.
+answer_until() {
+  local tty=$1 key=$2
+  shift 2
+  # shellcheck disable=SC2317 # called indirectly by wait_until
+  press_then() {
+    tmux send-keys -K -c "$tty" "$key"
+    "$@"
+  }
+  wait_until 5 press_then "$@"
+}
+
+place "$ttyA" alpha
+place "$ttyB" bravo
+tmux new-session -d -s victim "$IDLE"
+"$SCRIPT" arm "$ttyA"
+paneA=$(tmux display-message -p -t "$ttyA" '#{pane_id}')
+open_tree "$paneA" victim
+"$SCRIPT" pick-kill "$paneA" "$ttyA"
+assert_status "x on a session row: the chooser is gone before anything is killed" 0 \
+  wait_until 5 not_tree "$paneA"
+assert_eq "x on a session row: nothing dies without a y" "alive" \
+  "$(gone victim && echo gone || echo alive)"
+assert_status "x on a session row: y kills that session" 0 answer_until "$ttyA" y gone victim
+assert_eq "x on a session row: the picker did not move" "alpha" "$(where "$ttyA")"
+assert_eq "x on a session row: the other client is left alone" "bravo" "$(where "$ttyB")"
+
+tmux new-session -d -s victim "$IDLE"
+tmux split-window -d -t '=victim:' "$IDLE"
+vwin=$(tmux display-message -p -t '=victim:' '#{window_index}')
+vpane=$(tmux list-panes -t '=victim:' -F '#{pane_id}' | head -1)
+"$SCRIPT" arm "$ttyA"
+open_tree "$paneA" victim
+tmux send-keys -t "$paneA" Down Down
+"$SCRIPT" pick-kill "$paneA" "$ttyA"
+pane_gone() { ! tmux list-panes -a -F '#{pane_id}' | grep -qx "$vpane"; }
+assert_status "x on a pane row: y kills that pane" 0 answer_until "$ttyA" y pane_gone
+assert_eq "x on a pane row: its window and session survive" "1" \
+  "$(tmux list-panes -t "=victim:$vwin" -F x | wc -l | tr -d ' ')"
+
+# A second window, so a window kill and a session kill leave different states.
+tmux new-window -d -t '=victim:' "$IDLE"
+window_gone() { ! tmux list-windows -t '=victim:' -F '#{window_index}' | grep -qx "$vwin"; }
+"$SCRIPT" arm "$ttyA"
+open_tree "$paneA" victim
+tmux send-keys -t "$paneA" Down
+"$SCRIPT" pick-kill "$paneA" "$ttyA"
+assert_status "x on a window row: y kills that window" 0 answer_until "$ttyA" y window_gone
+assert_eq "x on a window row: the session keeps its other window" "1" \
+  "$(tmux list-windows -t '=victim:' -F x | wc -l | tr -d ' ')"
+
+# pick-kill outside a chooser does nothing: an Enter sent into an ordinary pane
+# would run whatever is typed at its prompt.
+tmux new-session -d -s calm "$IDLE"
+calm_pane=$(tmux display-message -p -t '=calm:' '#{pane_id}')
+"$SCRIPT" pick-kill "$calm_pane" "$ttyA"
+assert_eq "pick-kill outside a chooser: leaves no kill pending" "none" \
+  "$([ -f "$XDG_STATE_HOME/tmux-session-swap/kill" ] && echo pending || echo none)"
+
+# A kill left pending by a chooser that never reached `go` -- here one whose
+# template is something else -- must not turn the next ordinary pick into a
+# kill. `arm` runs before every chooser, so it is where the stale one dies.
+"$SCRIPT" arm "$ttyA"
+open_tree "$paneA" calm "display-message %%"
+"$SCRIPT" pick-kill "$paneA" "$ttyA"
+wait_until 5 not_tree "$paneA"
+"$SCRIPT" arm "$ttyA"
+"$SCRIPT" go '=calm:'
+assert_eq "stale kill: the next pick switches" "calm" "$(where "$ttyA")"
+assert_eq "stale kill: and kills nothing" "alive" "$(gone calm && echo gone || echo alive)"
+
+# The case this exists for: x on the session the chooser itself is drawn in.
+# On 3.8 the native x took the server down here.
+place "$ttyA" alpha
+"$SCRIPT" arm "$ttyA"
+paneA=$(tmux display-message -p -t "$ttyA" '#{pane_id}')
+open_tree "$paneA" alpha
+"$SCRIPT" pick-kill "$paneA" "$ttyA"
+assert_status "x on the chooser's own session: y kills it" 0 answer_until "$ttyA" y gone alpha
+assert_status "x on the chooser's own session: the server is still up" 0 \
+  tmux has-session -t '=bravo'
+
 test_summary
