@@ -56,21 +56,25 @@ pane_mode() {
 # target waits in a file for `kill` rather than being spliced into the command:
 # that command is parsed by tmux (which expands $ and formats inside it) and
 # then by a shell, and a session name may hold anything either one acts on.
+#
+# The kind of row is decided here, once, from choose-tree's target forms, and
+# the file carries the verb with the target, so the prompt's wording and what
+# its y kills cannot disagree.
 confirm_kill() {
-  local tty=$1 target=$2 what
-  what=${target#=}
+  local tty=$1 target=$2 name verb tgt
+  name=${target#=}
   case "$target" in
-    *:) what="session ${what%:}" ;;
-    *.) what="window ${what%.}" ;;
-    *) what="pane ${target##*.}" ;;
+    *:) verb=kill-session tgt=${target%:} name="session ${name%:}" ;;
+    *.) verb=kill-window tgt=${target%.} name="window ${name%.}" ;;
+    *) verb=kill-pane tgt=${target##*.} name="pane $tgt" ;;
   esac
-  printf '%s' "$target" >"$KILL_TARGET_FILE"
-  # -b: without it the CLI waits for the answer, and with it this script and
-  # the run-shell in choose-tree's template that started it, holding the
-  # client's command queue while the prompt is up.
+  printf '%s\n%s\n' "$verb" "$tgt" >"$KILL_TARGET_FILE"
+  # confirm-before -b: the CLI returns once the prompt is open. Unblocked, it
+  # would wait for the answer, and so would the run-shell in choose-tree's
+  # template that started this script, holding the client's command queue.
   # run-shell -b: the kill must not run inside a key handler (see F12 in
   # .tmux.conf), and the prompt's y is one.
-  tmux confirm-before -b -t "$tty" -p "Kill $what? (y/n)" \
+  tmux confirm-before -b -t "$tty" -p "Kill $name? (y/n)" \
     "run-shell -b \"'$0' kill\"" 2>/dev/null
 }
 
@@ -104,15 +108,15 @@ case "${1:-}" in
     # Consumed, so a y can kill only what its own prompt named. A prompt
     # answered n leaves the file; the next confirm_kill overwrites it before
     # asking.
-    target=""
-    [ -f "$KILL_TARGET_FILE" ] && target=$(cat "$KILL_TARGET_FILE")
+    verb="" tgt=""
+    if [ -f "$KILL_TARGET_FILE" ]; then
+      { IFS= read -r verb && IFS= read -r tgt; } <"$KILL_TARGET_FILE"
+    fi
     rm -f "$KILL_TARGET_FILE"
-    case "$target" in
-      '') ;;
-      *:) tmux kill-session -t "${target%:}" ;;
-      *.) tmux kill-window -t "${target%.}" ;;
-      *) tmux kill-pane -t "${target##*.}" ;;
-    esac 2>/dev/null
+    # Only the three verbs confirm_kill writes are run.
+    case "$verb" in
+      kill-session | kill-window | kill-pane) tmux "$verb" -t "$tgt" 2>/dev/null ;;
+    esac
     ;;
 
   go)
