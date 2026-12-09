@@ -66,17 +66,25 @@ $work/cwd" \
 # process -- measured on tmux 3.8 -- and the popup opens in that dead
 # directory instead. This stub plays that server: it skips tmux's options,
 # then runs the session command from a directory that no longer exists.
+# With VANISH set it also removes the -c directory first: the popup's own
+# directory gone by the time the session starts (a worktree removed meanwhile).
 mkdir -p "$work/deadstub"
 cat >"$work/deadstub/tmux" <<'STUB'
 #!/bin/sh
 shift # new-session
+dir=
 while [ $# -gt 0 ]; do
   case $1 in
     -A) shift ;;
-    -s | -c) shift 2 ;;
+    -s) shift 2 ;;
+    -c)
+      dir=$2
+      shift 2
+      ;;
     *) break ;;
   esac
 done
+[ -z "${VANISH:-}" ] || rmdir "$dir" || exit 97
 mkdir "$TOOLS_LOG/dead" && cd "$TOOLS_LOG/dead" && rmdir "$TOOLS_LOG/dead" || exit 99
 [ $# -gt 0 ] || exit 98 # tmux would start its default shell; tmux-popup must not rely on it
 exec "$@"
@@ -91,14 +99,20 @@ cat >"$work/deadstub/where" <<'STUB'
 } >"$TOOLS_LOG/where.out"
 STUB
 chmod +x "$work/deadstub"/*
-# dead_run <argv...> -- tmux-popup through the dead-server stub; prints where.out.
+# The popup directory carries a space and a quote: worktree paths are chosen
+# by people, and a path pasted into the sh -c string would break on either.
+popdir="$work/cw d'x"
+mkdir -p "$popdir"
+# dead_run <argv...> -- tmux-popup through the dead-server stub, from $popdir;
+# prints where.out, or "no record" and the status when the command never ran.
 dead_run() {
+  local rc=0
   rm -f "$work/where.out"
-  (cd "$work/cwd" && PATH="$work/deadstub:$PATH" TOOLS_LOG="$work" SHELL="$work/deadstub/where" \
-    TMUX=/tmp/s,1,7 "$script" "$@" >/dev/null 2>&1)
-  cat "$work/where.out" 2>/dev/null
+  (cd "$popdir" && PATH="$work/deadstub:$PATH" TOOLS_LOG="$work" SHELL="$work/deadstub/where" \
+    TMUX=/tmp/s,1,7 "$script" "$@" >/dev/null 2>&1) || rc=$?
+  cat "$work/where.out" 2>/dev/null || echo "no record (status $rc)"
 }
-cwd_real=$(cd "$work/cwd" && pwd -P)
+cwd_real=$(cd "$popdir" && pwd -P)
 
 assert_eq 'the command runs in the popup directory even when tmux ignores -c' \
   "$cwd_real" "$(dead_run tig where | sed -n 1p)"
@@ -111,6 +125,11 @@ echo hi" "$(dead_run x where -c 'echo hi')"
 assert_eq 'no command starts the user shell as a login shell, in the popup directory' \
   "$cwd_real
 -l" "$(dead_run popup)"
+# When the popup directory itself is gone, the command must not run at all:
+# carrying on from wherever it happens to be is the bug this guards against.
+assert_contains 'a popup directory gone before the session starts runs nothing' \
+  "$(VANISH=1 dead_run tig where)" 'no record'
+mkdir -p "$popdir"
 
 # Two tabs are two tmux sessions, so the ids differ and the popups must not
 # collide -- otherwise every tab attaches to the same popup.
