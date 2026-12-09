@@ -86,7 +86,9 @@ build_rows() {
   # client_tty is the tty WezTerm reports for the tab's pane: the link between
   # a tab and the tmux session it shows.
   clients=$(tmux -u list-clients -F $'#{client_tty}\t#{client_session}' 2>/dev/null) || true
-  ssh=$(tmux -u list-panes -a -F $'#{@ssh_host}\t#{session_name}\t#{window_id}\t#{pane_id}' 2>/dev/null) || true
+  # pane_title of an ssh pane is the remote tmux's set-titles-string: what
+  # ties the tab to the remote session it shows (remote_session below).
+  ssh=$(tmux -u list-panes -a -F $'#{@ssh_host}\t#{session_name}\t#{window_id}\t#{pane_id}\t#{pane_title}' 2>/dev/null) || true
   actors=$("$agents" --actors 2>/dev/null) || true
 
   jq -r --arg me "$TITLE" --arg clients "$clients" --arg ssh "$ssh" --arg actors "$actors" "$JQ_PANES"'
@@ -129,18 +131,16 @@ build_rows() {
     | [$tab_ids[] as $t | $panes | map(select(.tab_id == $t)) | .[0]
        | . + {session: ($session_of_tty[.tty_name] // "")}] as $tabs
     | ($tabs | map(select(.session != "") | {(.session): .}) | add // {}) as $tab_of_session
-    | ($ssh_panes | map({(.[1]): .[0]}) | add // {}) as $host_of_session
 
-    # $a is one --actors row: 3 host, 5 window, 9 pane, 10 state, 11 since,
-    # 12 blocked, 13 dir (see tmux-agents.md). Its field 0 is the tmux-agents
-    # key, never split here.
+    # $a is one --actors row: 3 host, 4 session, 5 window, 6 window name,
+    # 9 pane, 10 state, 11 since, 12 blocked, 13 dir (see tmux-agents.md).
+    # Its field 0 is the tmux-agents key, never split here.
     #
     # Order: blocked first, because those are the rows worth going to; then
     # the most recently changed, because that is the work you were just in.
-    # Agents within a group, and tabs within a window by their best agent; a
-    # tab with no agent goes last. An ssh tab has no local agents, so it is
-    # ranked by the agents on its host. sort_by is stable, so ties keep the
-    # tab bar order.
+    # Agents within a group, and tabs within a window by their best agent
+    # (for an ssh tab, those of the remote session it shows); a tab with no
+    # agent goes last. sort_by is stable, so ties keep the tab bar order.
     | def since: (.[11] // "") | tonumber? // 0;
       def blocked: (.[12] // "") == "1";
       def by_recency: sort_by([(if blocked then 0 else 1 end), -since]);
@@ -149,10 +149,27 @@ build_rows() {
         else [(if any($as[]; blocked) then 0 else 1 end), -([$as[] | since] | max)] end;
       def local_agents($tab):
         [$actors[] | select(.[3] == "" and $tab.session != "" and .[4] == $tab.session)];
-      def ranked_agents($tab):
-        local_agents($tab) as $l
-        | if ($l | length) > 0 then $l
-          else [$actors[] | select(.[3] != "" and .[3] == ($host_of_session[$tab.session] // ""))] end;
+      # The remote session an ssh tab shows. Its title is the remote window
+      # name, glyphs first, so the session is the one whose agent sits in a
+      # window of that name. Null when no agent does (the remote window in
+      # view has none) or when two sessions have one, rather than a guess.
+      def remote_session($tab):
+        ($ssh_panes | map(select(.[1] == $tab.session)) | .[0]) as $sp
+        | if $sp == null then null
+          else (($sp[4] // "") | bare_title) as $t
+          | ([$actors[] | select(.[3] == $sp[0] and .[6] == $t) | .[4]] | uniq) as $s
+          | if ($s | length) == 1
+            then {host: $sp[0], session: $s[0], win: $sp[2], pane: $sp[3]}
+            else null end
+          end;
+      def remote_agents($tab):
+        remote_session($tab) as $r
+        | if $r == null then []
+          else [$actors[] | select(.[3] == $r.host and .[4] == $r.session)] end;
+      def tab_agents($tab): local_agents($tab) + remote_agents($tab);
+      # Remote sessions some ssh tab shows, as host TAB session: their agents
+      # are listed under that tab, and only the rest under the host heading.
+      def claimed: [$tabs[] | remote_session(.) | select(. != null) | .host + "\t" + .session];
       # Agents working in one directory are one row: several panes on one
       # worktree are one piece of work, never told apart to jump between. The
       # row is the first of them in by_recency order, so it shows and jumps to
@@ -183,22 +200,27 @@ build_rows() {
     # blank row between the tabs of a window, two between groups, so a window
     # ends with a wider gap than a tab does.
     "H|||||||\t" as $blank
+    | claimed as $claimed
     | def spaced($n): reduce .[] as $b ([]; if length == 0 then $b else . + [range($n) | $blank] + $b end);
     ($tabs | map(.window_id) | uniq) as $windows
     | [ $windows[] as $w
-        | [ $tabs | map(select(.window_id == $w)) | sort_by(rank(ranked_agents(.)))[] as $tab
+        | [ $tabs | map(select(.window_id == $w)) | sort_by(rank(tab_agents(.)))[] as $tab
             | [ ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
                    "", "", "", "" ] | join("|")) + "\t" + ($tab.title | tab_text),
-                ( local_agents($tab) | bundles[] | agent(.; $tab; .[0][5]; .[0][9]) ) ] ]
+                ( local_agents($tab) | bundles[] | agent(.; $tab; .[0][5]; .[0][9]) ),
+                # A remote agent jumps to the ssh pane, the local pane a jump
+                # can focus; the remote tmux is left on whatever it shows.
+                ( remote_session($tab) as $r | select($r != null)
+                  | remote_agents($tab) | bundles[] | agent(.; $tab; $r.win; $r.pane) ) ] ]
         | spaced(1) ]
-    # Agents on another machine, under their host: which ssh tab shows which
-    # remote session is not known here, so a jump goes to the first local pane
-    # connected to that host. (No apostrophes in this
+    # Remote agents no ssh tab is matched to, under their host: a jump goes to
+    # the first local pane connected to that host. (No apostrophes in this
     # program: it is one single-quoted shell string.)
-    + [ ($actors | map(select(.[3] != "")) | map(.[3]) | uniq)[] as $host
+    + [ ($actors | map(select(.[3] != "" and ((.[3] + "\t" + .[4]) as $k | $claimed | index($k) | not)))) as $rest
+        | ($rest | map(.[3]) | uniq)[] as $host
         | ($ssh_panes | map(select(.[0] == $host)) | .[0]) as $sp
         | [ "H|||||||\t" + ssh_label("≫ " + $host),
-            ( $actors | map(select(.[3] == $host)) | bundles[]
+            ( $rest | map(select(.[3] == $host)) | bundles[]
               | agent(.; ($tab_of_session[$sp[1] // ""] // {}); ($sp[2] // ""); ($sp[3] // "")) ) ] ]
     # Agents in a session no tab shows: listed so nothing running is hidden,
     # though there is nowhere to jump (C-q w attaches a tab to it).

@@ -68,14 +68,17 @@ printf '%s\n' "\$*" >>"$work/wez.log"
 exit 0
 STUB
 
-# ssh: what the remote tmux would print for `box`. A blocked agent and a busy
-# one in one directory, which are one row as local ones are; then two with no
-# directory, which tmux leaves empty when it cannot tell: each is a row of its
-# own, never one bundle of "no directory".
+# ssh: what the remote tmux would print for `box`. remote-sess is the session
+# the ssh tab shows: its window remote-title is what the tab title names. In
+# it, a blocked agent and a busy one in one directory, which are one row as
+# local ones are; then two with no directory, which tmux leaves empty when it
+# cannot tell: each is a row of its own, never one bundle of "no directory".
+# other-sess is shown by no tab, so its agent stays under the host heading.
 now=$(date +%s)
 cat >"$bin/ssh" <<STUB
 #!/bin/sh
-printf 'box\tremote-sess\t@9\t%%9\tremote-win\tasking\t$((now - 30))\twhich one?\t\t\t/srv/work\n'
+printf 'box\tremote-sess\t@9\t%%9\tremote-title\tasking\t$((now - 30))\twhich one?\t\t\t/srv/work\n'
+printf 'box\tother-sess\t@13\t%%13\tfar-win\tbusy\t$((now - 45))\t\t\t\t/srv/far\n'
 printf 'box\tremote-sess\t@10\t%%10\tremote-twin\tbusy\t$((now - 60))\t\t\t\t/srv/work\n'
 printf 'box\tremote-sess\t@11\t%%11\tremote-a\tbusy\t$((now - 90))\t\t\t\t\n'
 printf 'box\tremote-sess\t@12\t%%12\tremote-b\tstalled\t$((now - 3 * 86400 - 7200))\t\t\t\t\n'
@@ -140,6 +143,9 @@ tmux new-session -d -s remote -n r-main "$IDLE"
 ssh_pane=$(pane_of remote:r-main)
 tmux set-option -p -t "$ssh_pane" @ssh_host box
 tmux set-option -p -t "$ssh_pane" @ssh_my_machine 1
+# What the remote tmux sets as this pane title: its set-titles-string, glyphs
+# first. It names the remote window, which is how the tab finds its session.
+tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
 # A second window, so going to the remote agent has a window to move away from.
 tmux new-window -d -t remote -n r-other "$IDLE"
 # gamma: an agent in a session no tab shows.
@@ -190,7 +196,7 @@ remote_tty=$(tty_of remote)
 # The tab bar order is the opposite of the sidebar's in both windows, so that
 # keeping it is a failure: beta (no agent), echo and delta (recent, echo less
 # so) come before alpha (blocked), and the plain tab before the ssh tab whose
-# host has a blocked agent. foxtrot is a second tab with no agent, after beta:
+# remote session has a blocked agent. foxtrot is a second tab with no agent, after beta:
 # those two tie, and a tie keeps the tab bar order.
 plain_tty="$work/tty4"
 : >"$plain_tty"
@@ -237,14 +243,15 @@ T|7|7|$foxtrot_tty||||
 H|||||||
 H|||||||
 T|3|3|$remote_tty||||
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|asking
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|stalled
 H|||||||
 T|4|4|$plain_tty||||
 H|||||||
 H|||||||
 H|||||||
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|asking
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|stalled
 H|||||||
 H|||||||
 H|||||||
@@ -274,14 +281,15 @@ foxtrot-title
 
 
  remote-title${pad}
+🛑 N remote-title +1  which one?
+▶ N remote-a
+🟢 N remote-b
 
 plain-title
 
 
  ≫ box${pad}
-🛑 N remote-win +1  which one?
-▶ N remote-a
-🟢 N remote-b
+▶ N far-win
 
 
 no tab
@@ -295,11 +303,11 @@ assert_eq "this tab is marked, and its row drops the glyphs its agent rows show"
   "▸ alpha-title" "$(grep -F 'alpha-title' <<<"$shown")"
 assert_eq "another tab is not marked" "beta-title" "$(grep -F 'beta-title' <<<"$shown")"
 assert_eq "an ssh tab drops them too, behind its mark (padded as a label, below)" \
-  " remote-title " "$(grep -F 'remote-title' <<<"$shown")"
+  " remote-title " "$(grep -m1 -F 'remote-title' <<<"$shown")"
 # The colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE): fg, then bg.
 ssh_colour=$'\033[38;2;214;153;182;48;2;70;63;72m'
 assert_contains "an ssh tab is drawn in the ssh tab's colours" \
-  "$(grep -F 'remote-title' <<<"$rows")" "$ssh_colour remote-title "
+  "$(grep -m1 -F 'remote-title' <<<"$rows")" "$ssh_colour remote-title "
 assert_contains "and so is the host its remote agents are listed under" \
   "$(grep -F '≫ box' <<<"$rows")" "$ssh_colour ≫ box "
 assert_not_contains "a local tab is not" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_colour"

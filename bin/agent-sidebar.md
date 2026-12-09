@@ -54,10 +54,11 @@ api-server
                           ← two blank rows: the next WezTerm window
 
  notes                    ← an ssh tab, in the tab bar's ssh purple
+▶  40s notes              ← the agents of the remote session it shows
 
 
- ≫ devbox                 ← its host's agents, same colours
-▶  40s notes
+ ≫ devbox                 ← remote agents no tab shows, same colours
+▶  2h scratch
 ```
 
 **Nothing is indented.** At 40 cells, four of them on every agent row was a
@@ -89,8 +90,8 @@ listed the same rows in a popup.
 **Order: blocked first, then the most recently changed.** Blocked rows are the
 ones worth going to; after them, the work you were just in. Agents are ordered
 that way within their group, and tabs within their window by their best agent;
-a tab with no agent goes last, in tab bar order. An ssh tab has no local
-agents, so it is ranked by the agents on its host. "Changed" is `@claude_since`,
+a tab with no agent goes last, in tab bar order. An ssh tab's agents are those
+of the remote session it shows (below). "Changed" is `@claude_since`,
 the time of the last state change, read from the `since` and `blocked` fields
 `--actors` carries for this purpose: parsing them back out of the age or the
 glyph, or keeping a copy of `BLOCKED_STATES`, would drift. Groups do not move:
@@ -226,14 +227,21 @@ There is no answer key. Going to a blocked agent puts you in its pane, which is
 where the prompt is; `prefix + A` still answers the first blocked agent in a
 popup from anywhere.
 
-## Remote agents sit under their host, not under a tab
+## Remote agents sit under the ssh tab showing their session
 
-A `myssh` tab shows one remote session, but which one is known only on the
-remote (`tmux-track-session` records it per connection), so mapping a remote
-agent to its exact tab would cost a second ssh query per host per tick. They
-are listed under `≫ host` instead, and going to one raises the first local pane
-connected to that host. The ssh tab's own row is ranked by its host's agents,
-but shows none of their glyphs: those are on the agent rows under `≫ host`.
+A `myssh` tab shows one remote session, but which one is recorded only on the
+remote (`tmux-track-session`, per connection), and asking would cost a second
+ssh query per host per tick. The tab's title says it anyway: the local ssh
+pane's `pane_title` is the remote tmux's set-titles-string, glyphs then the
+window name in view. So the tab's session is the one whose agent sits in a
+window of that name, and every agent of that session is listed under the tab;
+going to one focuses that ssh pane, leaving the remote tmux where it is.
+
+The match needs an agent in the window in view. A tab whose remote window has
+none, or whose window name two remote sessions share, matches nothing rather
+than guessing, and its session's agents stay under a `≫ host` heading with
+those of sessions no tab shows. Going to one of those raises the first local
+pane connected to that host.
 
 ## Testing (`agent-sidebar.test.sh`)
 
