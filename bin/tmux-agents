@@ -596,14 +596,18 @@ render_list() {
       # and one would end it — the same trap session-review documents for jq.)
       if (fmt == "tsv") {
         # key, glyph, age, host, session, window_id, window_name, label, note,
-        # pane_id, state. The key layout is read by resolve_jump and
-        # answer_verdict here and composed by agent-sidebar answer() for
-        # --answer-check, so every part of it a reader needs is a field of its
-        # own too: no reader has to split the key.
+        # pane_id, state, since, blocked. The key layout is read by
+        # resolve_jump and answer_verdict here, so every part of it a reader
+        # needs is a field of its own too: no reader has to split the key.
         # The glyph keeps its padding to two cells, so the narrow-glyph rule
         # stays here and in agent-state.sh rather than in every reader.
-        printf "%s\t%s\t%s|%s|%s|%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
-          rank, since, $1, $3, $4, st, glyph, age(since), $1, $2, $3, $5, label, note, $4, st
+        # since (raw epoch, maybe empty) and blocked (1 or empty) are for the
+        # sidebar, which orders by them its own way: reading them back out of
+        # the age or the glyph would be parsing the rendering, and a copy of
+        # BLOCKED_STATES there would drift from this one.
+        printf "%s\t%s\t%s|%s|%s|%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
+          rank, since, $1, $3, $4, st, glyph, age(since), $1, $2, $3, $5, label, note, $4, st, \
+          since, (rank == 0) ? 1 : ""
         return
       }
       printf "%s\t%s\t%s|%s|%s|%s\t%s %4s  %-12s %-28s %s\n", \

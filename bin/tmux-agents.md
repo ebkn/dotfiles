@@ -134,8 +134,11 @@ so it needs the rows as fields rather than as the padded picker line. It is a
 exist (per-actor listing over the aggregate, no `_*` sessions) and their order
 (`BLOCKED_STATES` first) must not be decided twice. Fields: key, glyph (padded
 to two cells, as in the picker), age, host, session, window id, window name,
-label, note, pane id, state. The pane id and state are also inside the key, and
-are repeated as fields so that no reader has to split the key. Its
+label, note, pane id, state, since, blocked. The pane id and state are also
+inside the key, and are repeated as fields so that no reader has to split the
+key. `since` (the raw epoch, empty when unknown) and `blocked` (`1` or empty)
+let the sidebar order rows its own way without parsing the age or the glyph
+back, or keeping a copy of `BLOCKED_STATES`. Its
 `host|window|pane|state` layout is read by `resolve_jump` and `answer_verdict`
 here, **and composed by one caller outside**: agent-sidebar's `answer()` builds
 it for `--answer-check`, with the local ssh pane as window/pane on a remote row
