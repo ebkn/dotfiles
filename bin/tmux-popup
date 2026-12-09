@@ -35,6 +35,7 @@ fi
 # was deleted (started in a worktree that was later removed) ignores -c for
 # every new process, and the popup opened in that dead directory -- tig showing
 # another repository. -c stays for the session's later windows on a healthy
-# server. See bin/tmux-popup.md.
+# server. $PWD itself comes from display-popup -d, which that broken server
+# still honoured (checked live). See bin/tmux-popup.md.
 exec tmux new-session -A -s "_${name}_${TMUX##*,}" -c "$PWD" \
   sh -c 'cd "$1" || exit; shift; exec "$@"' tmux-popup "$PWD" "$@"

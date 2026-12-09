@@ -3,6 +3,10 @@ ENABLE_CORRECTION="true"
 # Start Tmux
 # /opt/homebrew/bin is added in .zshenv (needed by non-interactive shells too)
 # tmuxを自動起動し、tmux終了時にシェルも終了する
+# When no server is running, this starts one, and the server keeps this shell's
+# cwd for its whole life. If that directory is deleted later (a removed
+# worktree), tmux ignores -c for new processes; bin/tmux-popup.md ("Why the
+# command cds itself") depends on this line.
 [[ -z "$TMUX" ]] && tmux -u && exit
 
 # Resolve this file's own directory rather than assuming ~/dotfiles, so a

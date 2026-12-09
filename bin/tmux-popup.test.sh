@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for bin/tmux-popup.
 #
-# What is worth pinning here is the session NAME, because it is one rule split
+# Two things are pinned: where the session's command runs (below), and the
+# session NAME, because it is one rule split
 # across two files: tmux-popup builds "_<name>_<id>", and the prefix + p/t/o
 # bindings in .tmux.conf refuse to open a popup when `#{session_name}` already
 # matches `_*`. Break the naming and the guard stops recognising popups, so the
@@ -15,7 +16,10 @@
 # replaced by a stub that records its argv: the assertions are on the command
 # line the script decides to run, which is the part this script owns. Whether
 # tmux can then attach is tmux's business and is unchanged from when this
-# command line was written inline in .tmux.conf.
+# command line was written inline in .tmux.conf. A second stub plays a server
+# that ignores -c and actually runs the session command from a deleted
+# directory, so those cases check the directory the command ends up in, not
+# argv.
 #
 # The commands the popups run are tested below it: fzf-nvim with fzf and nvim
 # stubbed, and tmux-tig in a pane of a throwaway server, since its pause reads

@@ -59,9 +59,8 @@ path.
 ## Why the command `cd`s itself instead of trusting `-c`
 
 `new-session -c "$PWD"` is not enough. The tmux server has a working directory
-of its own: the directory of the shell that first ran `tmux` (`.zshrc` starts
-it from whatever tab opens first, and Ctrl+T opens a tab in the current
-pane's directory). When that directory is deleted later, for example a git
+of its own: the directory of the shell that first ran `tmux` (see the comment
+at `.zshrc`'s tmux line). When that directory is deleted later, for example a git
 worktree removed after merging, tmux 3.8 ignores `-c` for every new process.
 The process gets `PWD=.` and stays in the dead directory. `t` then showed tig
 for the deleted worktree's repository, not for the one the tab was in. This
@@ -70,7 +69,12 @@ only a server restart fixes those.
 
 So the session's command is wrapped in `sh -c 'cd "$1" … exec "$@"'`. A
 process can `cd` to an absolute path from a dead directory, so the popup lands
-where `-d` pointed whatever state the server is in. `-c` stays, for the
+where `-d` pointed whatever state the server is in. That relies on `$PWD`, which
+comes from `display-popup -d`. On the broken server, `-d` still set the popup
+shell's cwd: checked live, along with the fixed script landing in the right
+directory. No stub can show this, because the suite starts `tmux-popup` in its
+directory itself. If a later tmux breaks `-d` the same way, `$PWD` would be `.`
+and this fix would silently stop working. `-c` stays, for the
 session's later windows on a healthy server. The `p` popup passes no command,
 so the script supplies `$SHELL -l`, the login shell that tmux would otherwise
 have started as its default.
@@ -113,8 +117,8 @@ So the stub records argv and the assertions are on the command line the script
 decides, which is the part it owns. A second stub plays the broken server
 above: it drops `-c` and runs the command from a directory it has just
 deleted. The command must still report the popup directory, keep a multi-word
-command's arguments, and, with no command, start `$SHELL -l`. The load-bearing case is that every name it
-produces matches the glob in `.tmux.conf`'s `@in_popup` line — read from that
+command's arguments, and, with no command, start `$SHELL -l`. The
+load-bearing case is that every name it produces matches the glob in `.tmux.conf`'s `@in_popup` line — read from that
 line, not restated — and a mismatch makes `prefix + p` stack popups silently.
 
 **The end-to-end path cannot be automated here** — after changing `tmux-popup`,
