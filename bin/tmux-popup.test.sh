@@ -27,20 +27,20 @@ set -uo pipefail
 # A tmux suite: container or CI only (see bin/tmux-test-guard.sh).
 # shellcheck source=bin/tmux-test-guard.sh
 . "$(dirname "$0")/tmux-test-guard.sh" || exit 2
+# shellcheck source=bin/test-lib.sh
+. "$(dirname "$0")/test-lib.sh" || exit 2
 
 cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
 script="$PWD/bin/tmux-popup"
 
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+test_tmpdir
+work=$TEST_TMPDIR
 mkdir -p "$work/stub" "$work/cwd"
 cat >"$work/stub/tmux" <<'STUB'
 #!/bin/sh
 for a in "$@"; do printf '%s\n' "$a"; done
 STUB
 chmod +x "$work/stub/tmux"
-
-failures=0
 
 # run <TMUX value> <argv...> — run tmux-popup with the stub on PATH, from a
 # known cwd, and echo what it asked tmux to do (one argument per line).
@@ -50,18 +50,8 @@ run() {
   (cd "$work/cwd" && PATH="$work/stub:$PATH" TMUX="$tmux_env" "$script" "$@" 2>&1)
 }
 
-check() {
-  local desc="$1" want="$2" got="$3"
-  if [ "$got" = "$want" ]; then
-    printf 'ok   %s\n' "$desc"
-  else
-    printf 'FAIL %s\n  want: %s\n  got : %s\n' "$desc" "${want//$'\n'/ | }" "${got//$'\n'/ | }"
-    failures=$((failures + 1))
-  fi
-}
-
 # $TMUX is "socket,pid,session-id"; only the session id belongs in the name.
-check 'builds the session name from the third TMUX field' \
+assert_eq 'builds the session name from the third TMUX field' \
   "new-session
 -A
 -s
@@ -70,7 +60,7 @@ _popup_7
 $work/cwd" \
   "$(run '/tmp/tmux-501/default,1234,7' popup)"
 
-check 'passes a command through to the new session' \
+assert_eq 'passes a command through to the new session' \
   "new-session
 -A
 -s
@@ -80,7 +70,7 @@ $work/cwd
 tmux-tig" \
   "$(run '/tmp/tmux-501/default,1234,7' tig tmux-tig)"
 
-check 'keeps a multi-word command as separate arguments' \
+assert_eq 'keeps a multi-word command as separate arguments' \
   "new-session
 -A
 -s
@@ -96,7 +86,7 @@ echo hi" \
 # collide -- otherwise every tab attaches to the same popup.
 name_a=$(run '/tmp/s,1,0' popup | sed -n '4p')
 name_b=$(run '/tmp/s,1,1' popup | sed -n '4p')
-check 'different tmux sessions get different popup names' 'differ' \
+assert_eq 'different tmux sessions get different popup names' 'differ' \
   "$([ "$name_a" != "$name_b" ] && echo differ || echo "same: $name_a")"
 
 # The cross-file half of the contract: .tmux.conf decides "in a popup" once, as
@@ -104,34 +94,26 @@ check 'different tmux sessions get different popup names' 'differ' \
 # silently stops recognising its own popups. Read from the file rather than
 # restated here, which would only be a second copy of the rule to drift.
 guard_glob=$(sed -n "s/^set -g @in_popup '#{m:\([^,]*\),#{session_name}}'\$/\1/p" .tmux.conf)
-check 'the @in_popup glob can be read from .tmux.conf' 'yes' \
+assert_eq 'the @in_popup glob can be read from .tmux.conf' 'yes' \
   "$([ -n "$guard_glob" ] && echo yes || echo "no @in_popup line found")"
 matches_guard=yes
 for n in "$name_a" "$name_b" "$(run '/tmp/s,1,7' fzf_nvim | sed -n '4p')"; do
   # shellcheck disable=SC2254 # the glob is the point: it is the guard's pattern
   case "$n" in $guard_glob) ;; *) matches_guard="no: $n" ;; esac
 done
-check 'every name matches the @in_popup glob in .tmux.conf' 'yes' "$matches_guard"
+assert_eq 'every name matches the @in_popup glob in .tmux.conf' 'yes' "$matches_guard"
 
 # Failure modes are worth pinning too: a popup closes the instant its command
 # exits, so a silent exit 0 would look exactly like a working chord.
 out=$(run '/tmp/s,1,0' 2>&1)
 rc=$?
-check 'no arguments is a usage error' 'rc=2' "rc=$rc"
-case "$out" in *usage*) ;; *)
-  printf 'FAIL usage message missing\n  got: %s\n' "$out"
-  failures=$((failures + 1))
-  ;;
-esac
+assert_eq 'no arguments is a usage error' 'rc=2' "rc=$rc"
+assert_contains 'no arguments prints the usage' "$out" usage
 
 out=$(run '' popup 2>&1)
 rc=$?
-check 'outside tmux is an error, not an empty session name' 'rc=1' "rc=$rc"
-case "$out" in *"not inside tmux"*) ;; *)
-  printf 'FAIL missing-TMUX message wrong\n  got: %s\n' "$out"
-  failures=$((failures + 1))
-  ;;
-esac
+assert_eq 'outside tmux is an error, not an empty session name' 'rc=1' "rc=$rc"
+assert_contains 'outside tmux says so' "$out" 'not inside tmux'
 
 # --- the commands the popups run: tmux-tig and fzf-nvim ----------------------
 # Both used to be verified by hand only. tig, fzf and nvim are stubbed: what is
@@ -160,73 +142,67 @@ tools() { (cd "$work/cwd" && PATH="$work/tools:$PATH" TOOLS_LOG="$work" "$@" 2>&
 # A tig that succeeds is left alone: no pause, its status, its arguments.
 out=$(tools "$PWD/bin/tmux-tig" --all)
 rc=$?
-check 'tmux-tig: a successful tig exits 0 at once' 'rc=0' "rc=$rc"
-check 'tmux-tig: and prints no pause line' '' "$out"
-check 'tmux-tig: arguments reach tig' '--all' "$(cat "$work/tig.argv")"
+assert_eq 'tmux-tig: a successful tig exits 0 at once' 'rc=0' "rc=$rc"
+assert_eq 'tmux-tig: and prints no pause line' '' "$out"
+assert_eq 'tmux-tig: arguments reach tig' '--all' "$(cat "$work/tig.argv")"
 
 # A failing one must HOLD the popup until one key -- no Enter -- is pressed, and
 # then exit with tig's status. That needs a terminal, so it runs in a pane of a
 # throwaway server, with remain-on-exit so the status can be read afterwards.
 unset TMUX
 sock="popup-test-$$"
-trap 'tmux -L "$sock" kill-server 2>/dev/null; rm -rf "$work"' EXIT
 printf 'set -g remain-on-exit on\n' >"$work/tmux.conf"
 tmux -L "$sock" -f "$work/tmux.conf" new-session -d -s tig -x 100 -y 20 -c "$work/cwd" \
   "PATH='$work/tools':\$PATH TOOLS_LOG='$work' TIG_FAIL=3 '$PWD/bin/tmux-tig'"
+# Killed with the suite even when it dies before the kill-server at the end.
+track_pid "$(tmux -L "$sock" display-message -p '#{pid}')"
 pane_text() { tmux -L "$sock" capture-pane -p -t tig: 2>/dev/null; }
 pane_dead() { tmux -L "$sock" display-message -p -t tig: '#{pane_dead}' 2>/dev/null; }
-for _ in $(seq 1 50); do
-  case "$(pane_text)" in *'Press any key'*) break ;; esac
-  sleep 0.1
-done
+# shellcheck disable=SC2329 # invoked by name through wait_until
+shows_pause() { case "$(pane_text)" in *'Press any key'*) ;; *) return 1 ;; esac; }
+# shellcheck disable=SC2329 # invoked by name through wait_until
+pane_is_dead() { [ "$(pane_dead)" = 1 ]; }
+# The message must come BEFORE the pause line, so one ordered match rather
+# than two assert_contains; on failure it prints the screen.
+# shellcheck disable=SC2329 # invoked by name through assert_status
+message_then_pause() {
+  case "$screen" in
+    *'tig: Not a git repository'*'tig exited with status 3. Press any key to close.'*) ;;
+    *)
+      printf '%s\n' "$screen"
+      return 1
+      ;;
+  esac
+}
+wait_until 5 shows_pause
 screen=$(pane_text)
-case "$screen" in
-  *'tig: Not a git repository'*'tig exited with status 3. Press any key to close.'*)
-    printf 'ok   tmux-tig: a failing tig leaves its message and a pause line on screen\n'
-    ;;
-  *)
-    printf 'FAIL tmux-tig: a failing tig leaves its message and a pause line on screen\n  screen: %s\n' "$screen"
-    failures=$((failures + 1))
-    ;;
-esac
+assert_status 'tmux-tig: a failing tig leaves its message and a pause line on screen' 0 \
+  message_then_pause
 # Still alive after a pause: the popup must not vanish on its own.
 sleep 0.5
-check 'tmux-tig: the pane waits instead of closing' '0' "$(pane_dead)"
+assert_eq 'tmux-tig: the pane waits instead of closing' '0' "$(pane_dead)"
 tmux -L "$sock" send-keys -t tig: x
-for _ in $(seq 1 50); do
-  [ "$(pane_dead)" = 1 ] && break
-  sleep 0.1
-done
-check 'tmux-tig: one key, no Enter, closes it' '1' "$(pane_dead)"
-check "tmux-tig: and it exits with tig's status" '3' \
+wait_until 5 pane_is_dead
+assert_eq 'tmux-tig: one key, no Enter, closes it' '1' "$(pane_dead)"
+assert_eq "tmux-tig: and it exits with tig's status" '3' \
   "$(tmux -L "$sock" display-message -p -t tig: '#{pane_dead_status}' 2>/dev/null)"
 tmux -L "$sock" kill-server 2>/dev/null
 
 # fzf-nvim: the picked path is opened, after `--`, so a file named like an
 # option is still a file.
 out=$(FZF_PICK='-weird name.txt' tools "$PWD/bin/fzf-nvim")
-check 'fzf-nvim: the picked file is opened, after --' '--
+assert_eq 'fzf-nvim: the picked file is opened, after --' '--
 -weird name.txt' "$(cat "$work/nvim.argv")"
 # The preview reads the LAST tab-separated field: the list may carry a hidden
 # label column (FZF_DEFAULT_OPTS sets --delimiter=\t --nth=-1).
-case "$(cat "$work/fzf.argv")" in
-  *'{-1}'*) printf 'ok   fzf-nvim: the preview reads the last field\n' ;;
-  *)
-    printf 'FAIL fzf-nvim: the preview reads the last field\n  fzf argv: %s\n' "$(cat "$work/fzf.argv")"
-    failures=$((failures + 1))
-    ;;
-esac
+assert_contains 'fzf-nvim: the preview reads the last field' "$(cat "$work/fzf.argv")" '{-1}'
 # Cancelling still opens nvim: the popup closes the moment its command exits,
 # so returning early would look like the chord had failed.
 rm -f "$work/nvim.argv"
 out=$(FZF_PICK='' tools "$PWD/bin/fzf-nvim")
-check 'fzf-nvim: cancelling still opens nvim' 'ran' \
+assert_eq 'fzf-nvim: cancelling still opens nvim' 'ran' \
   "$([ -f "$work/nvim.argv" ] && echo ran || echo 'nvim never ran')"
 # (The stub prints one line per argument, so no arguments is one empty line.)
-check 'fzf-nvim: with no file' '' "$(cat "$work/nvim.argv" 2>/dev/null)"
+assert_eq 'fzf-nvim: with no file' '' "$(cat "$work/nvim.argv" 2>/dev/null)"
 
-if [ "$failures" -ne 0 ]; then
-  printf '\n%d test(s) failed\n' "$failures"
-  exit 1
-fi
-printf '\nall tests passed\n'
+test_summary
