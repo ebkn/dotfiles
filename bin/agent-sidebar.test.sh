@@ -12,15 +12,12 @@
 #   * that a sidebar never lists itself or another sidebar.
 #   * that enter goes where the row says — the tab raised, focus on its pane,
 #     an agent's own tmux window brought forward — and refuses where it cannot.
-#   * that ctrl-o answers only what tmux-agents agrees is blocked, on THIS tab's
-#     client.
 #   * that the expensive half runs once per tick however many sidebars ask.
 #   * that the sidebar does not exit on enter or esc, which is what makes it a
 #     sidebar rather than a picker.
 #
 # Real tmux, real tmux-agents, real fzf; `wezterm` and `ssh` are stubs (there is
-# no GUI in a container, and no remote), and so is tmux-agent-view, whose own
-# suite covers what it opens.
+# no GUI in a container, and no remote).
 #
 # Run: bin/test-in-docker bin/agent-sidebar.test.sh   (never on the host)
 set -uo pipefail
@@ -47,15 +44,11 @@ mkdir -p "$TMPDIR"
 cleanup_server() { tmux kill-server 2>/dev/null || :; }
 
 # The scripts resolve each other as siblings of $0, so linking them into one
-# directory beside a stub tmux-agent-view is the seam — no variable in either.
+# directory is the seam — no variable in either.
 bin="$work/bin"
 mkdir -p "$bin"
 ln -s "$repo/bin/agent-sidebar" "$bin/agent-sidebar"
 ln -s "$repo/bin/tmux-agents" "$bin/tmux-agents"
-cat >"$bin/tmux-agent-view" <<STUB
-#!/bin/sh
-printf '%s\n' "\$*" >>"$work/view.log"
-STUB
 
 # wezterm: `cli list` prints the fixture, every other call is logged.
 cat >"$bin/wezterm" <<STUB
@@ -75,7 +68,7 @@ cat >"$bin/ssh" <<STUB
 #!/bin/sh
 printf 'box\tremote-sess\t@9\t%%9\tremote-win\tasking\t$((now - 30))\twhich one?\t\t\n'
 STUB
-chmod +x "$bin/tmux-agent-view" "$bin/wezterm" "$bin/ssh"
+chmod +x "$bin/wezterm" "$bin/ssh"
 export PATH="$bin:$PATH"
 
 IDLE="sleep 600"
@@ -133,8 +126,6 @@ assert_status "fixture: three clients attached" 0 wait_until 10 client_count 3
 alpha_tty=$(tty_of alpha)
 beta_tty=$(tty_of beta)
 remote_tty=$(tty_of remote)
-
-beta_client=$(tmux list-clients -F '#{client_session} #{client_name}' | awk '$1 == "beta" { print $2 }')
 
 # Two WezTerm windows. Tab 1 carries a sidebar (pane 10) beside its real pane,
 # listed FIRST, so "the first pane of the tab" alone would pick the sidebar.
@@ -236,7 +227,7 @@ wez=$(cat "$work/wez.log")
 assert_contains "a tab row raises that tab" "$wez" "activate-tab --tab-id 2"
 assert_contains "and focuses its pane, leaving the sidebar" "$wez" "activate-pane --pane-id 2"
 assert_contains "and puts the hint back" "$out" "change-header(j/k ⏎ go"
-assert_contains "and leaves the filter, so j/k move again" "$out" "hide-input+search()+rebind(j,k,g,G,o,/)"
+assert_contains "and leaves the filter, so j/k move again" "$out" "hide-input+search()+rebind(j,k,g,G,/)"
 
 : >"$work/wez.log"
 agent-sidebar --go "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting" >/dev/null
@@ -271,56 +262,6 @@ assert_eq "and nothing is raised" "" "$(cat "$work/wez.log")"
 
 out=$(agent-sidebar --go "H|||||||")
 assert_eq "a heading does nothing" "" "$out$(cat "$work/wez.log")"
-
-# --- ctrl-o ------------------------------------------------------------------
-
-: >"$work/wez.log"
-out=$(agent-sidebar --answer "A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy")
-assert_contains "ctrl-o on a busy agent is refused with tmux-agents' reason" "$out" "not waiting on you"
-
-out=$(agent-sidebar --answer "$remote_key")
-assert_eq "ctrl-o on a remote agent is refused with tmux-agents' reason" \
-  "change-header(ctrl-o: a remote agent cannot be answered here yet)" "$out"
-
-out=$(agent-sidebar --answer "T|1|1|$alpha_tty||||")
-assert_contains "ctrl-o on a tab row is refused" "$out" "^o answers an agent row"
-
-out=$(WEZTERM_PANE=4 agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting")
-assert_contains "ctrl-o from a tab with no tmux session is refused" "$out" "shows no tmux session"
-
-# tmux-agents failing must not leave ctrl-o a dead key: an empty transform does
-# nothing in fzf. A second sibling directory whose tmux-agents always fails.
-broken="$work/broken"
-mkdir -p "$broken"
-ln -s "$repo/bin/agent-sidebar" "$broken/agent-sidebar"
-ln -s "$bin/tmux-agent-view" "$broken/tmux-agent-view"
-printf '#!/bin/sh\nexit 1\n' >"$broken/tmux-agents"
-chmod +x "$broken/tmux-agents"
-out=$("$broken/agent-sidebar" --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting")
-assert_eq "ctrl-o says so when tmux-agents cannot be asked" \
-  "change-header(^o: could not ask tmux-agents whether that agent is blocked)" "$out"
-
-# Asked from BETA's sidebar about an agent in ALPHA: the popup belongs on the
-# client in front of you, not on the agent's own -- with both in one tab the
-# two answers would be the same client and the case could not tell them apart.
-out=$(WEZTERM_PANE=2 agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting")
-assert_status "ctrl-o on a blocked agent opens the view" 0 wait_until 5 test -s "$work/view.log"
-assert_contains "and leaves the filter, as going somewhere does" "$out" "hide-input+search()+rebind(j,k,g,G,o,/)"
-# Exact, and the only line: the refusals above ran first, so a run-shell -b
-# that one of them should not have started would be here too.
-assert_eq "on this tab's client, at that agent, and nothing else was opened" \
-  "open $beta_client $a_other_win $a_other_pane" "$(cat "$work/view.log")"
-assert_contains "and hands focus to this tab's pane, where the popup is" \
-  "$(cat "$work/wez.log")" "activate-pane-direction --pane-id 2 Right"
-
-# From tab 1, the one whose fixture lists its sidebar FIRST: taking "the first
-# pane of this tab" without skipping sidebars would find the sidebar's tty,
-# which no tmux client has, and refuse.
-: >"$work/view.log"
-alpha_client=$(tmux list-clients -F '#{client_session} #{client_name}' | awk '$1 == "alpha" { print $2 }')
-WEZTERM_PANE=10 agent-sidebar --answer "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting" >/dev/null
-assert_status "ctrl-o from a tab with a sidebar skips it to find the client" 0 wait_until 5 test -s "$work/view.log"
-assert_eq "and opens on that tab's client" "open $alpha_client $a_other_win $a_other_pane" "$(cat "$work/view.log")"
 
 # --- ctrl-q, headless ----------------------------------------------------------
 
@@ -408,30 +349,21 @@ assert_eq "and only that second esc left it" "1" "$(grep -c 'activate-pane-direc
 tmux send-keys -t side G k k Enter
 assert_status "after esc, G and k move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 3"
 
-# A filter typed with navigation keys in it: o and e must reach the query, not
-# answer an agent or move the cursor (unbind). Then, after enter left this
-# filter, g and j move again: top heading, then tab 1.
+# A filter typed after the filter above closed: the letters must reach the
+# query. Then, after enter left this filter, g and j move again: top heading,
+# then tab 1.
 : >"$work/wez.log"
-: >"$work/view.log"
 tmux send-keys -t side / r e m o t e
 # The query as typed, not just what it matches: matching is fuzzy, so a query
-# that lost its o ("remte") still finds remote-title.
-assert_status "o and the other letters type into the filter (unbind)" 0 wait_until 5 showing "/ remote"
+# that lost a letter ("remte") still finds remote-title.
+assert_status "the letters type into the filter" 0 wait_until 5 showing "/ remote"
 assert_status "and match what they spell" 0 wait_until 5 not_showing "alpha-title"
-assert_status "o typed in the filter answers nothing" 1 test -s "$work/view.log"
 tmux send-keys -t side Enter
 assert_status "fixture: enter went to the match" 0 wait_until 5 logged "activate-tab --tab-id 3"
 : >"$work/wez.log"
 assert_status "fixture: the list is whole again" 0 wait_until 5 showing "alpha-title"
 tmux send-keys -t side g j Enter
 assert_status "after enter, g and j move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 1"
-
-# o on alpha's blocked agent (top heading, tab 1, then that agent) answers it
-# on this tab's client.
-: >"$work/view.log"
-tmux send-keys -t side g j j o
-assert_status "o answers the blocked agent under the cursor" 0 wait_until 5 test -s "$work/view.log"
-assert_eq "on this tab's client" "open $alpha_client $a_other_win $a_other_pane" "$(cat "$work/view.log")"
 
 # ctrl-c inside a filter: closes it and hands focus back, never ending fzf
 # (whose own ctrl-c would abort; the pid check below is what tells).

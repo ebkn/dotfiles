@@ -12,7 +12,6 @@ raised, in whichever window owns it, with the keyboard in it.
 | `SUPER+e` | anywhere | keyboard into the sidebar, or back out of it |
 | `j` / `k`, `g` / `G` | sidebar | down / up, top / bottom (arrows too) |
 | click, `enter` | sidebar | go to that tab; on an agent row, its tmux window too |
-| `o`, `ctrl-o` | sidebar | answer a blocked agent in a popup on this tab (as `prefix + a`'s) |
 | `/` | sidebar | filter the rows; typing goes into the filter until `esc` |
 | `esc` | sidebar | close the filter; with none open, back to this tab's pane |
 | `ctrl-q` | sidebar | the tmux prefix: focus moves to this tab's pane and the next key reaches its tmux |
@@ -35,7 +34,7 @@ bounce you out.
 ## Navigation first, filtering on `/`
 
 The list is walked more than it is searched, and typing-to-filter makes `j`/`k`
-impossible. So fzf starts with `--no-input`, `j k g G o /` bound, and `/` shows
+impossible. So fzf starts with `--no-input`, `j k g G /` bound, and `/` shows
 the input and unbinds them so they type. Leaving the filter (`esc`, or going to
 a row) hides it and binds them again. Two fzf 0.74 behaviours shaped this, both
 found by the pane cases that filter twice:
@@ -156,10 +155,9 @@ A row with no tab (an agent in a session no tab shows) is refused in the
 header, as the picker refuses: there is nowhere to go, and `C-q w` is the key
 that attaches a tab to it.
 
-**ctrl-o asks `tmux-agents --answer-check`** whether the row may be answered,
-rather than keeping its own copy of the blocked set: the two would drift, as
-the copies inside tmux-agents once did. The popup opens on **this** tab's tmux
-client, and focus moves to this tab's pane so the keys reach it.
+There is no answer key. Going to a blocked agent puts you in its pane, which is
+where the prompt is; `prefix + A` still answers the first blocked agent in a
+popup from anywhere.
 
 ## Remote agents sit under their host, not under a tab
 
@@ -174,8 +172,8 @@ shows its remote session's glyphs, through the title.
 
 A tmux suite (container only). Real tmux with pty clients — the join is client
 tty to session, so there must be clients — real `tmux-agents` and real fzf;
-`wezterm`, `ssh` and `tmux-agent-view` are stubs, linked as siblings of the
-script in one directory, since each script finds the others beside `$0`.
+`wezterm` and `ssh` are stubs, linked as siblings of the script in one
+directory, since each script finds the others beside `$0`.
 
 The WezTerm fixture lists tab 1's **sidebar pane first**, so a version that took
 "the first pane of the tab" as the tab's own picks the sidebar; removing the
@@ -186,8 +184,6 @@ The last section runs the sidebar in a pane, presses enter and esc, and asserts
 a live pane cannot show it, since the script restarts fzf in a loop. Confirmed
 by binding enter to `accept`: the pane survives, the pid changes, the case fails.
 
-ctrl-o is asked from **beta's** sidebar about an agent in **alpha**, so "the
-client in front of you" and "the agent's own client" are different answers.
 The lock cases age the lock past ten ticks while the snapshot is not, which is
 the case a lock judged by the snapshot's age never reaped.
 

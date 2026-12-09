@@ -9,7 +9,6 @@
 #   agent-sidebar                 the sidebar itself (fzf, never exits on its own)
 #   agent-sidebar --rows          fzf reload: the list, marked for this tab
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
-#   agent-sidebar --answer <key>  o / ctrl-o: answer a blocked agent here
 #   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
 #   agent-sidebar --focus-main    ctrl-c: back to this tab's pane
 #   agent-sidebar --prefix        ctrl-q: hand C-q to the tmux in this tab
@@ -38,13 +37,13 @@ readonly JQ_PANES='
 '
 # Seconds between refreshes. Overridable for the test (bin/testing.md rule 2).
 readonly REFRESH=${AGENT_SIDEBAR_REFRESH:-2}
-readonly HINT='j/k ⏎ go  o answer  / filter  esc'
+readonly HINT='j/k ⏎ go  / filter  esc'
 # Navigation is vim-like: the input is hidden and these keys move and act. `/`
 # shows the input and unbinds them, so they type into the filter; leaving the
 # filter (esc, or going somewhere) hides it and binds them again. Typing that
 # filters at once would make j/k impossible, and a list you mostly walk is
 # walked more than it is searched.
-readonly NAV_KEYS='j,k,g,G,o,/'
+readonly NAV_KEYS='j,k,g,G,/'
 # Leaving does not clear the query, because it cannot: measured on fzf 0.74,
 # neither clear-query nor change-query() took effect from here, before or after
 # hide-input, and the old query reappeared on the next `/`. So search() shows
@@ -61,7 +60,6 @@ esac
 self="$(cd "$(dirname "$self")" && pwd)/$(basename "$self")"
 bindir=$(dirname "$self")
 agents="$bindir/tmux-agents"
-view="$bindir/tmux-agent-view"
 
 cache_dir="${TMPDIR:-/tmp}"
 cache_dir="${cache_dir%/}/agent-sidebar-$UID"
@@ -232,14 +230,13 @@ focus_main() {
   wez activate-pane-direction --pane-id "${WEZTERM_PANE:-}" Right >/dev/null 2>&1 || true
 }
 
-# own_main — "<pane id><TAB><tty>" of this tab's own (non-sidebar) pane, or
-# nothing.
+# own_main — the pane id of this tab's own (non-sidebar) pane, or nothing.
 own_main() {
   wez list --format json 2>/dev/null |
     jq -r --arg me "${WEZTERM_PANE:-}" --arg t "$TITLE" "$JQ_PANES"'
       tab_of($me) as $tab
       | own_panes($t) | map(select(.tab_id == $tab)) | .[0]
-      | if . == null then empty else "\(.pane_id)\t\(.tty_name)" end' || true
+      | .pane_id // empty' || true
 }
 
 # esc — leave the filter when one is open, otherwise hand focus back. fzf
@@ -262,7 +259,6 @@ on_esc() {
 send_prefix() {
   local main
   main=$(own_main)
-  main=${main%%"$TAB"*}
   [ -n "$main" ] || return 0
   wez activate-pane --pane-id "$main" >/dev/null 2>&1 || true
   printf '\021' | wez send-text --no-paste --pane-id "$main" >/dev/null 2>&1 || true
@@ -272,8 +268,8 @@ send_prefix() {
 # tmux pane forward. Prints fzf actions: a refusal goes in the header, where it
 # is seen; success puts the hint back.
 go() {
-  local kind tab wpane tty host twin tpane state
-  IFS='|' read -r kind tab wpane tty host twin tpane state <<<"$1"
+  local kind tab wpane tty twin tpane
+  IFS='|' read -r kind tab wpane tty _ twin tpane _ <<<"$1"
   case $kind in
     T | A) ;;
     *) return 0 ;;
@@ -301,48 +297,6 @@ go() {
   printf 'change-header(%s)+%s\n' "$HINT" "$LEAVE_FILTER"
 }
 
-# answer <key> — ctrl-o: open tmux-agent-view on a blocked agent, in a popup on
-# THIS tab's tmux client, then hand focus to it so the keys reach the popup.
-# Whether a row may be answered is tmux-agents' answer_verdict, asked through
-# --answer-check, so the sidebar cannot disagree with the picker about it.
-answer() {
-  local kind host twin tpane state verdict own_tty client
-  IFS='|' read -r kind _ _ _ host twin tpane state <<<"$1"
-  if [ "$kind" != A ]; then
-    printf 'change-header(^o answers an agent row, not a tab)\n'
-    return 0
-  fi
-  # tmux-agents' key layout, composed here (tmux-agents.md, `--actors`). On a
-  # remote row twin/tpane are the LOCAL ssh pane; answer_verdict reads only
-  # host and state, so that does not matter while remote rows are refused.
-  verdict=$("$agents" --answer-check "$host|$twin|$tpane|$state" 2>/dev/null) || true
-  case $verdict in
-    print*) ;;
-    '')
-      # tmux-agents failed or vanished: an empty transform does nothing at all,
-      # which reads as a dead key.
-      printf 'change-header(^o: could not ask tmux-agents whether that agent is blocked)\n'
-      return 0
-      ;;
-    *)
-      # Already a change-header(...) naming the reason.
-      printf '%s\n' "$verdict"
-      return 0
-      ;;
-  esac
-  own_tty=$(own_main)
-  own_tty=${own_tty#*"$TAB"}
-  client=$(tmux -u list-clients -F $'#{client_tty}\t#{client_name}' 2>/dev/null |
-    awk -F"$TAB" -v t="$own_tty" '$1 == t { print $2; exit }') || true
-  if [ -z "$client" ]; then
-    printf 'change-header(^o: this tab shows no tmux session to answer in)\n'
-    return 0
-  fi
-  tmux run-shell -b "$view open $client $twin $tpane"
-  focus_main
-  printf 'change-header(%s)+%s\n' "$HINT" "$LEAVE_FILTER"
-}
-
 case ${1:-} in
   --rows)
     refresh_snapshot
@@ -351,10 +305,6 @@ case ${1:-} in
     ;;
   --go)
     go "${2:-}"
-    exit 0
-    ;;
-  --answer)
-    answer "${2:-}"
     exit 0
     ;;
   --focus-main)
@@ -371,7 +321,7 @@ case ${1:-} in
     ;;
   '') ;;
   *)
-    echo "usage: ${0##*/} [--rows | --go <key> | --answer <key> | --esc | --focus-main | --prefix]" >&2
+    echo "usage: ${0##*/} [--rows | --go <key> | --esc | --focus-main | --prefix]" >&2
     exit 2
     ;;
 esac
@@ -419,8 +369,6 @@ while :; do
     --bind="enter:transform($self --go {1})" \
     --bind="left-click:transform($self --go {1})" \
     --bind="double-click:ignore" \
-    --bind="o:transform($self --answer {1})" \
-    --bind="ctrl-o:transform($self --answer {1})" \
     --bind="esc:transform($self --esc)" \
     --bind="ctrl-c:$LEAVE_FILTER+execute-silent($self --focus-main)" \
     --bind="ctrl-g:$LEAVE_FILTER+execute-silent($self --focus-main)" \
