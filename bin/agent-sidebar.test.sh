@@ -9,6 +9,9 @@
 #     → session; get it wrong and an agent shows under a neighbour, or nowhere.
 #   * that nothing running is hidden: an agent in a session no tab shows, and
 #     an agent on a remote host, still get a row.
+#   * the order: blocked first, then the most recently changed, for agents
+#     inside a tab and for tabs inside a window (by their newest agent), with
+#     agent-less tabs last in tab bar order.
 #   * that a sidebar never lists itself or another sidebar.
 #   * that enter goes where the row says — the tab raised, focus on its pane,
 #     an agent's own tmux window brought forward — and refuses where it cannot.
@@ -98,6 +101,13 @@ tmux new-session -d -s delta -n d-old "$IDLE"
 agent delta:d-old busy 600
 tmux new-window -d -t delta -n d-new "$IDLE"
 agent delta:d-new stalled 20
+# echo: nothing blocked either. Its newest agent (100s) is older than delta's
+# (20s), and its oldest (200s) newer than delta's (600s): ranked by the newest,
+# as a tab is, it goes after delta; ranked by the oldest it would go before.
+tmux new-session -d -s echo -n e-new "$IDLE"
+agent echo:e-new stalled 100
+tmux new-window -d -t echo -n e-old "$IDLE"
+agent echo:e-old busy 200
 # remote: a myssh pane connected to `box`.
 tmux new-session -d -s remote -n r-main "$IDLE"
 ssh_pane=$(pane_of remote:r-main)
@@ -127,12 +137,13 @@ attach() {
 tty_of() { tmux list-clients -F '#{client_session} #{client_tty}' | awk -v s="$1" '$1 == s { print $2 }'; }
 # shellcheck disable=SC2329 # invoked by name through wait_until
 client_count() { [ "$(tmux list-clients | wc -l)" -eq "$1" ]; }
-for s in alpha beta delta remote; do attach "$s"; done
-assert_status "fixture: four clients attached" 0 wait_until 10 client_count 4
+for s in alpha beta delta echo remote; do attach "$s"; done
+assert_status "fixture: five clients attached" 0 wait_until 10 client_count 5
 
 alpha_tty=$(tty_of alpha)
 beta_tty=$(tty_of beta)
 delta_tty=$(tty_of delta)
+echo_tty=$(tty_of echo)
 remote_tty=$(tty_of remote)
 
 # Two WezTerm windows. Tab 1 carries a sidebar (pane 10) beside its real pane,
@@ -142,14 +153,19 @@ remote_tty=$(tty_of remote)
 # spelled as set-titles-string spells them: every pane's glyph first, and for
 # an ssh pane "≫ " and the remote's own title, glyphs included.
 # The tab bar order is the opposite of the sidebar's in both windows, so that
-# keeping it is a failure: beta (no agent) and delta (recent) come before
-# alpha (blocked), and the plain tab before the ssh tab whose host has a
-# blocked agent.
+# keeping it is a failure: beta (no agent), echo and delta (recent, echo less
+# so) come before alpha (blocked), and the plain tab before the ssh tab whose
+# host has a blocked agent. foxtrot is a second tab with no agent, after beta:
+# those two tie, and a tie keeps the tab bar order.
 plain_tty="$work/tty4"
 : >"$plain_tty"
+foxtrot_tty="$work/tty7"
+: >"$foxtrot_tty"
 cat >"$work/wez.json" <<JSON
 [
   {"window_id": 0, "tab_id": 2, "pane_id": 2, "title": "beta-title", "tty_name": "$beta_tty"},
+  {"window_id": 0, "tab_id": 6, "pane_id": 6, "title": "🟢▶ echo-title", "tty_name": "$echo_tty"},
+  {"window_id": 0, "tab_id": 7, "pane_id": 7, "title": "foxtrot-title", "tty_name": "$foxtrot_tty"},
   {"window_id": 0, "tab_id": 5, "pane_id": 5, "title": "▶ 🟢delta-title", "tty_name": "$delta_tty"},
   {"window_id": 0, "tab_id": 1, "pane_id": 10, "title": "agent-sidebar", "tty_name": "/dev/null"},
   {"window_id": 0, "tab_id": 1, "pane_id": 1, "title": "🛑▶ alpha-title", "tty_name": "$alpha_tty"},
@@ -174,7 +190,11 @@ A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy
 T|5|5|$delta_tty||||
 A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-new '#{window_id}')|$(pane_of delta:d-new)|stalled
 A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-old '#{window_id}')|$(pane_of delta:d-old)|busy
+T|6|6|$echo_tty||||
+A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-new '#{window_id}')|$(pane_of echo:e-new)|stalled
+A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-old '#{window_id}')|$(pane_of echo:e-old)|busy
 T|2|2|$beta_tty||||
+T|7|7|$foxtrot_tty||||
 H|||||||
 T|3|3|$remote_tty||||
 T|4|4|$plain_tty||||
@@ -196,7 +216,11 @@ want_shown="▸ alpha-title
 delta-title
 🟢 N d-new
 ▶ N d-old
+echo-title
+🟢 N e-new
+▶ N e-old
 beta-title
+foxtrot-title
 
  remote-title${pad}
 plain-title
@@ -331,7 +355,7 @@ assert_not_contains "and moves no focus" "$(cat "$work/wez.log")" "activate-pane
 # enough for every row and the gap after each (--gap): the cases below look for
 # rows at both ends of the list, and a scrolled list would hide one of them.
 : >"$work/wez.log"
-tmux new-session -d -s side -x 60 -y 40 \
+tmux new-session -d -s side -x 60 -y 60 \
   "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=10 AGENT_SIDEBAR_REFRESH=60 agent-sidebar"
 tmux set-option -t side remain-on-exit on
 # shellcheck disable=SC2329 # invoked by name through wait_until

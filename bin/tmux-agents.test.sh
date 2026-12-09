@@ -393,9 +393,53 @@ if run_actors; then
   else
     fail "a blocked subagent outranks a busy pane" "Explore at $explore_pos, busy-old at $busy_pos"
   fi
+
+  # since and blocked are the ACTOR's, not the pane's: the sidebar orders
+  # subagent rows by them. The pane's aggregate is waiting since now-300, so a
+  # field taken from the pane would read 300 and 1 on the busy Plan row.
+  if [ "$(field_of multi-win 12 Plan)" = "$((now - 20))" ] &&
+    [ "$(field_of multi-win 13 Plan)" = "" ] &&
+    [ "$(field_of multi-win 12 Explore)" = "$((now - 300))" ] &&
+    [ "$(field_of multi-win 13 Explore)" = 1 ]; then
+    pass "an actor row's since and blocked are that actor's, not the pane's"
+  else
+    fail "an actor row's since and blocked are that actor's, not the pane's" "rows: $(rows_of multi-win)"
+  fi
 else
   fail "the per-actor path produces a list" "output: $(cat "$work/out" 2>/dev/null)"
 fi
+
+# A state the hooks publish that this script has never heard of is still
+# listed, with the last-rank glyph. Dropping it would let an older copy of this
+# script hide an agent a newer hook has learned to describe -- and a hidden
+# blocked session is the one failure this list exists to prevent.
+tmux -L "$socket" new-window -t work -n new-state "$IDLE"
+tmux -L "$socket" set-option -p -t "$(tmux -L "$socket" list-panes -t work:new-state -F '#{pane_id}' | head -1)" \
+  @claude_state teleporting
+# --actors pays for no `claude agents --json`: the sidebar runs it every tick,
+# forever. A stub that logs each call stands where the CLI would be found, and
+# the pane is bound to a session, so a correction would have a reason to ask.
+tmux -L "$socket" set-option -p -t "$(tmux -L "$socket" list-panes -t work:new-state -F '#{pane_id}' | head -1)" \
+  @claude_session_id sid-new
+cat >"$work/stub/claude" <<STUB
+#!/bin/sh
+echo called >>"$work/claude-actors.log"
+echo '[]'
+STUB
+chmod +x "$work/stub/claude"
+rm -f "$work/claude-actors.log"
+if run_actors && [ "$(field_of new-state 2)" = '🟢' ]; then
+  pass "a state this script does not know is still listed"
+else
+  fail "a state this script does not know is still listed" "row: $(rows_of new-state)"
+fi
+if [ -s "$work/claude-actors.log" ]; then
+  fail "--actors never runs the CLI" "$(wc -l <"$work/claude-actors.log" | tr -d ' ') call(s)"
+else
+  pass "--actors never runs the CLI"
+fi
+rm -f "$work/stub/claude"
+tmux -L "$socket" kill-window -t work:new-state
 
 # --- a listing that arrived escaped, as an older tmux hands it over ------------
 #
@@ -1365,6 +1409,13 @@ else
   tmux -L "$socket" set-option -p -t "$ask_pane" @claude_state asking
   tmux -L "$socket" set-option -p -t "$ask_pane" @claude_since "$now"
   tmux -L "$socket" set-option -p -t "$ask_pane" @claude_session_id sid-answered
+  # With the per-actor listing the hook publishes beside it, still holding the
+  # waiting record: correct_rows must drop a contradicted listing, or the rows
+  # are rebuilt from it and the answered agent is opened anyway. This is the
+  # only caller that renders corrected rows (--sync hands the hook the
+  # aggregate alone), so this is the only case that can see that rule.
+  tmux -L "$socket" set-option -p -t "$ask_pane" @claude_agents \
+    "waiting${US}${now}${US}Explore${US}needs permission${RS}"
   refused=$(said_count "nothing is waiting on you")
   answer_first "$work/stub"
   if wait_said "$refused" "nothing is waiting on you" && [ "$(mirrors)" = 0 ]; then
@@ -1378,6 +1429,7 @@ else
   drop_mirrors
   rm -f "$work/stub/claude"
   tmux -L "$socket" set-option -pu -t "$ask_pane" @claude_session_id
+  tmux -L "$socket" set-option -pu -t "$ask_pane" @claude_agents
   tmux -L "$socket" set-option -pu -t "$ask_pane" @claude_state
 
   # needs_input is the third blocked state and the one this key is likeliest to
