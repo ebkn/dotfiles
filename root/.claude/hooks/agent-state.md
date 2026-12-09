@@ -371,9 +371,9 @@ which is right, because the pane really has been busy since then and the
 flagship case (main already `busy`, a subagent holding the contradicted
 `waiting`) reaches exactly it. `bin/tmux-agents`' `correct_rows` instead stamps
 a corrected row with `now`, having no per-actor record to consult — but only
-`prefix + A` reads those rows, to pick one, and nothing displays them. The
-sidebar's age is always `@claude_since`, since `--actors` is never corrected and
-`--sync` hands this hook only the state and note.
+`prefix + A` reads that stamp, to pick a row, and nothing displays it: `--sync`
+also corrects, but hands this hook only the state and note, and `--actors` is
+never corrected. So the sidebar's age is always `@claude_since`.
 
 ## Registration
 

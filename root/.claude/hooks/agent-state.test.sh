@@ -582,7 +582,8 @@ assert_opt @claude_glyph '🟢'
 # The other direction: a dialog the hooks have not published yet. The
 # Notification for a permission prompt arrives a measured 6s after the modal
 # opens (see agent-state.md), and never at all when it is answered sooner, so
-# without this the agent list shows a red the tab bar does not.
+# without this neither the tab bar nor the sidebar shows red for a dialog that
+# is open; only prefix + A, which corrects its own rows, would find it.
 run clear
 run busy
 run_correct waiting 'Bash: rm -rf /tmp/x'
@@ -622,7 +623,8 @@ assert_opt @claude_note 'holds an RS'
 #
 # bin/tmux-agents' correct_rows stamps a corrected row with `now` instead,
 # because the CLI publishes no timestamp of its own -- but only prefix + A reads
-# those rows, to pick one, so no age shown anywhere disagrees with this one.
+# that stamp, to pick a row; --sync passes on only the state and note, so no
+# age shown anywhere disagrees with this one.
 run clear
 run busy
 old=$(get_opt @claude_since)
