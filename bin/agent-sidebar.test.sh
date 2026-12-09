@@ -176,8 +176,15 @@ assert_contains "another tab is not" "$shown" "  beta-title"
 # Exact rows, so a glyph left anywhere in front of the name fails.
 assert_eq "a tab row drops the glyphs its agent rows already show" \
   "▸ alpha-title" "$(grep -F 'alpha-title' <<<"$shown")"
-assert_eq "an ssh tab's too, behind its mark" \
-  "  remote-title" "$(grep -F 'remote-title' <<<"$shown")"
+assert_eq "an ssh tab's too, behind its mark (padded as a label, below)" \
+  "   remote-title " "$(grep -F 'remote-title' <<<"$shown")"
+# The colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE): fg, then bg.
+ssh_colour=$'\033[38;2;214;153;182;48;2;70;63;72m'
+assert_contains "an ssh tab is drawn in the ssh tab's colours" \
+  "$(grep -F 'remote-title' <<<"$rows")" "$ssh_colour remote-title "
+assert_contains "and so is the host its remote agents are listed under" \
+  "$(grep -F '≫ box' <<<"$rows")" "$ssh_colour ≫ box "
+assert_not_contains "a local tab is not" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_colour"
 assert_contains "a heading per window when there is more than one" "$shown" "── window 2 ──"
 assert_contains "a remote agent is listed under its host" "$shown" "≫ box"
 assert_contains "an agent no tab shows is still listed" "$shown" "no tab"

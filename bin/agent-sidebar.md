@@ -53,8 +53,8 @@ found by the pane cases that filter twice:
   api-server
     🟢  12m api-server
 ── window 2 ──
-  notes
-≫ devbox
+   notes                  ← an ssh tab, in the tab bar's ssh purple
+ ≫ devbox                 ← its host's agents, same colours
     ▶   40s notes
 ```
 
@@ -65,6 +65,12 @@ glyph added to `agent-state.sh` has to be added there too; one that is not
 shows up in front of the tab's name, and nothing else breaks. Rows come from
 `tmux-agents --actors`: the same ranking, glyphs and blocked set as
 `prefix + a`, laid out by tab.
+
+**An ssh tab is drawn as the tab bar draws it**: purple on purple
+(wezterm.lua's `SSH_TAB_ACTIVE`), padded by a space, with the `≫` dropped
+because the colour says it. The test is the tab bar's too, a `≫` in the title.
+The `≫ host` heading over remote agents gets the same colours. The colours are
+written twice, in wezterm.lua and in `ssh_label`, each naming the other.
 
 ## One pane per tab, because WezTerm has no other kind
 

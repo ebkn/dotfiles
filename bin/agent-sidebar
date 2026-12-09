@@ -101,6 +101,13 @@ build_rows() {
     # already shows its own; repeated on the tab they say nothing more. They
     # are the ones agent-state.sh glyph_of publishes, with their separators.
     def bare_title: sub("^(🛑|🟢|▶ |≫ )+"; "");
+    # What is typed there lands on another machine: drawn as wezterm.lua draws
+    # an ssh tab (SSH_TAB_ACTIVE, the purple of the tmux SSH status), so the
+    # sidebar and the tab bar say it the same way. Padded by a space, as the
+    # tab is, so the colour reads as a label rather than a stray highlight.
+    def ssh_label($s): esc + "[38;2;214;153;182;48;2;70;63;72m " + $s + " " + esc + "[0m";
+    # The same test wezterm.lua makes: set-titles-string marks an ssh pane "≫".
+    def tab_text: bare_title as $t | if contains("≫") then ssh_label($t) else $t end;
 
     (lines($clients) | map({(.[0]): .[1]}) | add // {}) as $session_of_tty
     | lines($actors) as $actors
@@ -129,7 +136,7 @@ build_rows() {
            then "H|||||||\t" + dim("── window \($w.key + 1) ──") else empty end),
           ( $tabs[] | select(.window_id == $w.value) as $tab
             | ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
-                 "", "", "", "" ] | join("|")) + "\t  " + ($tab.title | bare_title),
+                 "", "", "", "" ] | join("|")) + "\t  " + ($tab.title | tab_text),
               ( $actors[] | select(.[3] == "" and $tab.session != "" and .[4] == $tab.session)
                 | agent(.; $tab; .[5]; .[9]) ) )
       ]
@@ -139,7 +146,7 @@ build_rows() {
     # program: it is one single-quoted shell string.)
     + [ ($actors | map(select(.[3] != "")) | map(.[3]) | uniq)[] as $host
         | ($ssh_panes | map(select(.[0] == $host)) | .[0]) as $sp
-        | "H|||||||\t" + dim("≫ " + $host),
+        | "H|||||||\t" + ssh_label("≫ " + $host),
           ( $actors[] | select(.[3] == $host)
             | agent(.; ($tab_of_session[$sp[1] // ""] // {}); ($sp[2] // ""); ($sp[3] // "")) ) ]
     # Agents in a session no tab shows: listed so nothing running is hidden,
