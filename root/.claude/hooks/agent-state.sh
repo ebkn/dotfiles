@@ -419,6 +419,8 @@ glyph_of() {
   #
   # bin/agent-sidebar strips these from tab titles by their exact spelling
   # (bare_title): a new glyph, or a new separator, has to be added there too.
+  # Missing there, it does more than show on the tab: the sidebar matches ssh
+  # tabs to remote sessions by that stripped title, and none would match.
   #
   # Hue is what the tab bar resolves at that size, and it carries exactly one
   # question: is it worth going there. So hue groups the states by that answer
