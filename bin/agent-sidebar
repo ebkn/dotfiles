@@ -92,7 +92,14 @@ build_rows() {
   jq -r --arg me "$TITLE" --arg clients "$clients" --arg ssh "$ssh" --arg actors "$actors" "$JQ_PANES"'
     def lines($s): $s | split("\n") | map(select(length > 0) | split("\t"));
     def uniq: reduce .[] as $x ([]; if any(.[]; . == $x) then . else . + [$x] end);
-    def lpad4: ("    " + tostring) | .[-4:];
+    def lpad3: ("   " + tostring) | .[-3:];
+    # tmux-agents counts in hours past the first one, so a day-old agent reads
+    # 24h and a week-old one 168h. Past a day, show days: the age then fits in
+    # three cells (59s, 59m, 23h, 6d), which a 40-cell pane can use for names.
+    def short_age:
+      if test("^[0-9]+h$") and (.[:-1] | tonumber) >= 24
+      then ((.[:-1] | tonumber) / 24 | floor | tostring) + "d"
+      else . end;
     def esc: "\u001b";
     # A fixed grey, not the faint attribute (ESC[2m): faint left the text
     # looking undimmed in the sidebar. 256-colour 244 does not depend on the
@@ -164,7 +171,7 @@ build_rows() {
           # The age is dimmed like the note: it orders the rows, and once they
           # are ordered it is the least read thing on them.
           + "\t" + $a[1]
-          + " " + dim($a[2] | lpad4) + " "
+          + " " + dim($a[2] | short_age | lpad3) + " "
           + (if $a[7] != "" then $a[7] else $a[6] end)
           + (if $more > 0 then " +" + ($more | tostring) else "" end)
           + (if $a[8] != "" then "  " + dim($a[8]) else "" end);

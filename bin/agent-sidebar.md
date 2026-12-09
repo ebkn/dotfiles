@@ -47,17 +47,17 @@ found by the pane cases that filter twice:
 
 ```
 ▸ dotfiles                ← the tab this sidebar is in
-🛑   3m dotfiles +1  Bash: rm -rf …  ← +1: one more agent in this directory
+🛑  3m dotfiles +1  Bash: rm -rf …  ← +1: one more agent in this directory
                           ← one blank row: the next tab
 api-server
-🟢  12m api-server
+🟢 12m api-server
                           ← two blank rows: the next WezTerm window
 
  notes                    ← an ssh tab, in the tab bar's ssh purple
 
 
  ≫ devbox                 ← its host's agents, same colours
-▶   40s notes
+▶  40s notes
 ```
 
 **Nothing is indented.** At 40 cells, four of them on every agent row was a

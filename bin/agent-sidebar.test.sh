@@ -78,7 +78,7 @@ cat >"$bin/ssh" <<STUB
 printf 'box\tremote-sess\t@9\t%%9\tremote-win\tasking\t$((now - 30))\twhich one?\t\t\t/srv/work\n'
 printf 'box\tremote-sess\t@10\t%%10\tremote-twin\tbusy\t$((now - 60))\t\t\t\t/srv/work\n'
 printf 'box\tremote-sess\t@11\t%%11\tremote-a\tbusy\t$((now - 90))\t\t\t\t\n'
-printf 'box\tremote-sess\t@12\t%%12\tremote-b\tstalled\t$((now - 120))\t\t\t\t\n'
+printf 'box\tremote-sess\t@12\t%%12\tremote-b\tstalled\t$((now - 3 * 86400 - 7200))\t\t\t\t\n'
 STUB
 chmod +x "$bin/wezterm" "$bin/ssh"
 export PATH="$bin:$PATH"
@@ -287,7 +287,7 @@ plain-title
 no tab
 ▶ N g-main +2"
 assert_eq "every row as drawn: no indent, a blank row between tabs, two between groups" \
-  "$want_shown" "$(sed -E 's/ *[0-9]+[smh] / N /' <<<"$shown")"
+  "$want_shown" "$(sed -E 's/ *[0-9]+[smhd] / N /' <<<"$shown")"
 
 assert_not_contains "a sidebar pane is never listed as a tab" "$shown" "agent-sidebar"
 # Exact rows, so a glyph left anywhere in front of the name fails.
@@ -304,10 +304,12 @@ assert_contains "and so is the host its remote agents are listed under" \
   "$(grep -F '≫ box' <<<"$rows")" "$ssh_colour ≫ box "
 assert_not_contains "a local tab is not" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_colour"
 assert_contains "an agent row shows glyph, age, window and how many more agents share its directory" \
-  "$shown" "🛑   5m a-other +1  needs permission"
+  "$shown" "🛑  5m a-other +1  needs permission"
 # The age is dimmed, as the note is; the window name, which says what the agent
 # is, is not.
-assert_contains "the age is dimmed" "$(grep -F 'a-other' <<<"$rows")" $'🛑 \033[38;5;244m  5m\033[0m a-other'
+assert_contains "the age is dimmed" "$(grep -F 'a-other' <<<"$rows")" $'🛑 \033[38;5;244m 5m\033[0m a-other'
+# Hours past a day become days, so the age keeps to three cells.
+assert_contains "an age of a day or more is shown in days" "$shown" " 3d remote-b"
 
 # --- one build per tick, shared ----------------------------------------------
 
