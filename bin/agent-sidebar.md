@@ -250,6 +250,21 @@ in a window of the same name: likely with names tmux gives on its own (`zsh`,
 `nvim`). Two ssh tabs showing one session both list its agents, and in a local
 session with several ssh panes only the first one's title is read.
 
+## A changed script restarts every sidebar
+
+A sidebar lives as long as its tab, often for days. Every refresh runs the
+script anew, so the rows follow an edit at once, but fzf's own options (`--gap`,
+the header, the key bindings) are fixed when it starts. Sidebars started before
+and after a change then drew the same list two ways side by side: packed in one
+tab, spaced in the next, with a removed key still in an old header.
+
+So each sidebar notes the script's mtime when it starts, and the refresh asks
+`--tick` instead of reloading directly. Once the file is newer, `--tick` ends
+fzf (`become(true)`), and the loop `exec`s the script, which brings the new one
+up in the same pane. It costs one short process per sidebar per refresh. A
+sidebar started before this existed has no `--tick`, so it never restarts on
+its own: close its pane (wezterm.lua splits a new one) or its tab.
+
 ## Testing (`agent-sidebar.test.sh`)
 
 A tmux suite (container only). Real tmux with pty clients — the join is client

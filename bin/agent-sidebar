@@ -384,10 +384,30 @@ go() {
   printf 'change-header(%s)+%s\n' "$HINT" "$LEAVE_FILTER"
 }
 
+# stamp — when this script last changed on disk. A running sidebar keeps the
+# fzf options it started with for as long as it lives (days), while every
+# reload runs the script anew: after an edit the rows were current but the
+# layout was not, and sidebars started before and after drew differently.
+stamp() { date -r "$self" +%s 2>/dev/null || echo 0; }
+
+# tick — fzf, every REFRESH: reload, or end fzf so the loop below restarts the
+# sidebar from the script as it now is.
+tick() {
+  if [ -n "${AGENT_SIDEBAR_STAMP:-}" ] && [ "$(stamp)" != "$AGENT_SIDEBAR_STAMP" ]; then
+    echo 'become(true)'
+  else
+    printf 'reload-sync(%s --rows)\n' "$self"
+  fi
+}
+
 case ${1:-} in
   --rows)
     refresh_snapshot
     render
+    exit 0
+    ;;
+  --tick)
+    tick
     exit 0
     ;;
   --go)
@@ -408,7 +428,7 @@ case ${1:-} in
     ;;
   '') ;;
   *)
-    echo "usage: ${0##*/} [--rows | --go <key> | --esc | --focus-main | --prefix]" >&2
+    echo "usage: ${0##*/} [--rows | --tick | --go <key> | --esc | --focus-main | --prefix]" >&2
     exit 2
     ;;
 esac
@@ -431,6 +451,10 @@ export AGENT_SIDEBAR_TAB
 # bat over every row. So the environment is replaced, not extended.
 export FZF_DEFAULT_OPTS=
 unset FZF_DEFAULT_OPTS_FILE
+
+# The script as this sidebar started from; tick compares the file against it.
+AGENT_SIDEBAR_STAMP=$(stamp)
+export AGENT_SIDEBAR_STAMP
 
 # fzf exits on nothing bound below, but if it ever does (a crash, a signal) the
 # pane would close and wezterm.lua would split a new one a second later. Looping
@@ -455,7 +479,7 @@ while :; do
     --header="$HINT" \
     --with-shell='/bin/bash -c' \
     --bind="start:pos(${pos:-1})" \
-    --bind="every($REFRESH):reload-sync($self --rows)" \
+    --bind="every($REFRESH):transform($self --tick)" \
     --bind="j:down,k:up,g:first,G:last" \
     --bind="/:show-input+clear-query+unbind($NAV_KEYS)" \
     --bind="enter:transform($self --go {1})" \
@@ -466,5 +490,8 @@ while :; do
     --bind="ctrl-g:$LEAVE_FILTER+execute-silent($self --focus-main)" \
     --bind="ctrl-q:execute-silent($self --prefix)" \
     >/dev/null || true
+  # The script changed (tick ended fzf for it): start over from the new one,
+  # in this same pane. exec, because this loop is the old script still.
+  [ "$(stamp)" = "$AGENT_SIDEBAR_STAMP" ] || exec "$self"
   sleep 1
 done

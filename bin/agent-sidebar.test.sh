@@ -79,11 +79,13 @@ STUB
 # The rows are a file the stub prints, so a case can add to them.
 now=$(date +%s)
 remote_rows="$work/remote.rows"
-printf 'box\tremote-sess\t@9\t%%9\tremote-title\tasking\t%s\twhich one?\t\t\t/srv/work\n' "$((now - 30))" >"$remote_rows"
-printf 'box\tother-sess\t@13\t%%13\tfar-win\tbusy\t%s\t\t\t\t/srv/far\n' "$((now - 45))" >>"$remote_rows"
-printf 'box\tremote-sess\t@10\t%%10\tremote-twin\tbusy\t%s\t\t\t\t/srv/work\n' "$((now - 60))" >>"$remote_rows"
-printf 'box\tremote-sess\t@11\t%%11\tremote-a\tbusy\t%s\t\t\t\t\n' "$((now - 90))" >>"$remote_rows"
-printf 'box\tremote-sess\t@12\t%%12\tremote-b\tstalled\t%s\t\t\t\t\n' "$((now - 3 * 86400 - 7200))" >>"$remote_rows"
+{
+  printf 'box\tremote-sess\t@9\t%%9\tremote-title\tasking\t%s\twhich one?\t\t\t/srv/work\n' "$((now - 30))"
+  printf 'box\tother-sess\t@13\t%%13\tfar-win\tbusy\t%s\t\t\t\t/srv/far\n' "$((now - 45))"
+  printf 'box\tremote-sess\t@10\t%%10\tremote-twin\tbusy\t%s\t\t\t\t/srv/work\n' "$((now - 60))"
+  printf 'box\tremote-sess\t@11\t%%11\tremote-a\tbusy\t%s\t\t\t\t\n' "$((now - 90))"
+  printf 'box\tremote-sess\t@12\t%%12\tremote-b\tstalled\t%s\t\t\t\t\n' "$((now - 3 * 86400 - 7200))"
+} >"$remote_rows"
 cp "$remote_rows" "$remote_rows.orig"
 cat >"$bin/ssh" <<STUB
 #!/bin/sh
@@ -428,6 +430,14 @@ assert_eq "and that host keeps its own agent" "▶ N remote-title" "$(under " �
 cp "$remote_rows.orig" "$remote_rows"
 rm -f "$snap"
 
+# --- the tick: reload, or restart for a changed script ------------------------
+
+started=$(date -r "$bin/agent-sidebar" +%s)
+assert_contains "a tick reloads the list while the script is the one the sidebar started from" \
+  "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)" "reload-sync("
+assert_eq "and ends fzf once the script has changed since" \
+  "become(true)" "$(AGENT_SIDEBAR_STAMP=$((started - 1)) agent-sidebar --tick)"
+
 # --- enter -------------------------------------------------------------------
 
 : >"$work/wez.log"
@@ -517,9 +527,9 @@ logged() {
 # before and after does.
 # Found by its arguments, which name this suite's linked script: the pane's
 # pid is tmux's shell, not the script's, and other suites run their own fzf in
-# the same container.
-fzf_pid() {
-  ps -A -o pid= -o args= | awk -v me="$bin/agent-sidebar --rows" '$2 == "fzf" && index($0, me) { print $1 }'
+# the same container. Its refresh tells two sidebars of this suite apart.
+fzf_pid() { # [refresh]
+  ps -A -o pid= -o args= | awk -v me="every(${1:-60}):transform($bin/agent-sidebar --tick)" '$2 == "fzf" && index($0, me) { print $1 }'
 }
 before_pid=$(fzf_pid)
 tmux send-keys -t side Enter
@@ -604,5 +614,40 @@ assert_contains "and moves focus there" "$(cat "$work/wez.log")" "activate-pane 
 
 assert_status "fixture: fzf was found" 1 test -z "$before_pid"
 assert_eq "and the same fzf is still running after all of it" "$before_pid" "$(fzf_pid)"
+
+# --- a changed script restarts a running sidebar -----------------------------
+
+# A sidebar lives for days; its fzf options are fixed when it starts. Edit the
+# script under it (a newer file behind the same path) and the next tick must
+# bring the new one up in the same pane, then leave it running.
+tmux new-session -d -s side2 -x 60 -y 80 \
+  "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=10 AGENT_SIDEBAR_REFRESH=1 agent-sidebar"
+tmux set-option -t side2 remain-on-exit on
+# shellcheck disable=SC2329 # invoked by name through wait_until
+side2_showing() {
+  case "$(tmux capture-pane -p -t side2)" in *"$1"*) return 0 ;; esac
+  return 1
+}
+# shellcheck disable=SC2329 # invoked by name through wait_until
+side2_fzf_other_than() {
+  local p
+  p=$(fzf_pid 1)
+  [ -n "$p" ] && [ "$p" != "$1" ]
+}
+assert_status "fixture: a second sidebar draws the list" 0 wait_until 10 side2_showing "beta-title"
+old_pid=$(fzf_pid 1)
+newer="$work/agent-sidebar.newer"
+# Its hint differs, so what comes up can be told to be the new script.
+sed 's/⏎ go /⏎ GO /' "$repo/bin/agent-sidebar" >"$newer"
+chmod +x "$newer"
+touch -d "@$(($(date +%s) + 120))" "$newer"
+ln -sfn "$newer" "$bin/agent-sidebar"
+assert_status "after the script changes, the next tick starts a new fzf" 0 wait_until 10 side2_fzf_other_than "$old_pid"
+assert_status "which is the new script's" 0 wait_until 10 side2_showing "⏎ GO "
+assert_status "and draws the list" 0 wait_until 10 side2_showing "beta-title"
+assert_eq "in the same pane, not a dead one" "0" "$(tmux display-message -p -t side2 '#{pane_dead}')"
+new_pid=$(fzf_pid 1)
+sleep 2.5 # more than two ticks of REFRESH=1
+assert_eq "and, the script unchanged since, it keeps running" "$new_pid" "$(fzf_pid 1)"
 
 test_summary
