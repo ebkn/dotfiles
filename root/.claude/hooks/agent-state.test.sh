@@ -341,7 +341,7 @@ done
 
 # idle_prompt is not in the allow-list at all. It fires 60s after a turn ends,
 # by which point Stop has already published `stalled`; republishing would only
-# restamp @claude_since and reset the picker's age column to 0s. Pinned here
+# restamp @claude_since and reset the agent list's age column to 0s. Pinned here
 # because "it does nothing" is indistinguishable from "someone deleted the
 # branch" unless a test says the nothing is deliberate.
 run 'done'
@@ -395,7 +395,7 @@ note=$(get_opt @claude_note)
 if [[ ${#note} -eq 120 ]]; then ok "note truncated to 120 chars"; else bad "note length ${#note}, want 120"; fi
 
 # The PostToolBatch path: once the prompt is answered the note is stale, and a
-# stale note in the picker is worse than none.
+# stale note in the agent list is worse than none.
 run busy
 assert_opt @claude_note ''
 assert_opt @claude_state busy
@@ -582,7 +582,7 @@ assert_opt @claude_glyph '🟢'
 # The other direction: a dialog the hooks have not published yet. The
 # Notification for a permission prompt arrives a measured 6s after the modal
 # opens (see agent-state.md), and never at all when it is answered sooner, so
-# without this the picker sees a red the tab bar does not.
+# without this the agent list shows a red the tab bar does not.
 run clear
 run busy
 run_correct waiting 'Bash: rm -rf /tmp/x'
@@ -596,7 +596,7 @@ assert_opt @claude_note 'Bash: rm -rf /tmp/x'
 # only tab, newline, carriage return and backslash. A control character therefore
 # survives the trip, and RS is the one that matters: records inside
 # @claude_agents are separated by it, so a note carrying one splits its own record
-# and the picker renders a phantom row whose state is the tail of the note. That
+# and the agent list renders a phantom row whose state is the tail of the note. That
 # was verified and fixed for every hook path; this path arrived later and reached
 # record() around the side of it.
 #
@@ -620,9 +620,9 @@ assert_opt @claude_note 'holds an RS'
 # it -- main is already `busy` while a subagent holds the `waiting` the CLI
 # contradicts -- and the pane really has been busy since the earlier moment.
 #
-# Note this is NOT what bin/tmux-agents does while its picker is open: its
-# correction stamps the row with `now`, because the CLI publishes no timestamp
-# of its own. The two therefore report different ages for the same correction.
+# bin/tmux-agents' correct_rows stamps a corrected row with `now` instead,
+# because the CLI publishes no timestamp of its own -- but only prefix + A reads
+# those rows, to pick one, so no age shown anywhere disagrees with this one.
 run clear
 run busy
 old=$(get_opt @claude_since)
@@ -1124,7 +1124,7 @@ else
 fi
 
 section "an actor's timestamp is when it entered the state"
-# The age column in the picker means "how long has it been like this", which is
+# The age column in the agent list means "how long has it been like this", which is
 # the only reading that is useful for a pane blocked for an hour. Re-recording an
 # unchanged state must therefore keep its timestamp -- and this is the busy path,
 # which fires on every tool batch, so a restamp here would peg every age at 0s.
@@ -1194,7 +1194,7 @@ else
   bad "@claude_agents entry shape: [$listing]"
 fi
 
-# The picker reads this through a `list-panes -F` format — including over ssh,
+# The agent list reads this through a `list-panes -F` format — including over ssh,
 # where the *remote* tmux expands it — so the control characters have to survive
 # that round trip, not merely show-options. If they ever do not, the separator
 # is the thing to change, not the consumer.
@@ -1367,7 +1367,7 @@ section "free text cannot forge a record separator"
 # chosen as separators because no *printable* delimiter is safe inside a note —
 # but that reasoning only holds if the control characters are stripped, which
 # they were not: a message carrying RS split its own record in two and the
-# picker rendered a phantom row whose state was the tail of the note.
+# agent list rendered a phantom row whose state was the tail of the note.
 run clear
 run subagent-start "$(agent_json A Explore)"
 prompt_for A Explore Bash "before${US}after${RS}more"

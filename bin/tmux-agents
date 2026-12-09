@@ -398,8 +398,10 @@ correct_rows() { # $1 rows
 
 # render_list <rows> — the finished, sorted list, one row of fields per actor.
 # --actors prints it for bin/agent-sidebar, and prefix + A picks from it, so
-# the rules deciding WHICH rows exist and in what order (per-actor listing over
-# the aggregate, no `_*` sessions, BLOCKED_STATES first) exist once.
+# the rules deciding WHICH rows exist (per-actor listing over the aggregate, no
+# `_*` sessions) exist once. The order is prefix + A's: blocked first, the one
+# blocked longest on top. The sidebar re-sorts by `since` and `blocked` (newest
+# first), and this order only breaks its ties.
 render_list() {
   printf '%s\n' "$1" | awk -F"$TAB" -v now="$now" -v rsep="$RS" -v usep="$US" -v blocked="$BLOCKED_STATES" '
     BEGIN {

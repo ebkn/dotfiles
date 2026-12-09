@@ -369,9 +369,11 @@ This one goes through `record`, so it keeps `record`'s rule that a timestamp is
 when the actor *entered* the state — re-confirming `busy` does not restamp it,
 which is right, because the pane really has been busy since then and the
 flagship case (main already `busy`, a subagent holding the contradicted
-`waiting`) reaches exactly it. `bin/tmux-agents` instead stamps a corrected row
-with `now`, having no per-actor record to consult. So the agent list's age column
-and `@claude_since` can disagree after the same correction.
+`waiting`) reaches exactly it. `bin/tmux-agents`' `correct_rows` instead stamps
+a corrected row with `now`, having no per-actor record to consult — but only
+`prefix + A` reads those rows, to pick one, and nothing displays them. The
+sidebar's age is always `@claude_since`, since `--actors` is never corrected and
+`--sync` hands this hook only the state and note.
 
 ## Registration
 

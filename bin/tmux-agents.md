@@ -59,9 +59,12 @@ without knowing which is narrow.
 ## `--actors` — the rows, as fields
 
 [agent-sidebar](agent-sidebar.md) lays the agents out under their WezTerm tab.
-Which rows exist (per-actor listing over the aggregate, no `_*` sessions) and
-their order (`BLOCKED_STATES` first, oldest first within a rank) are decided
-once, in `render_list`'s one awk pass, which `prefix + A` picks from too.
+Which rows exist (per-actor listing over the aggregate, no `_*` sessions) is
+decided once, in `render_list`'s one awk pass, which `prefix + A` picks from
+too. The order it prints (`BLOCKED_STATES` first, oldest first within a rank) is
+`prefix + A`'s; **the sidebar re-sorts** — blocked first, then newest — by the
+`since` and `blocked` fields, and uses this order only to break ties. A change
+to what the sidebar shows first is made there, not here.
 
 Fields: key, glyph (padded to two cells), age, host, session, window id, window
 name, label, note, pane id, state, since, blocked. The key is
