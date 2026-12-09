@@ -12,6 +12,9 @@
 #   * the order: blocked first, then the most recently changed, for agents
 #     inside a tab and for tabs inside a window (by their newest agent), with
 #     agent-less tabs last in tab bar order.
+#   * that agents sharing a directory within one group (a tab, a host, "no tab")
+#     are one row, shown as the one the order puts first, with +N for the rest;
+#     never across groups, and never for agents with no directory.
 #   * that a sidebar never lists itself or another sidebar.
 #   * that enter goes where the row says — the tab raised, focus on its pane,
 #     an agent's own tmux window brought forward — and refuses where it cannot.
@@ -65,11 +68,17 @@ printf '%s\n' "\$*" >>"$work/wez.log"
 exit 0
 STUB
 
-# ssh: what the remote tmux would print for `box` — one blocked agent.
+# ssh: what the remote tmux would print for `box`. A blocked agent and a busy
+# one in one directory, which are one row as local ones are; then two with no
+# directory, which tmux leaves empty when it cannot tell: each is a row of its
+# own, never one bundle of "no directory".
 now=$(date +%s)
 cat >"$bin/ssh" <<STUB
 #!/bin/sh
-printf 'box\tremote-sess\t@9\t%%9\tremote-win\tasking\t$((now - 30))\twhich one?\t\t\n'
+printf 'box\tremote-sess\t@9\t%%9\tremote-win\tasking\t$((now - 30))\twhich one?\t\t\t/srv/work\n'
+printf 'box\tremote-sess\t@10\t%%10\tremote-twin\tbusy\t$((now - 60))\t\t\t\t/srv/work\n'
+printf 'box\tremote-sess\t@11\t%%11\tremote-a\tbusy\t$((now - 90))\t\t\t\t\n'
+printf 'box\tremote-sess\t@12\t%%12\tremote-b\tstalled\t$((now - 120))\t\t\t\t\n'
 STUB
 chmod +x "$bin/wezterm" "$bin/ssh"
 export PATH="$bin:$PATH"
@@ -87,11 +96,12 @@ agent() { # <target> <state> <age> [note]
   [ -z "${4:-}" ] || tmux set-option -p -t "$p" @claude_note "$4"
 }
 
-# Every agent pane works in a directory of its own, as panes in
-# separate worktrees do: agents sharing one are a single row, so panes left in
-# the same directory would all fold together.
+# Every agent pane works in a directory of its own, as panes in separate
+# worktrees do: agents sharing one are a single row, so panes left in the same
+# directory would all fold together. The exceptions are the bundling cases,
+# each named where it is set up.
 dirs="$work/dirs"
-mkdir -p "$dirs"/a-main "$dirs"/a-other "$dirs"/d-old "$dirs"/d-new "$dirs"/e-new "$dirs"/e-old "$dirs"/g-main
+mkdir -p "$dirs"/a-main "$dirs"/a-other "$dirs"/d-old "$dirs"/d-new "$dirs"/e-new "$dirs"/g-main
 
 # alpha: two agents in two windows, the blocked one in the window NOT shown.
 tmux -f /dev/null new-session -d -s alpha -n a-main -c "$dirs/a-main" "$IDLE"
@@ -109,6 +119,12 @@ tmux new-session -d -s beta -n b-main "$IDLE"
 # oldest first) put last.
 tmux new-session -d -s delta -n d-old -c "$dirs/d-old" "$IDLE"
 agent delta:d-old busy 600
+# And a subagent in that pane, newer than its conversation: one directory, so
+# one row, and the row is the subagent, as the newer of the two.
+RS=$'\036'
+US=$'\037'
+tmux set-option -p -t "$(pane_of delta:d-old)" @claude_agents \
+  "busy${US}$((now - 600))${US}${US}${RS}busy${US}$((now - 300))${US}Explore${US}${RS}"
 tmux new-window -d -t delta -n d-new -c "$dirs/d-new" "$IDLE"
 agent delta:d-new stalled 20
 # echo: nothing blocked either. Its newest agent (100s) is older than delta's
@@ -116,7 +132,8 @@ agent delta:d-new stalled 20
 # as a tab is, it goes after delta; ranked by the oldest it would go before.
 tmux new-session -d -s echo -n e-new -c "$dirs/e-new" "$IDLE"
 agent echo:e-new stalled 100
-tmux new-window -d -t echo -n e-old -c "$dirs/e-old" "$IDLE"
+# In a-other's directory, which bundles only within a tab: echo keeps it.
+tmux new-window -d -t echo -n e-old -c "$dirs/a-other" "$IDLE"
 agent echo:e-old busy 200
 # remote: a myssh pane connected to `box`.
 tmux new-session -d -s remote -n r-main "$IDLE"
@@ -128,6 +145,11 @@ tmux new-window -d -t remote -n r-other "$IDLE"
 # gamma: an agent in a session no tab shows.
 tmux new-session -d -s gamma -n g-main -c "$dirs/g-main" "$IDLE"
 agent gamma:g-main busy 10
+# An older agent in g-main's directory. tmux-agents lists it first (oldest
+# first within a rank), so the row being g-main is the sidebar choosing the
+# newest, not the input order showing through.
+tmux new-window -d -t gamma -n g-old -c "$dirs/g-main" "$IDLE"
+agent gamma:g-old busy 200
 
 a_other_win=$(tmux display-message -p -t alpha:a-other '#{window_id}')
 a_other_pane=$(pane_of alpha:a-other)
@@ -218,6 +240,8 @@ H|||||||
 H|||||||
 H|||||||
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|asking
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|stalled
 H|||||||
 H|||||||
 H|||||||
@@ -235,7 +259,7 @@ want_shown="▸ alpha-title
 
 delta-title
 🟢 N d-new
-▶ N d-old
+▶ N Explore +1
 
 echo-title
 🟢 N e-new
@@ -252,11 +276,13 @@ plain-title
 
 
  ≫ box${pad}
-🛑 N remote-win  which one?
+🛑 N remote-win +1  which one?
+▶ N remote-a
+🟢 N remote-b
 
 
 no tab
-▶ N g-main"
+▶ N g-main +1"
 assert_eq "every row as drawn: no indent, a blank row between tabs, two between groups" \
   "$want_shown" "$(sed -E 's/ *[0-9]+[smh] / N /' <<<"$shown")"
 
@@ -350,7 +376,7 @@ assert_contains "and its window is asked to come forward" \
   "$(cat "$plain_tty")" $'\033]1337;SetUserVar=focus_window='
 
 # The remote agent's row, exactly as the list built it.
-remote_key=$(awk -F'|' '$5 == "box"' <<<"$keys")
+remote_key=$(awk -F'|' '$5 == "box" && $8 == "asking"' <<<"$keys")
 ssh_win=$(tmux display-message -p -t "$ssh_pane" '#{window_id}')
 tmux select-window -t remote:r-other
 : >"$work/wez.log"
@@ -459,7 +485,7 @@ assert_eq "and only that second esc left it" "1" "$(grep -c 'activate-pane-direc
 
 # After esc closed the filter, the navigation keys are bound again: G to the
 # bottom (gamma, no tab), k four times past the "no tab" heading and the two
-# blank rows to the remote agent, whose row goes to tab 3.
+# blank rows to the last remote agent, whose row goes to tab 3.
 : >"$work/wez.log"
 tmux send-keys -t side G k k k k Enter
 assert_status "after esc, G and k move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 3"
