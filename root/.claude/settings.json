@@ -1,5 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "syncClaudeAiSkills": false,
   "env": {
     "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
   },
@@ -635,7 +636,8 @@
     "cc-plugin-agents-md@builtin": false,
     "cc-plugin-plugin-authoring@builtin": false,
     "cc-plugin-telemetry@builtin": false,
-    "cloudflare@cloudflare": false
+    "cloudflare@cloudflare": false,
+    "posthog@anthropic-plugin-directory": true
   },
   "extraKnownMarketplaces": {
     "claude-plugins-official": {
@@ -652,7 +654,6 @@
     }
   },
   "effortLevel": "medium",
-  "syncClaudeAiSkills": false,
   "fastMode": true,
   "askUserQuestionTimeout": "never",
   "autoUpdatesChannel": "stable",
