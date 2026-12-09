@@ -73,7 +73,9 @@ the keys: `j`/`k` stop on it and `enter` there does nothing.
 between rows (the diagram above leaves them out), because packed rows were hard
 to read; `--gap-line=' '` because fzf 0.74 otherwise fills each gap with a
 dotted line. The age is dimmed like the note: it sets the order, and once the
-rows are ordered it is the least read thing on them.
+rows are ordered it is the least read thing on them. "Dim" is a fixed grey
+(256-colour 244), not the faint attribute `ESC[2m`, which left the text
+looking undimmed in the sidebar.
 
 The tab row is the tab's own title (what the tab bar shows) **without its state
 glyphs**: each agent row under it already shows its own, and the tab bar keeps

@@ -94,7 +94,10 @@ build_rows() {
     def uniq: reduce .[] as $x ([]; if any(.[]; . == $x) then . else . + [$x] end);
     def lpad4: ("    " + tostring) | .[-4:];
     def esc: "\u001b";
-    def dim($s): esc + "[2m" + $s + esc + "[0m";
+    # A fixed grey, not the faint attribute (ESC[2m): faint left the text
+    # looking undimmed in the sidebar. 256-colour 244 does not depend on the
+    # theme the way "bright black" (90) does.
+    def dim($s): esc + "[38;5;244m" + $s + esc + "[0m";
     # A tab title is set-titles-string: the @claude_glyph of every pane, then
     # the window name, or "≫ " and the remote title (its own glyphs first) for
     # an ssh pane. The glyphs are dropped because each agent row below the tab

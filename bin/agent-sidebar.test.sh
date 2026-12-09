@@ -307,7 +307,7 @@ assert_contains "an agent row shows glyph, age, window and how many more agents 
   "$shown" "🛑   5m a-other +1  needs permission"
 # The age is dimmed, as the note is; the window name, which says what the agent
 # is, is not.
-assert_contains "the age is dimmed" "$(grep -F 'a-other' <<<"$rows")" $'🛑 \033[2m  5m\033[0m a-other'
+assert_contains "the age is dimmed" "$(grep -F 'a-other' <<<"$rows")" $'🛑 \033[38;5;244m  5m\033[0m a-other'
 
 # --- one build per tick, shared ----------------------------------------------
 
