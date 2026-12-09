@@ -906,11 +906,24 @@ fi
 # it when tpm runs at the end of the config, so a clash is decided silently in
 # the plugin's favour: `prefix + b` once opened "no urls found" instead of the
 # agent sidebar. This server's tpm is a no-op, so every key in the column above
-# is the config's own (or tmux's), and tpm's own I / U / M-u are added by hand.
+# is the config's own (or tmux's); the keys the other plugins bind are added
+# here, read from the options each plugin reads, with its documented default.
+opt_or() { # <option> <default>
+  local v
+  v=$(tmux -L "$socket" show-options -gv "$1" 2>/dev/null)
+  printf '%s\n' "${v:-$2}"
+}
+plugin_keys=$(
+  opt_or @tpm-install I
+  opt_or @tpm-update U
+  opt_or @tpm-clean M-u
+  opt_or @resurrect-save C-s
+  opt_or @resurrect-restore C-r
+)
 url_key=$(tmux -L "$socket" show-options -gv @fzf-url-bind 2>/dev/null)
 if [ -z "$url_key" ]; then
   fail "the URL picker's key collides with no other binding" "@fzf-url-bind is not set"
-elif printf '%s\nI\nU\nM-u\n' "$prefix_key_column" | grep -qxF -- "$url_key"; then
+elif grep -qxF -- "$url_key" <<<"$prefix_key_column"$'\n'"$plugin_keys"; then
   fail "the URL picker's key collides with no other binding" "prefix + $url_key is already bound"
 else
   pass "the URL picker's key collides with no other binding (prefix + $url_key)"
