@@ -1145,8 +1145,8 @@ fi
 # is dropped, so remote agents are simply gone. This stub runs the command for
 # real, against a bare_tmux server, with the locale stripped.
 rt_dir="$work/remote-tmpdir"
-mkdir -p "$rt_dir"
-bare_tmux "$rt_dir" -f /dev/null new-session -d -s far -n bare-remote-win "$IDLE"
+mkdir -p "$rt_dir/far-dir"
+bare_tmux "$rt_dir" -f /dev/null new-session -d -s far -n bare-remote-win -c "$rt_dir/far-dir" "$IDLE"
 rt_pane=$(bare_tmux "$rt_dir" list-panes -t far -F '#{pane_id}' | head -1)
 bare_tmux "$rt_dir" set-option -p -t "$rt_pane" @claude_state asking
 bare_tmux "$rt_dir" set-option -p -t "$rt_pane" @claude_since "$now"
@@ -1162,6 +1162,15 @@ if run_actors &&
 else
   fail "a remote agent is listed when the remote shell has no locale" \
     "row: $(rows_of bare-remote-win)" "output: $(cat "$work/out" 2>/dev/null)"
+fi
+# The remote tmux expands FMT, so dir is the path on that machine: the sidebar
+# bundles remote agents by it like local ones.
+want_far_dir=$(cd -P "$rt_dir/far-dir" && pwd)
+if [ "$(field_of bare-remote-win 14)" = "$want_far_dir" ]; then
+  pass "a remote row carries the remote pane's directory"
+else
+  fail "a remote row carries the remote pane's directory" \
+    "want $want_far_dir" "row: $(rows_of bare-remote-win)"
 fi
 bare_tmux "$rt_dir" kill-server 2>/dev/null
 
