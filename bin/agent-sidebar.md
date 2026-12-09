@@ -58,7 +58,7 @@ api-server
 
 
  ≫ devbox                 ← remote agents no tab shows, same colours
-▶  2h scratch
+▶   2h scratch
 ```
 
 **Nothing is indented.** At 40 cells, four of them on every agent row was a
