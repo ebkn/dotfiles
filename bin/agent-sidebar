@@ -71,9 +71,9 @@ wez() { wezterm cli --no-auto-start "$@"; }
 
 # --- build the snapshot -------------------------------------------------------
 
-# build_rows — every tab and its agents, one fzf row each: a hidden key, a tab,
-# then what is shown. Shared by every sidebar, so nothing here may depend on
-# which tab is asking.
+# build_rows — every tab and its agents (those sharing a directory as one), one
+# fzf row each: a hidden key, a tab, then what is shown. Shared by every
+# sidebar, so nothing here may depend on which tab is asking.
 #
 # Key: kind|tab|wezterm pane|tty|host|tmux window|tmux pane|state
 #   H  a heading, which does nothing

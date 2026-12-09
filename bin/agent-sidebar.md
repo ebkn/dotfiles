@@ -47,8 +47,7 @@ found by the pane cases that filter twice:
 
 ```
 ▸ dotfiles                ← the tab this sidebar is in
-🛑   3m dotfiles  Bash: rm -rf …
-▶    1m dotfiles [explore]
+🛑   3m dotfiles +1  Bash: rm -rf …  ← +1: one more agent in this directory
                           ← one blank row: the next tab
 api-server
 🟢  12m api-server
@@ -104,7 +103,8 @@ how many more it stands for. Bundling is within a group (a tab, a host, "no
 tab"), never across. It is the pane's directory, not its git worktree root: a
 pane `cd`'d into a subdirectory is a row of its own, because finding the root
 would cost a `git` process per pane per tick. A subagent shares its pane's
-directory, so it folds into its conversation's row.
+directory, so it folds into its conversation's row. An agent with no `dir` (tmux
+could not tell) is a row of its own, never one bundle of "no directory".
 
 **An ssh tab is drawn as the tab bar draws it**: purple on purple
 (wezterm.lua's `SSH_TAB_ACTIVE`), padded by a space, with the `≫` dropped
