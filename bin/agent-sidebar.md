@@ -243,6 +243,12 @@ than guessing, and its session's agents stay under a `≫ host` heading with
 those of sessions no tab shows. Going to one of those raises the first local
 pane connected to that host.
 
+It can still be wrong. Only windows holding an agent are seen, so a tab whose
+window in view has no agent is matched to another session that does have one
+in a window of the same name: likely with names tmux gives on its own (`zsh`,
+`nvim`). Two ssh tabs showing one session both list its agents, and in a local
+session with several ssh panes only the first one's title is read.
+
 ## Testing (`agent-sidebar.test.sh`)
 
 A tmux suite (container only). Real tmux with pty clients — the join is client
