@@ -125,38 +125,40 @@ build_rows() {
     | def agent($a; $tab; $twin; $tpane):
         ([ "A", ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
            ($tab.tty_name // ""), $a[3], $twin, $tpane, $a[10] ] | join("|"))
-          + "\t    " + $a[1]
+          + "\t" + $a[1]
           + " " + ($a[2] | lpad4) + " "
           + (if $a[7] != "" then $a[7] else $a[6] end)
           + (if $a[8] != "" then "  " + dim($a[8]) else "" end);
 
+    # The list is groups of rows: one per WezTerm window, one per remote host,
+    # one for agents no tab shows. Nothing is indented, because 40 cells are
+    # too few to spend on it: a tab row is a bare title and an agent row starts
+    # with its glyph, which tells them apart, and the groups are told apart by
+    # the blank row between them.
     ($tabs | map(.window_id) | uniq) as $windows
-    | [ ($windows | to_entries[]) as $w
-        | (if ($windows | length) > 1
-           then "H|||||||\t" + dim("── window \($w.key + 1) ──") else empty end),
-          ( $tabs[] | select(.window_id == $w.value) as $tab
+    | [ $windows[] as $w
+        | [ $tabs[] | select(.window_id == $w) as $tab
             | ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
-                 "", "", "", "" ] | join("|")) + "\t  " + ($tab.title | tab_text),
+                 "", "", "", "" ] | join("|")) + "\t" + ($tab.title | tab_text),
               ( $actors[] | select(.[3] == "" and $tab.session != "" and .[4] == $tab.session)
-                | agent(.; $tab; .[5]; .[9]) ) )
-      ]
+                | agent(.; $tab; .[5]; .[9]) ) ] ]
     # Agents on another machine, under their host: which ssh tab shows which
     # remote session is not known here, so a jump goes to the first local pane
     # connected to that host, as prefix + a does. (No apostrophes in this
     # program: it is one single-quoted shell string.)
     + [ ($actors | map(select(.[3] != "")) | map(.[3]) | uniq)[] as $host
         | ($ssh_panes | map(select(.[0] == $host)) | .[0]) as $sp
-        | "H|||||||\t" + ssh_label("≫ " + $host),
-          ( $actors[] | select(.[3] == $host)
-            | agent(.; ($tab_of_session[$sp[1] // ""] // {}); ($sp[2] // ""); ($sp[3] // "")) ) ]
+        | [ "H|||||||\t" + ssh_label("≫ " + $host),
+            ( $actors[] | select(.[3] == $host)
+              | agent(.; ($tab_of_session[$sp[1] // ""] // {}); ($sp[2] // ""); ($sp[3] // "")) ) ] ]
     # Agents in a session no tab shows: listed so nothing running is hidden,
     # though there is nowhere to jump (C-q w attaches a tab to it).
-    + ( [ $actors[] | select(.[3] == "" and ($tab_of_session[.[4]] == null)) ] as $loose
+    + [ [ $actors[] | select(.[3] == "" and ($tab_of_session[.[4]] == null)) ] as $loose
         | if ($loose | length) > 0
-          then [ "H|||||||\t" + dim("no tab") ]
-             + [ $loose[] | agent(.; {}; .[5]; .[9]) ]
-          else [] end )
-    | .[]
+          then [ "H|||||||\t" + dim("no tab") ] + [ $loose[] | agent(.; {}; .[5]; .[9]) ]
+          else empty end ]
+    # A blank row between groups, never before the first.
+    | to_entries[] | (if .key > 0 then "H|||||||\t" else empty end), .value[]
   ' <<<"$panes"
 }
 
@@ -227,8 +229,7 @@ render() {
       split($1, k, "|")
       if (k[1] == "T" && k[2] == own) {
         if (mode == "pos") { print n; exit }
-        sub(/^  /, "\033[1m▸ ", $2)
-        $2 = $2 "\033[0m"
+        $2 = "\033[1m▸ " $2 "\033[0m"
       }
       if (mode != "pos") print
     }

@@ -155,8 +155,7 @@ shown=$(cut -f2 <<<"$plain")
 
 # --- the list ----------------------------------------------------------------
 
-want_keys="H|||||||
-T|1|1|$alpha_tty||||
+want_keys="T|1|1|$alpha_tty||||
 A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting
 A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy
 T|2|2|$beta_tty||||
@@ -164,20 +163,40 @@ H|||||||
 T|3|3|$remote_tty||||
 T|4|4|$plain_tty||||
 H|||||||
+H|||||||
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|asking
+H|||||||
 H|||||||
 A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|busy"
 assert_eq "every tab of every window, each agent under the tab showing its session, blocked first" \
   "$want_keys" "$keys"
 
+# The whole screen, ages masked (they move with the clock): no row indented,
+# a blank row between groups and none before the first.
+pad=" " # the space an ssh label is padded with, which an editor would trim
+want_shown="▸ alpha-title
+🛑 N a-other  needs permission
+▶ N a-main
+beta-title
+
+ remote-title${pad}
+plain-title
+
+ ≫ box${pad}
+🛑 N remote-win  which one?
+
+no tab
+▶ N g-main"
+assert_eq "every row as drawn: no indent, a blank row between groups" \
+  "$want_shown" "$(sed -E 's/ *[0-9]+[smh] / N /' <<<"$shown")"
+
 assert_not_contains "a sidebar pane is never listed as a tab" "$shown" "agent-sidebar"
-assert_contains "this tab is marked" "$shown" "▸ alpha-title"
-assert_contains "another tab is not" "$shown" "  beta-title"
 # Exact rows, so a glyph left anywhere in front of the name fails.
-assert_eq "a tab row drops the glyphs its agent rows already show" \
+assert_eq "this tab is marked, and its row drops the glyphs its agent rows show" \
   "▸ alpha-title" "$(grep -F 'alpha-title' <<<"$shown")"
-assert_eq "an ssh tab's too, behind its mark (padded as a label, below)" \
-  "   remote-title " "$(grep -F 'remote-title' <<<"$shown")"
+assert_eq "another tab is not marked" "beta-title" "$(grep -F 'beta-title' <<<"$shown")"
+assert_eq "an ssh tab drops them too, behind its mark (padded as a label, below)" \
+  " remote-title " "$(grep -F 'remote-title' <<<"$shown")"
 # The colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE): fg, then bg.
 ssh_colour=$'\033[38;2;214;153;182;48;2;70;63;72m'
 assert_contains "an ssh tab is drawn in the ssh tab's colours" \
@@ -185,9 +204,6 @@ assert_contains "an ssh tab is drawn in the ssh tab's colours" \
 assert_contains "and so is the host its remote agents are listed under" \
   "$(grep -F '≫ box' <<<"$rows")" "$ssh_colour ≫ box "
 assert_not_contains "a local tab is not" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_colour"
-assert_contains "a heading per window when there is more than one" "$shown" "── window 2 ──"
-assert_contains "a remote agent is listed under its host" "$shown" "≫ box"
-assert_contains "an agent no tab shows is still listed" "$shown" "no tab"
 assert_contains "an agent row shows glyph, age and window" "$shown" "🛑   5m a-other  needs permission"
 
 # --- one build per tick, shared ----------------------------------------------
@@ -322,7 +338,7 @@ tmux send-keys -t side Escape
 assert_status "esc hands focus back to this tab's pane" 0 wait_until 5 logged "activate-pane-direction --pane-id 10 Right"
 
 # The keyboard: navigation first, typing only after `/`. Rows from the top:
-# window heading, tab 1 (the start), alpha's blocked agent, alpha's busy one.
+# tab 1 (the start), alpha's blocked agent, alpha's busy one.
 # shellcheck disable=SC2329 # invoked by name through wait_until
 alpha_shows() { [ "$(tmux display-message -p -t alpha: '#{window_id}')" = "$1" ]; }
 tmux select-window -t alpha:a-main
@@ -357,15 +373,15 @@ assert_status "the next esc leaves the sidebar" 0 wait_until 5 logged "activate-
 assert_eq "and only that second esc left it" "1" "$(grep -c 'activate-pane-direction' "$work/wez.log")"
 
 # After esc closed the filter, the navigation keys are bound again: G to the
-# bottom (gamma, no tab), k twice past the "no tab" heading to the remote
-# agent, whose row goes to tab 3.
+# bottom (gamma, no tab), k three times past the "no tab" heading and the
+# blank row to the remote agent, whose row goes to tab 3.
 : >"$work/wez.log"
-tmux send-keys -t side G k k Enter
+tmux send-keys -t side G k k k Enter
 assert_status "after esc, G and k move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 3"
 
 # A filter typed after the filter above closed: the letters must reach the
-# query. Then, after enter left this filter, g and j move again: top heading,
-# then tab 1.
+# query. Then, after enter left this filter, g and j move again: tab 1 at the
+# top, then its two agents, then tab 2.
 : >"$work/wez.log"
 tmux send-keys -t side / r e m o t e
 # The query as typed, not just what it matches: matching is fuzzy, so a query
@@ -376,8 +392,8 @@ tmux send-keys -t side Enter
 assert_status "fixture: enter went to the match" 0 wait_until 5 logged "activate-tab --tab-id 3"
 : >"$work/wez.log"
 assert_status "fixture: the list is whole again" 0 wait_until 5 showing "alpha-title"
-tmux send-keys -t side g j Enter
-assert_status "after enter, g and j move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 1"
+tmux send-keys -t side g j j j Enter
+assert_status "after enter, g and j move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 2"
 
 # ctrl-c inside a filter: closes it and hands focus back, never ending fzf
 # (whose own ctrl-c would abort; the pid check below is what tells).

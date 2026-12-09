@@ -46,17 +46,24 @@ found by the pane cases that filter twice:
   on the next `/`. `/` clears it after `show-input`, where it works.
 
 ```
-── window 1 ──
 ▸ dotfiles                ← the tab this sidebar is in
-    🛑   3m dotfiles  Bash: rm -rf …
-    ▶    1m dotfiles [explore]
-  api-server
-    🟢  12m api-server
-── window 2 ──
-   notes                  ← an ssh tab, in the tab bar's ssh purple
+🛑   3m dotfiles  Bash: rm -rf …
+▶    1m dotfiles [explore]
+api-server
+🟢  12m api-server
+                          ← a blank row: the next WezTerm window
+ notes                    ← an ssh tab, in the tab bar's ssh purple
+
  ≫ devbox                 ← its host's agents, same colours
-    ▶   40s notes
+▶   40s notes
 ```
+
+**Nothing is indented.** At 40 cells, four of them on every agent row was a
+tenth of the width. A tab row and an agent row are told apart without it: a
+tab's title has no glyph in front (below), an agent row always starts with one.
+Groups (a WezTerm window, a remote host, agents no tab shows) are separated by
+one blank row instead of a `── window N ──` heading, which cost a row and said
+only a number.
 
 The tab row is the tab's own title (what the tab bar shows) **without its state
 glyphs**: each agent row under it already shows its own, and the tab bar keeps
