@@ -224,6 +224,9 @@ assert_contains "and so is the host its remote agents are listed under" \
   "$(grep -F '≫ box' <<<"$rows")" "$ssh_colour ≫ box "
 assert_not_contains "a local tab is not" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_colour"
 assert_contains "an agent row shows glyph, age and window" "$shown" "🛑   5m a-other  needs permission"
+# The age is dimmed, as the note is; the window name, which says what the agent
+# is, is not.
+assert_contains "the age is dimmed" "$(grep -F 'a-other' <<<"$rows")" $'🛑 \033[2m  5m\033[0m a-other'
 
 # --- one build per tick, shared ----------------------------------------------
 
@@ -324,9 +327,11 @@ assert_not_contains "and moves no focus" "$(cat "$work/wez.log")" "activate-pane
 # --- the sidebar itself: real fzf, in a pane ----------------------------------
 
 # Run in a pane of its own session, so its screen can be read. remain-on-exit
-# keeps a dead pane readable, which is how "it exited" is told apart.
+# keeps a dead pane readable, which is how "it exited" is told apart. Tall
+# enough for every row and the gap after each (--gap): the cases below look for
+# rows at both ends of the list, and a scrolled list would hide one of them.
 : >"$work/wez.log"
-tmux new-session -d -s side -x 60 -y 20 \
+tmux new-session -d -s side -x 60 -y 40 \
   "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=10 AGENT_SIDEBAR_REFRESH=60 agent-sidebar"
 tmux set-option -t side remain-on-exit on
 # shellcheck disable=SC2329 # invoked by name through wait_until
@@ -335,6 +340,15 @@ showing() {
   return 1
 }
 assert_status "the sidebar draws the list" 0 wait_until 10 showing "beta-title"
+
+# An empty screen line between one row and the next (--gap): the rows are
+# delta's tab and its newest agent, which sit next to each other in the list.
+# Empty but for fzf's gutter: fzf 0.74 fills a bare --gap with a dotted line
+# unless --gap-line says otherwise.
+gap_after_tab=$(tmux capture-pane -p -t side | awk '
+  found { sub(/^▌/, ""); print ($0 ~ /^ *$/) ? "blank" : "row: " $0; exit }
+  /delta-title/ { found = 1 }')
+assert_eq "rows are drawn with an empty line between them" "blank" "$gap_after_tab"
 
 # shellcheck disable=SC2329 # invoked by name through wait_until
 logged() {

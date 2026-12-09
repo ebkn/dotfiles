@@ -146,8 +146,10 @@ build_rows() {
       def agent($a; $tab; $twin; $tpane):
         ([ "A", ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
            ($tab.tty_name // ""), $a[3], $twin, $tpane, $a[10] ] | join("|"))
+          # The age is dimmed like the note: it orders the rows, and once they
+          # are ordered it is the least read thing on them.
           + "\t" + $a[1]
-          + " " + ($a[2] | lpad4) + " "
+          + " " + dim($a[2] | lpad4) + " "
           + (if $a[7] != "" then $a[7] else $a[6] end)
           + (if $a[8] != "" then "  " + dim($a[8]) else "" end);
 
@@ -390,8 +392,12 @@ while :; do
   # /bin/bash for the bindings: fzf runs them through $SHELL otherwise, and
   # `zsh -c` rebuilds PATH, which hides anything placed on it (bin/agent-sidebar.md).
   # --no-input starts in navigation (see NAV_KEYS); `/` shows the input.
+  # --gap: an empty line between rows, because packed rows of glyphs and
+  # titles in a narrow pane were hard to read. It doubles the height, which a
+  # pane as tall as the window can afford. --gap-line=' ' because fzf 0.74
+  # otherwise fills every gap with a dotted line, which is clutter, not space.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
-    --id-nth=1 --track --sync \
+    --id-nth=1 --track --sync --gap --gap-line=' ' \
     --no-sort --layout=reverse --no-multi --no-input \
     --info=hidden --no-scrollbar --prompt='/ ' --pointer='▌' \
     --header="$HINT" \

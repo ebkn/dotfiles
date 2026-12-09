@@ -65,6 +65,12 @@ Groups (a WezTerm window, a remote host, agents no tab shows) are separated by
 one blank row instead of a `── window N ──` heading, which cost a row and said
 only a number.
 
+**Rows are spaced, and the age is dim.** fzf's `--gap` puts an empty line
+between rows (the diagram above leaves them out), because packed rows were hard
+to read; `--gap-line=' '` because fzf 0.74 otherwise fills each gap with a
+dotted line. The age is dimmed like the note: it sets the order, and once the
+rows are ordered it is the least read thing on them.
+
 The tab row is the tab's own title (what the tab bar shows) **without its state
 glyphs**: each agent row under it already shows its own, and the tab bar keeps
 the summary. They are stripped by their exact spelling (`bare_title`), so a
