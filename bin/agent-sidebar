@@ -95,6 +95,12 @@ build_rows() {
     def lpad4: ("    " + tostring) | .[-4:];
     def esc: "\u001b";
     def dim($s): esc + "[2m" + $s + esc + "[0m";
+    # A tab title is set-titles-string: the @claude_glyph of every pane, then
+    # the window name, or "≫ " and the remote title (its own glyphs first) for
+    # an ssh pane. The glyphs are dropped because each agent row below the tab
+    # already shows its own; repeated on the tab they say nothing more. They
+    # are the ones agent-state.sh glyph_of publishes, with their separators.
+    def bare_title: sub("^(🛑|🟢|▶ |≫ )+"; "");
 
     (lines($clients) | map({(.[0]): .[1]}) | add // {}) as $session_of_tty
     | lines($actors) as $actors
@@ -123,7 +129,7 @@ build_rows() {
            then "H|||||||\t" + dim("── window \($w.key + 1) ──") else empty end),
           ( $tabs[] | select(.window_id == $w.value) as $tab
             | ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
-                 "", "", "", "" ] | join("|")) + "\t  " + $tab.title,
+                 "", "", "", "" ] | join("|")) + "\t  " + ($tab.title | bare_title),
               ( $actors[] | select(.[3] == "" and $tab.session != "" and .[4] == $tab.session)
                 | agent(.; $tab; .[5]; .[9]) ) )
       ]

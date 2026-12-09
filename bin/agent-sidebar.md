@@ -47,20 +47,24 @@ found by the pane cases that filter twice:
 
 ```
 ── window 1 ──
-▸ ▶ dotfiles              ← the tab this sidebar is in
+▸ dotfiles                ← the tab this sidebar is in
     🛑   3m dotfiles  Bash: rm -rf …
     ▶    1m dotfiles [explore]
-  🟢 api-server
+  api-server
     🟢  12m api-server
 ── window 2 ──
-  ≫ 🟢notes
+  notes
 ≫ devbox
     ▶   40s notes
 ```
 
-The tab row is the tab's own title (what the tab bar shows), so a tab's glyphs
-read the same in both places. Rows come from `tmux-agents --actors`: the same
-ranking, glyphs and blocked set as `prefix + a`, laid out by tab.
+The tab row is the tab's own title (what the tab bar shows) **without its state
+glyphs**: each agent row under it already shows its own, and the tab bar keeps
+the summary. They are stripped by their exact spelling (`bare_title`), so a
+glyph added to `agent-state.sh` has to be added there too; one that is not
+shows up in front of the tab's name, and nothing else breaks. Rows come from
+`tmux-agents --actors`: the same ranking, glyphs and blocked set as
+`prefix + a`, laid out by tab.
 
 ## One pane per tab, because WezTerm has no other kind
 

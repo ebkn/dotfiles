@@ -130,15 +130,17 @@ remote_tty=$(tty_of remote)
 # Two WezTerm windows. Tab 1 carries a sidebar (pane 10) beside its real pane,
 # listed FIRST, so "the first pane of the tab" alone would pick the sidebar.
 # Tab 4 is a plain shell tab: no tmux client has its tty, which is a regular
-# file here so that what --go writes to it can be read back.
+# file here so that what --go writes to it can be read back. Titles 1 and 3 are
+# spelled as set-titles-string spells them: every pane's glyph first, and for
+# an ssh pane "≫ " and the remote's own title, glyphs included.
 plain_tty="$work/tty4"
 : >"$plain_tty"
 cat >"$work/wez.json" <<JSON
 [
   {"window_id": 0, "tab_id": 1, "pane_id": 10, "title": "agent-sidebar", "tty_name": "/dev/null"},
-  {"window_id": 0, "tab_id": 1, "pane_id": 1, "title": "alpha-title", "tty_name": "$alpha_tty"},
+  {"window_id": 0, "tab_id": 1, "pane_id": 1, "title": "🛑▶ alpha-title", "tty_name": "$alpha_tty"},
   {"window_id": 0, "tab_id": 2, "pane_id": 2, "title": "beta-title", "tty_name": "$beta_tty"},
-  {"window_id": 1, "tab_id": 3, "pane_id": 3, "title": "remote-title", "tty_name": "$remote_tty"},
+  {"window_id": 1, "tab_id": 3, "pane_id": 3, "title": "≫ 🛑remote-title", "tty_name": "$remote_tty"},
   {"window_id": 1, "tab_id": 4, "pane_id": 4, "title": "plain-title", "tty_name": "$plain_tty"}
 ]
 JSON
@@ -171,6 +173,11 @@ assert_eq "every tab of every window, each agent under the tab showing its sessi
 assert_not_contains "a sidebar pane is never listed as a tab" "$shown" "agent-sidebar"
 assert_contains "this tab is marked" "$shown" "▸ alpha-title"
 assert_contains "another tab is not" "$shown" "  beta-title"
+# Exact rows, so a glyph left anywhere in front of the name fails.
+assert_eq "a tab row drops the glyphs its agent rows already show" \
+  "▸ alpha-title" "$(grep -F 'alpha-title' <<<"$shown")"
+assert_eq "an ssh tab's too, behind its mark" \
+  "  remote-title" "$(grep -F 'remote-title' <<<"$shown")"
 assert_contains "a heading per window when there is more than one" "$shown" "── window 2 ──"
 assert_contains "a remote agent is listed under its host" "$shown" "≫ box"
 assert_contains "an agent no tab shows is still listed" "$shown" "no tab"

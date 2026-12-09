@@ -417,6 +417,9 @@ glyph_of() {
   # why the set is built from single-codepoint shapes rather than from the signs
   # these states would otherwise want.
   #
+  # bin/agent-sidebar strips these from tab titles by their exact spelling
+  # (bare_title): a new glyph, or a new separator, has to be added there too.
+  #
   # Hue is what the tab bar resolves at that size, and it carries exactly one
   # question: is it worth going there. So hue groups the states by that answer
   # rather than naming them —
