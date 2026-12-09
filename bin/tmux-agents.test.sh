@@ -113,18 +113,14 @@ base_fixtures() {
   add_pane asking-new asking 30 "which one?"
   add_pane waiting-old waiting 600 "needs permission"
   add_pane needs-input needs_input 120 "reviewer needs your input"
-  # 400000s renders as "111h", four characters. That width is deliberate: the
-  # age is printed with %4s, so for the usual three-character age ("10s", "2h")
-  # the right-alignment contributes a leading space that exactly replaces the ▶
-  # glyph's own padding -- and the glyph assertion below would pass even with
-  # the padding removed. Only a four-character age makes the padding observable.
+  # 400000s renders as "111h": hours are never rolled up into days.
   add_pane busy-old busy 400000
 
   # A pane with no agent at all must not appear.
   tmux -L "$socket" new-window -t work -n plain-pane "$IDLE"
 
   # A popup session, named the way bin/tmux-popup names them, carrying state.
-  # The picker must skip it.
+  # The list must skip it.
   tmux -L "$socket" new-session -d -s _popup_0 "$IDLE"
   local popup_pane
   popup_pane=$(tmux -L "$socket" list-panes -t _popup_0 -F '#{pane_id}' | head -1)
@@ -164,22 +160,36 @@ run_picker() {
   return 1
 }
 
-if ! run_picker; then
-  fail "picker produces a list" "fzf stub was never reached; output: $(cat "$work/out" 2>/dev/null)"
+# run_actors — the listing as its reader gets it: `tmux-agents --actors`, one
+# row per actor, as tab-separated fields (tmux-agents.md, `--actors`). Through
+# run-shell, which returns once the script has exited, so the file is complete
+# when it is read.
+run_actors() {
+  rm -f "$work/list"
+  tmux -L "$socket" run-shell \
+    "cd $PWD && PATH=$work/stub:$PWD/bin:\$PATH tmux-agents --actors >$work/list 2>$work/out"
+  [ -s "$work/list" ]
+}
+
+# The fields of an --actors row, numbered for awk and cut: 1 key, 2 glyph,
+# 3 age, 4 host, 5 session, 6 window id, 7 window name, 8 label, 9 note,
+# 10 pane id, 11 state, 12 since, 13 blocked.
+#
+# rows_of <window name> — every row of that window, whole.
+rows_of() { awk -F'\t' -v w="$1" '$7 == w' "$work/list"; }
+# field_of <window name> <field> [label] — one field of that window's row: the
+# row with that label, or with none. awk -F'\t' keeps the glyph's trailing pad,
+# which is significant, where default field splitting would eat it.
+field_of() {
+  awk -F'\t' -v w="$1" -v n="$2" -v l="${3-}" '$7 == w && $8 == l { print $n; exit }' "$work/list"
+}
+
+if ! run_actors; then
+  fail "--actors produces a list" "output: $(cat "$work/out" 2>/dev/null)"
   printf '\n%d test(s) failed\n' "$failures"
   exit 1
 fi
-
-# Column 2 onwards is what fzf displays; column 1 is the hidden jump key.
-# Within the displayed part the fields are: 1 glyph, 2 age, 3 host-or-local,
-# 4 window name, 5.. the note.
-displayed=$(cut -f2- "$work/list")
-window_order=$(awk '{ print $4 }' <<<"$displayed")
-
-# row_for <window name> — the displayed part of that window's row, verbatim.
-# Kept unsplit because the glyph's trailing padding is significant and awk
-# field splitting would eat it.
-row_for() { grep -F "$1" "$work/list" | head -1 | cut -f2-; }
+window_order=$(cut -f7 "$work/list")
 
 # --- what is listed ----------------------------------------------------------
 
@@ -221,38 +231,33 @@ else
     "got : $(tr '\n' ' ' <<<"$window_order")"
 fi
 
-# --- rendering ---------------------------------------------------------------
+# --- the fields --------------------------------------------------------------
 
-# The row must START with the glyph and its separator, so the assertion is a
-# prefix match on the raw string. The separator width differs per glyph on
-# purpose: the emoji ones already occupy two cells and get one space, the narrow
-# ▶ is padded to two and so shows two. Anything that normalises them here would
-# stop testing the thing that keeps the columns aligned.
+# Compared exactly, trailing space included: the glyph field carries its own
+# padding to two cells, so a reader lines its columns up without knowing which
+# glyph is narrow. The emoji ones already occupy two cells and carry none; the
+# narrow ▶ carries one space. Anything that normalised them here would stop
+# testing the thing that keeps the columns aligned.
 check_glyph() {
-  local desc=$1 window=$2 want=$3 row
-  row=$(row_for "$window")
-  case "$row" in
-    "$want"*) pass "$desc" ;;
-    *) fail "$desc" "row does not start with [$want]" "row: $row" ;;
-  esac
+  local desc=$1 window=$2 want=$3 got
+  got=$(field_of "$window" 2)
+  if [ "$got" = "$want" ]; then pass "$desc"; else fail "$desc" "want [$want] got [$got]"; fi
 }
 # asking, waiting and needs_input deliberately print the SAME glyph: which kind
 # of block it is does not change the answer to the question the indicator is
 # asked. All three are asserted anyway — "they happen to agree" and "they are
 # meant to agree" are different claims, and only the second survives someone
 # changing one of them.
-check_glyph "asking renders as the stop sign plus one space" asking-new '🛑 '
-check_glyph "waiting renders as the stop sign plus one space" waiting-old '🛑 '
-check_glyph "stalled renders as the green circle plus one space" stalled-old '🟢 '
-check_glyph "needs_input renders as the same stop sign" needs-input '🛑 '
-# Checked on the row with the four-character age, for the reason given where
-# busy-old is created: a shorter age hides a missing pad behind %4s.
-check_glyph "busy renders as ▶ padded out to the same two cells" busy-old '▶  '
+check_glyph "asking is the stop sign" asking-new '🛑'
+check_glyph "waiting is the stop sign" waiting-old '🛑'
+check_glyph "stalled is the green circle" stalled-old '🟢'
+check_glyph "needs_input is the same stop sign" needs-input '🛑'
+check_glyph "busy is ▶ padded out to the same two cells" busy-old '▶ '
 
 # Ages are rendered in the largest unit that fits, so the column stays narrow.
 check_age() {
   local desc=$1 window=$2 want=$3 got
-  got=$(row_for "$window" | awk '{ print $2 }')
+  got=$(field_of "$window" 3)
   if [ "$got" = "$want" ]; then pass "$desc"; else fail "$desc" "want $want got $got"; fi
 }
 # The seconds case is a range, not a value. @claude_since is fixed against the
@@ -261,7 +266,7 @@ check_age() {
 # fixtures are being built. The minute and hour cases are immune because their
 # fixtures sit far from a unit boundary, so a few seconds of drift cannot change
 # what they print; a ten-second age changes on every tick.
-secs=$(row_for busy-new | awk '{ print $2 }')
+secs=$(field_of busy-new 3)
 case "$secs" in
   1[0-9]s) pass "an age under a minute is shown in seconds ($secs)" ;;
   *) fail "an age under a minute is shown in seconds" "want 1Xs, got $secs" ;;
@@ -270,35 +275,55 @@ check_age "an age under an hour is shown in minutes" waiting-old '10m'
 check_age "an age over an hour is shown in hours" stalled-old '2h'
 check_age "an age of many hours is not abbreviated" busy-old '111h'
 
-# The note is the last column and is what tells you why a session is blocked.
-if grep -q 'needs permission' "$work/list" && grep -q 'which one?' "$work/list"; then
+# The raw epoch beside the rendered age: the sidebar orders by it, and reading
+# "10m" back would lose the order inside a unit.
+if [ "$(field_of waiting-old 12)" = "$((now - 600))" ]; then
+  pass "since is the raw epoch the age was rendered from"
+else
+  fail "since is the raw epoch the age was rendered from" \
+    "want $((now - 600)) got [$(field_of waiting-old 12)]"
+fi
+
+# blocked is BLOCKED_STATES as a field, so the sidebar needs no copy of the list.
+# Every state is checked, both ways: a field that said 1 for everything would
+# pass on the blocked rows alone.
+blocked_by_window=$(awk -F'\t' '{ print $7 "=" $13 }' "$work/list" | sort | tr '\n' ' ')
+want_blocked='asking-new=1 busy-new= busy-old= needs-input=1 stalled-old= waiting-old=1 '
+if [ "$blocked_by_window" = "$want_blocked" ]; then
+  pass "blocked is 1 for exactly the states blocked on you"
+else
+  fail "blocked is 1 for exactly the states blocked on you" \
+    "want: $want_blocked" "got : $blocked_by_window"
+fi
+
+# The note is what tells you why a session is blocked.
+if [ "$(field_of waiting-old 9)" = 'needs permission' ] && [ "$(field_of asking-new 9)" = 'which one?' ]; then
   pass "the pending note is carried into the row"
 else
   fail "the pending note is carried into the row" "$(cat "$work/list")"
 fi
 
-# A local pane reports "local" rather than a host, which keeps local and remote
-# rows the same shape.
-if [ "$(awk '{ print $3 }' <<<"$displayed" | sort -u)" = "local" ]; then
-  pass "local panes are labelled local"
+# A local pane has no host, which is what tells it from a remote row.
+if [ "$(cut -f4 "$work/list" | sort -u)" = "" ]; then
+  pass "local panes carry no host"
 else
-  fail "local panes are labelled local" "$(awk '{ print $3 }' <<<"$displayed" | sort -u)"
+  fail "local panes carry no host" "$(cut -f4 "$work/list" | sort -u)"
 fi
 
-# The hidden first field is the key the jump and the answer view are driven
-# from, and the state rides along in it. ctrl-o is offered only for a session
-# that is blocked on the human, and deriving that from the glyph after the fact
-# would mean reading the rendering back -- so if the state stops reaching the
-# key, ctrl-o silently stops working on exactly the rows it exists for.
+# The key is what prefix + A is driven from, and the state rides along in it.
+# It answers only a session that is blocked on the human, and deriving that from
+# the glyph after the fact would mean reading the rendering back -- so if the
+# state stops reaching the key, prefix + A silently stops working on exactly the
+# rows it exists for.
 check_key_state() {
   local desc=$1 window=$2 want=$3 got
-  got=$(grep -F "$window" "$work/list" | head -1 | cut -f1)
+  got=$(field_of "$window" 1)
   case "$got" in
     *"|$want") pass "$desc" ;;
     *) fail "$desc" "want a key ending in |$want, got: $got" ;;
   esac
 }
-check_key_state "the key carries the state, for the ctrl-o gate" asking-new asking
+check_key_state "the key carries the state, for the answer gate" asking-new asking
 check_key_state "the key carries the state for a waiting row" waiting-old waiting
 check_key_state "the key carries the state for a busy row" busy-new busy
 
@@ -306,7 +331,7 @@ check_key_state "the key carries the state for a busy row" busy-new busy
 
 # A pane running subagents holds several states at once, and agent-state.sh
 # publishes them as @claude_agents alongside the aggregate. Expanding that into
-# a row each is the whole reason the picker exists in a world with subagents:
+# a row each is what makes the list worth having in a world with subagents:
 # with only the aggregate, three agents where one is blocked look exactly like
 # three agents where none is, and the tab glyph already told you that much.
 RS=$'\036'
@@ -327,72 +352,68 @@ multi_listing+="busy${US}$((now - 20))${US}Plan${US}${RS}"
 multi_listing+="${US}$((now - 10))${US}${US}${RS}"
 tmux -L "$socket" set-option -p -t "$multi_pane" @claude_agents "$multi_listing"
 
-if run_picker; then
-  rows=$(grep -c 'multi-win' "$work/list" || true)
+if run_actors; then
+  rows=$(rows_of multi-win | grep -c . || true)
   if [ "$rows" -eq 3 ]; then
     pass "a pane with three actors contributes three rows, and the state-less record none"
   else
     fail "a pane with three actors contributes three rows, and the state-less record none" \
-      "got $rows" "$(grep 'multi-win' "$work/list")"
+      "got $rows" "$(rows_of multi-win)"
   fi
 
   # The aggregate must not be emitted on top of the listing: it is derived from
   # exactly those records, so a fourth row would be one of them counted twice.
-  agg=$(grep 'multi-win' "$work/list" | grep -c 'needs permission' || true)
+  agg=$(rows_of multi-win | grep -c 'needs permission' || true)
   if [ "$agg" -eq 1 ]; then
     pass "the aggregate is not listed again beside the actors it summarises"
   else
     fail "the aggregate is not listed again beside the actors it summarises" "got $agg rows"
   fi
 
-  # The key carries the *actor's* state, not the pane's aggregate: ctrl-o is
-  # offered per row, and a busy subagent's row must not inherit the right to
-  # answer a dialog belonging to a different actor in the same pane.
-  blocked_key=$(grep 'multi-win' "$work/list" | grep -F 'Explore' | head -1 | cut -f1)
+  # The key carries the *actor's* state, not the pane's aggregate: a busy
+  # subagent's row must not inherit the right to answer a dialog belonging to a
+  # different actor in the same pane.
+  blocked_key=$(field_of multi-win 1 Explore)
   case "$blocked_key" in
     *'|waiting') pass "an actor row's key carries that actor's state" ;;
     *) fail "an actor row's key carries that actor's state" "key: ${blocked_key:-<missing>}" ;;
   esac
-  running_key=$(grep 'multi-win' "$work/list" | grep -F 'Plan' | head -1 | cut -f1)
+  running_key=$(field_of multi-win 1 Plan)
   case "$running_key" in
     *'|busy') pass "a running actor's row is not keyed as blocked" ;;
     *) fail "a running actor's row is not keyed as blocked" "key: ${running_key:-<missing>}" ;;
   esac
 
-  blocked=$(grep 'multi-win' "$work/list" | grep -F 'Explore' | cut -f2-)
-  case "$blocked" in
-    '🛑 '*) pass "the blocked subagent keeps its own glyph, not the pane's" ;;
-    *) fail "the blocked subagent keeps its own glyph, not the pane's" "row: ${blocked:-<missing>}" ;;
-  esac
-  case "$blocked" in
-    *"multi-win [Explore]"*"needs permission"*)
-      pass "the row names which subagent it is and carries its note"
-      ;;
-    *) fail "the row names which subagent it is and carries its note" "row: ${blocked:-<missing>}" ;;
-  esac
+  if [ "$(field_of multi-win 2 Explore)" = '🛑' ]; then
+    pass "the blocked subagent keeps its own glyph, not the pane's"
+  else
+    fail "the blocked subagent keeps its own glyph, not the pane's" "row: $(rows_of multi-win)"
+  fi
+  # field_of matched the label, so the note is the one thing left to check.
+  if [ "$(field_of multi-win 9 Explore)" = 'needs permission' ]; then
+    pass "the row names which subagent it is and carries its note"
+  else
+    fail "the row names which subagent it is and carries its note" "row: $(rows_of multi-win)"
+  fi
 
   # Ranking is per actor too: the blocked subagent sorts above every busy row,
-  # including the two from its own pane. Anything else and the row that needs a
-  # human is below the fold, which is the failure this picker exists to prevent.
-  first=$(cut -f2- "$work/list" | head -1 | awk '{ print $4 }')
+  # including the two from its own pane. prefix + A answers the first blocked
+  # row, so a subagent ranked by its pane's aggregate would be skipped.
+  first=$(head -1 "$work/list" | cut -f7)
   if [ "$first" = "waiting-old" ]; then
     pass "actor rows join the same ranking as pane rows"
   else
     fail "actor rows join the same ranking as pane rows" "first row is $first"
   fi
-  # head -1 on both: a second match -- a note that happens to mention Explore --
-  # would make these two line numbers instead of one, and the comparison below
-  # then dies with "integer expression expected" rather than saying anything
-  # about ranking.
-  explore_pos=$(cut -f2- "$work/list" | grep -n 'Explore' | head -1 | cut -d: -f1)
-  busy_pos=$(cut -f2- "$work/list" | grep -n 'busy-old' | head -1 | cut -d: -f1)
-  if [ "$explore_pos" -lt "$busy_pos" ]; then
+  explore_pos=$(awk -F'\t' '$8 == "Explore" { print NR; exit }' "$work/list")
+  busy_pos=$(awk -F'\t' '$7 == "busy-old" { print NR; exit }' "$work/list")
+  if [ "${explore_pos:-999}" -lt "${busy_pos:-0}" ]; then
     pass "a blocked subagent outranks a busy pane"
   else
     fail "a blocked subagent outranks a busy pane" "Explore at $explore_pos, busy-old at $busy_pos"
   fi
 else
-  fail "the per-actor path produces a list" "fzf stub was never reached"
+  fail "the per-actor path produces a list" "output: $(cat "$work/out" 2>/dev/null)"
 fi
 
 # --- a listing that arrived escaped, as an older tmux hands it over ------------
@@ -405,7 +426,7 @@ fi
 #
 # That matters over ssh, where the REMOTE tmux expands the format, so the version
 # under the rows is not the version this suite runs. The listing then arrives as
-# one record where it plainly held several, the picker shows one garbled row, and
+# one record where it plainly held several, the list shows one garbled row, and
 # the blocked subagent inside it is invisible -- the one failure this list exists
 # to prevent. The aggregate options carry no control characters and were never
 # affected, which is exactly why nothing noticed.
@@ -422,38 +443,33 @@ esc_listing='busy\037'"$((now - 20))"'\037Plan\037\036'
 esc_listing+='waiting\037'"$((now - 300))"'\037Explore\037needs permission\036'
 tmux -L "$socket" set-option -p -t "$esc_pane" @claude_agents "$esc_listing"
 
-if run_picker; then
-  rows=$(grep -c 'esc-win' "$work/list" || true)
+if run_actors; then
+  rows=$(rows_of esc-win | grep -c . || true)
   if [ "$rows" -eq 2 ]; then
     pass "an escaped listing still contributes one row per actor"
   else
     fail "an escaped listing still contributes one row per actor" \
-      "got $rows" "$(grep 'esc-win' "$work/list")"
+      "got $rows" "$(rows_of esc-win)"
   fi
 
   # Not just the count: the fields inside a record are separated by US, which is
   # escaped the same way. A row that split on RS but not US would still be one
-  # row per actor while showing the whole record as the window name.
-  esc_blocked=$(grep 'esc-win' "$work/list" | grep -F 'Explore' | cut -f2-)
-  case "$esc_blocked" in
-    '🛑 '*"esc-win [Explore]"*"needs permission"*)
-      pass "and its fields are separated, not shown as one blob"
-      ;;
-    *)
-      fail "and its fields are separated, not shown as one blob" \
-        "row: ${esc_blocked:-<missing>}"
-      ;;
-  esac
+  # row per actor, with the whole record as its state and no label or note.
+  if [ "$(field_of esc-win 2 Explore)" = '🛑' ] &&
+    [ "$(field_of esc-win 9 Explore)" = 'needs permission' ]; then
+    pass "and its fields are separated, not shown as one blob"
+  else
+    fail "and its fields are separated, not shown as one blob" "rows: $(rows_of esc-win)"
+  fi
 
-  # The escaped text must not survive into what is displayed. A row reading
-  # `\037` is a visible artefact even when the split happened to work.
-  case $(grep 'esc-win' "$work/list") in
-    *'\03'*) fail "no escape sequence is left in the rendered row" \
-      "$(grep 'esc-win' "$work/list")" ;;
-    *) pass "no escape sequence is left in the rendered row" ;;
+  # The escaped text must not survive into any field. A row reading `\037` is a
+  # visible artefact even when the split happened to work.
+  case $(rows_of esc-win) in
+    *'\03'*) fail "no escape sequence is left in the row" "$(rows_of esc-win)" ;;
+    *) pass "no escape sequence is left in the row" ;;
   esac
 else
-  fail "the escaped-listing path produces a list" "fzf stub was never reached"
+  fail "the escaped-listing path produces a list" "output: $(cat "$work/out" 2>/dev/null)"
 fi
 
 # A row the CURRENT tmux wrote, whose note happens to contain that escape as
@@ -471,21 +487,22 @@ tmux -L "$socket" set-option -p -t "$lit_pane" @claude_since "$((now - 60))"
 tmux -L "$socket" set-option -p -t "$lit_pane" @claude_agents \
   "waiting${US}$((now - 60))${US}Explore${US}what is \\036 for${RS}busy${US}$((now - 5))${US}${US}${RS}"
 
-if run_picker; then
-  lit_rows=$(grep -c 'lit-win' "$work/list" || true)
+if run_actors; then
+  lit_rows=$(rows_of lit-win | grep -c . || true)
   if [ "$lit_rows" -eq 2 ]; then
     pass "a listing with real separators is left alone though its note holds the escape"
   else
     fail "a listing with real separators is left alone though its note holds the escape" \
-      "got $lit_rows" "$(grep 'lit-win' "$work/list")"
+      "got $lit_rows" "$(rows_of lit-win)"
   fi
-  lit_note=$(grep 'lit-win' "$work/list" | grep -F 'Explore' | cut -f2-)
-  case "$lit_note" in
-    *'what is \036 for'*) pass "and the note keeps the escape as the text it is" ;;
-    *) fail "and the note keeps the escape as the text it is" "row: ${lit_note:-<missing>}" ;;
-  esac
+  lit_note=$(field_of lit-win 9 Explore)
+  if [ "$lit_note" = 'what is \036 for' ]; then
+    pass "and the note keeps the escape as the text it is"
+  else
+    fail "and the note keeps the escape as the text it is" "note: ${lit_note:-<missing>}"
+  fi
 else
-  fail "the literal-escape-in-note path produces a list" "fzf stub was never reached"
+  fail "the literal-escape-in-note path produces a list" "output: $(cat "$work/out" 2>/dev/null)"
 fi
 
 # --- corrected against the session's own view ---------------------------------
@@ -1202,35 +1219,35 @@ for w in ssh-pane-a ssh-pane-b; do
   tmux -L "$socket" set-option -p -t "$p" @ssh_host bakery
 done
 
-if run_picker; then
-  remote_row=$(cut -f2- "$work/list" | grep 'remote-win' || true)
-  case "$remote_row" in
-    *bakery*) pass "a remote agent is listed against its host, not as local" ;;
-    *) fail "a remote agent is listed against its host, not as local" "row: ${remote_row:-<missing>}" ;;
-  esac
+if run_actors; then
+  if [ "$(field_of remote-win 4)" = bakery ]; then
+    pass "a remote agent is listed against its host, not as local"
+  else
+    fail "a remote agent is listed against its host, not as local" "row: $(rows_of remote-win)"
+  fi
 
-  case "$remote_row" in
-    *"remote note"*) pass "the remote row keeps every column, note included" ;;
-    *) fail "the remote row keeps every column, note included" "row: ${remote_row:-<missing>}" ;;
-  esac
+  if [ "$(field_of remote-win 9)" = "remote note" ]; then
+    pass "the remote row keeps every column, note included"
+  else
+    fail "the remote row keeps every column, note included" "row: $(rows_of remote-win)"
+  fi
 
   # The per-actor listing over ssh. Its separators are control characters, so
   # this is also the only case that would notice a transport scrubbing them.
-  multi_rows=$(cut -f2- "$work/list" | grep -c 'remote-multi' || true)
+  multi_rows=$(rows_of remote-multi | grep -c . || true)
   if [ "$multi_rows" = 2 ]; then
     pass "a remote pane's actors are expanded into a row each"
   else
     fail "a remote pane's actors are expanded into a row each" "got $multi_rows row(s)" \
-      "$(cut -f2- "$work/list" | grep 'remote-multi')"
+      "$(rows_of remote-multi)"
   fi
-  remote_agent_row=$(cut -f2- "$work/list" | grep 'remote-multi \[Explore\]' | head -1)
-  case "$remote_agent_row" in
-    '🛑 '*bakery*'remote block'*)
-      pass "the remote subagent keeps its glyph, host and note"
-      ;;
-    *) fail "the remote subagent keeps its glyph, host and note" \
-      "row: ${remote_agent_row:-<missing>}" ;;
-  esac
+  if [ "$(field_of remote-multi 2 Explore)" = '🛑' ] &&
+    [ "$(field_of remote-multi 4 Explore)" = bakery ] &&
+    [ "$(field_of remote-multi 9 Explore)" = 'remote block' ]; then
+    pass "the remote subagent keeps its glyph, host and note"
+  else
+    fail "the remote subagent keeps its glyph, host and note" "rows: $(rows_of remote-multi)"
+  fi
 
   calls=$(wc -l <"$work/ssh-calls" | tr -d ' ')
   if [ "$calls" = 1 ]; then
@@ -1239,9 +1256,9 @@ if run_picker; then
     fail "two panes on one host are queried once, not twice" "ssh ran $calls time(s)"
   fi
 
-  # The bounds the picker's latency depends on. tmux-agents.md counts on a host
+  # The bounds every reader's latency depends on. tmux-agents.md counts on a host
   # that is asleep costing at most ConnectTimeout, and on no prompt ever being
-  # able to block the popup (BatchMode); the socket must be this script's own,
+  # able to block the listing (BatchMode); the socket must be this script's own,
   # never myssh's. The stub fails at once, so none of this is otherwise seen.
   for opt in BatchMode=yes ConnectTimeout=3 "ControlPath=$HOME/.ssh/cm-agents-%r@%h:%p"; do
     if grep -qxF -- "$opt" "$work/ssh-argv"; then
@@ -1251,7 +1268,7 @@ if run_picker; then
     fi
   done
 else
-  fail "the remote path produces a list" "fzf stub was never reached"
+  fail "the remote path produces a list" "output: $(cat "$work/out" 2>/dev/null)"
 fi
 
 # --rows is what the picker shows from its first refresh on: `start:reload`
@@ -1286,22 +1303,19 @@ for a in "\$@"; do cmd=\$a; done
 exec env -u TMUX -u LANG -u LC_ALL -u LC_CTYPE TMUX_TMPDIR="$rt_dir" sh -c "\$cmd"
 STUB
 chmod +x "$work/stub/ssh"
-if run_picker; then
-  bare_row=$(cut -f2- "$work/list" | grep 'bare-remote-win' || true)
-  case "$bare_row" in
-    '🛑 '*bakery*) pass "a remote agent is listed when the remote shell has no locale" ;;
-    *) fail "a remote agent is listed when the remote shell has no locale" \
-      "row: ${bare_row:-<missing>}" ;;
-  esac
+if run_actors &&
+  [ "$(field_of bare-remote-win 2)" = '🛑' ] && [ "$(field_of bare-remote-win 4)" = bakery ]; then
+  pass "a remote agent is listed when the remote shell has no locale"
 else
-  fail "a remote agent is listed when the remote shell has no locale" "fzf stub was never reached"
+  fail "a remote agent is listed when the remote shell has no locale" \
+    "row: $(rows_of bare-remote-win)" "output: $(cat "$work/out" 2>/dev/null)"
 fi
 bare_tmux "$rt_dir" kill-server 2>/dev/null
 
 # Which hosts are asked at all. @ssh_my_machine marks a myssh pane -- a machine
 # running these dotfiles, with a tmux this script can query. A pane that is
 # merely ssh'd somewhere carries @ssh_host alone, and querying it would open a
-# connection to a machine with no such tmux, on every picker open.
+# connection to a machine with no such tmux, on every listing.
 tmux -L "$socket" new-window -t work -n ssh-plain "$IDLE"
 plain_ssh_pane=$(tmux -L "$socket" list-panes -t work:ssh-plain -F '#{pane_id}' | head -1)
 tmux -L "$socket" set-option -p -t "$plain_ssh_pane" @ssh_host plainhost
@@ -1314,7 +1328,7 @@ exit 255
 STUB
 chmod +x "$work/stub/ssh"
 : >"$work/ssh-calls"
-if run_picker; then
+if run_actors; then
   if grep -q plainhost "$work/ssh-calls"; then
     fail "a pane ssh'd somewhere without myssh is never queried" "$(cat "$work/ssh-calls")"
   else
@@ -1325,13 +1339,13 @@ if run_picker; then
   else
     fail "while a myssh host is" "ssh calls: [$(tr '\n' '|' <"$work/ssh-calls")]"
   fi
-  if cut -f2- "$work/list" | grep -q 'waiting-old'; then
+  if [ -n "$(rows_of waiting-old)" ]; then
     pass "an unreachable host leaves the local rows in place"
   else
-    fail "an unreachable host leaves the local rows in place" "$(cut -f2- "$work/list")"
+    fail "an unreachable host leaves the local rows in place" "$(cat "$work/list")"
   fi
 else
-  fail "an unreachable host leaves the local rows in place" "fzf stub was never reached"
+  fail "an unreachable host leaves the local rows in place" "output: $(cat "$work/out" 2>/dev/null)"
 fi
 rm -f "$work/stub/ssh"
 
