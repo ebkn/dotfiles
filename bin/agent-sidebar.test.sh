@@ -91,6 +91,13 @@ tmux new-window -d -t alpha -n a-other "$IDLE"
 agent alpha:a-other waiting 300 "needs permission"
 # beta: a tab with no agent.
 tmux new-session -d -s beta -n b-main "$IDLE"
+# delta: nothing blocked, but changed more recently than anything in alpha.
+# Its newest agent is the stalled one, which the old rank (busy above stalled,
+# oldest first) put last.
+tmux new-session -d -s delta -n d-old "$IDLE"
+agent delta:d-old busy 600
+tmux new-window -d -t delta -n d-new "$IDLE"
+agent delta:d-new stalled 20
 # remote: a myssh pane connected to `box`.
 tmux new-session -d -s remote -n r-main "$IDLE"
 ssh_pane=$(pane_of remote:r-main)
@@ -120,11 +127,12 @@ attach() {
 tty_of() { tmux list-clients -F '#{client_session} #{client_tty}' | awk -v s="$1" '$1 == s { print $2 }'; }
 # shellcheck disable=SC2329 # invoked by name through wait_until
 client_count() { [ "$(tmux list-clients | wc -l)" -eq "$1" ]; }
-for s in alpha beta remote; do attach "$s"; done
-assert_status "fixture: three clients attached" 0 wait_until 10 client_count 3
+for s in alpha beta delta remote; do attach "$s"; done
+assert_status "fixture: four clients attached" 0 wait_until 10 client_count 4
 
 alpha_tty=$(tty_of alpha)
 beta_tty=$(tty_of beta)
+delta_tty=$(tty_of delta)
 remote_tty=$(tty_of remote)
 
 # Two WezTerm windows. Tab 1 carries a sidebar (pane 10) beside its real pane,
@@ -133,15 +141,20 @@ remote_tty=$(tty_of remote)
 # file here so that what --go writes to it can be read back. Titles 1 and 3 are
 # spelled as set-titles-string spells them: every pane's glyph first, and for
 # an ssh pane "≫ " and the remote's own title, glyphs included.
+# The tab bar order is the opposite of the sidebar's in both windows, so that
+# keeping it is a failure: beta (no agent) and delta (recent) come before
+# alpha (blocked), and the plain tab before the ssh tab whose host has a
+# blocked agent.
 plain_tty="$work/tty4"
 : >"$plain_tty"
 cat >"$work/wez.json" <<JSON
 [
+  {"window_id": 0, "tab_id": 2, "pane_id": 2, "title": "beta-title", "tty_name": "$beta_tty"},
+  {"window_id": 0, "tab_id": 5, "pane_id": 5, "title": "▶ 🟢delta-title", "tty_name": "$delta_tty"},
   {"window_id": 0, "tab_id": 1, "pane_id": 10, "title": "agent-sidebar", "tty_name": "/dev/null"},
   {"window_id": 0, "tab_id": 1, "pane_id": 1, "title": "🛑▶ alpha-title", "tty_name": "$alpha_tty"},
-  {"window_id": 0, "tab_id": 2, "pane_id": 2, "title": "beta-title", "tty_name": "$beta_tty"},
-  {"window_id": 1, "tab_id": 3, "pane_id": 3, "title": "≫ 🛑remote-title", "tty_name": "$remote_tty"},
-  {"window_id": 1, "tab_id": 4, "pane_id": 4, "title": "plain-title", "tty_name": "$plain_tty"}
+  {"window_id": 1, "tab_id": 4, "pane_id": 4, "title": "plain-title", "tty_name": "$plain_tty"},
+  {"window_id": 1, "tab_id": 3, "pane_id": 3, "title": "≫ 🛑remote-title", "tty_name": "$remote_tty"}
 ]
 JSON
 
@@ -158,6 +171,9 @@ shown=$(cut -f2 <<<"$plain")
 want_keys="T|1|1|$alpha_tty||||
 A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting
 A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy
+T|5|5|$delta_tty||||
+A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-new '#{window_id}')|$(pane_of delta:d-new)|stalled
+A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-old '#{window_id}')|$(pane_of delta:d-old)|busy
 T|2|2|$beta_tty||||
 H|||||||
 T|3|3|$remote_tty||||
@@ -168,7 +184,7 @@ A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$
 H|||||||
 H|||||||
 A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|busy"
-assert_eq "every tab of every window, each agent under the tab showing its session, blocked first" \
+assert_eq "every tab of every window, each agent under the tab showing its session; tabs and agents blocked first, then the most recent" \
   "$want_keys" "$keys"
 
 # The whole screen, ages masked (they move with the clock): no row indented,
@@ -177,6 +193,9 @@ pad=" " # the space an ssh label is padded with, which an editor would trim
 want_shown="▸ alpha-title
 🛑 N a-other  needs permission
 ▶ N a-main
+delta-title
+🟢 N d-new
+▶ N d-old
 beta-title
 
  remote-title${pad}
@@ -381,7 +400,7 @@ assert_status "after esc, G and k move again (rebind)" 0 wait_until 5 logged "ac
 
 # A filter typed after the filter above closed: the letters must reach the
 # query. Then, after enter left this filter, g and j move again: tab 1 at the
-# top, then its two agents, then tab 2.
+# top, then its two agents, then delta (tab 5).
 : >"$work/wez.log"
 tmux send-keys -t side / r e m o t e
 # The query as typed, not just what it matches: matching is fuzzy, so a query
@@ -393,7 +412,7 @@ assert_status "fixture: enter went to the match" 0 wait_until 5 logged "activate
 : >"$work/wez.log"
 assert_status "fixture: the list is whole again" 0 wait_until 5 showing "alpha-title"
 tmux send-keys -t side g j j j Enter
-assert_status "after enter, g and j move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 2"
+assert_status "after enter, g and j move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 5"
 
 # ctrl-c inside a filter: closes it and hands focus back, never ending fzf
 # (whose own ctrl-c would abort; the pid check below is what tells).

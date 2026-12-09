@@ -70,8 +70,18 @@ glyphs**: each agent row under it already shows its own, and the tab bar keeps
 the summary. They are stripped by their exact spelling (`bare_title`), so a
 glyph added to `agent-state.sh` has to be added there too; one that is not
 shows up in front of the tab's name, and nothing else breaks. Rows come from
-`tmux-agents --actors`: the same ranking, glyphs and blocked set as
-`prefix + a`, laid out by tab.
+`tmux-agents --actors`: the same glyphs and blocked set as `prefix + a`, laid
+out by tab.
+
+**Order: blocked first, then the most recently changed.** Blocked rows are the
+ones worth going to; after them, the work you were just in. Agents are ordered
+that way within their group, and tabs within their window by their best agent;
+a tab with no agent goes last, in tab bar order. An ssh tab has no local
+agents, so it is ranked by the agents on its host. "Changed" is `@claude_since`,
+the time of the last state change, read from the `since` and `blocked` fields
+`--actors` carries for this purpose: parsing them back out of the age or the
+glyph, or keeping a copy of `BLOCKED_STATES`, would drift. Groups do not move:
+windows in their own order, then hosts, then agents no tab shows.
 
 **An ssh tab is drawn as the tab bar draws it**: purple on purple
 (wezterm.lua's `SSH_TAB_ACTIVE`), padded by a space, with the `≫` dropped
