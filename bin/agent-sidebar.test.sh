@@ -7,8 +7,10 @@
 #
 #   * which tab an agent sits under. The join is WezTerm pane tty → tmux client
 #     → session; get it wrong and an agent shows under a neighbour, or nowhere.
+#     A remote agent sits under the ssh tab whose title names a window of its
+#     session, and only when exactly one session on that host has one.
 #   * that nothing running is hidden: an agent in a session no tab shows, and
-#     an agent on a remote host, still get a row.
+#     a remote agent no ssh tab is matched to, still get a row.
 #   * the order: blocked first, then the most recently changed, for agents
 #     inside a tab and for tabs inside a window (by their newest agent), with
 #     agent-less tabs last in tab bar order.
@@ -74,14 +76,18 @@ STUB
 # local ones are; then two with no directory, which tmux leaves empty when it
 # cannot tell: each is a row of its own, never one bundle of "no directory".
 # other-sess is shown by no tab, so its agent stays under the host heading.
+# The rows are a file the stub prints, so a case can add to them.
 now=$(date +%s)
+remote_rows="$work/remote.rows"
+printf 'box\tremote-sess\t@9\t%%9\tremote-title\tasking\t%s\twhich one?\t\t\t/srv/work\n' "$((now - 30))" >"$remote_rows"
+printf 'box\tother-sess\t@13\t%%13\tfar-win\tbusy\t%s\t\t\t\t/srv/far\n' "$((now - 45))" >>"$remote_rows"
+printf 'box\tremote-sess\t@10\t%%10\tremote-twin\tbusy\t%s\t\t\t\t/srv/work\n' "$((now - 60))" >>"$remote_rows"
+printf 'box\tremote-sess\t@11\t%%11\tremote-a\tbusy\t%s\t\t\t\t\n' "$((now - 90))" >>"$remote_rows"
+printf 'box\tremote-sess\t@12\t%%12\tremote-b\tstalled\t%s\t\t\t\t\n' "$((now - 3 * 86400 - 7200))" >>"$remote_rows"
+cp "$remote_rows" "$remote_rows.orig"
 cat >"$bin/ssh" <<STUB
 #!/bin/sh
-printf 'box\tremote-sess\t@9\t%%9\tremote-title\tasking\t$((now - 30))\twhich one?\t\t\t/srv/work\n'
-printf 'box\tother-sess\t@13\t%%13\tfar-win\tbusy\t$((now - 45))\t\t\t\t/srv/far\n'
-printf 'box\tremote-sess\t@10\t%%10\tremote-twin\tbusy\t$((now - 60))\t\t\t\t/srv/work\n'
-printf 'box\tremote-sess\t@11\t%%11\tremote-a\tbusy\t$((now - 90))\t\t\t\t\n'
-printf 'box\tremote-sess\t@12\t%%12\tremote-b\tstalled\t$((now - 3 * 86400 - 7200))\t\t\t\t\n'
+cat "$remote_rows"
 STUB
 chmod +x "$bin/wezterm" "$bin/ssh"
 export PATH="$bin:$PATH"
@@ -361,6 +367,51 @@ out=$(AGENT_SIDEBAR_TAB=2 agent-sidebar --rows)
 assert_contains "with no snapshot at all, a held lock does not leave the list empty" "$out" "beta-title"
 assert_status "and the unlocked build does not release the holder's lock" 0 test -d "$lock"
 rm -rf "$lock"
+
+# --- which ssh tab a remote session belongs to --------------------------------
+
+# The tab is matched by its ssh pane title naming a remote window with an agent
+# in it. Each case below breaks or tests that match, rebuilding the list.
+remote_shown() {
+  rm -f "$snap"
+  agent-sidebar --rows | strip | cut -f2 | sed -E 's/ *[0-9]+[smhd] / N /'
+}
+# The rows under a heading or tab, up to the next blank row.
+under() { awk -v h="$1" '$0 == h { on = 1; next } on && $0 == "" { exit } on' <<<"$2"; }
+box_all="🛑 N remote-title +1  which one?
+▶ N far-win
+▶ N remote-a
+🟢 N remote-b"
+
+# The remote window in view has no agent: nothing names a session, so the tab
+# lists none, and none is guessed for it.
+tmux select-pane -t "$ssh_pane" -T "🟢remote-idle"
+out=$(remote_shown)
+assert_eq "an ssh tab whose remote window has no agent lists no agents" \
+  "" "$(under " remote-title " "$out")"
+assert_eq "and its session's agents stay under the host" "$box_all" "$(under " ≫ box " "$out")"
+tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
+
+# Two sessions with an agent in a window of that name: either could be the one
+# in view, so the tab takes neither.
+printf 'box\ttwin-sess\t@14\t%%14\tremote-title\tbusy\t%s\t\t\t\t/srv/twin\n' "$((now - 50))" >>"$remote_rows"
+out=$(remote_shown)
+assert_eq "an ssh tab whose window name two remote sessions share lists no agents" \
+  "" "$(under " remote-title " "$out")"
+assert_contains "and both sessions stay under the host" "$(under " ≫ box " "$out")" "▶ N remote-title"
+cp "$remote_rows.orig" "$remote_rows"
+
+# A window of that name on another host is not a rival: the tab is connected
+# to box, so only box is asked.
+printf 'yonder\tfar-sess\t@15\t%%15\tremote-title\tbusy\t%s\t\t\t\t/srv/yonder\n' "$((now - 50))" >>"$remote_rows"
+out=$(remote_shown)
+assert_eq "a same-named window on another host does not unmatch the tab" \
+  "🛑 N remote-title +1  which one?
+▶ N remote-a
+🟢 N remote-b" "$(under " remote-title " "$out")"
+assert_eq "and that host keeps its own agent" "▶ N remote-title" "$(under " ≫ yonder " "$out")"
+cp "$remote_rows.orig" "$remote_rows"
+rm -f "$snap"
 
 # --- enter -------------------------------------------------------------------
 
