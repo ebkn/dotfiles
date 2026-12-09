@@ -902,6 +902,20 @@ else
   fail "tmux's own split, focus, resize and kill-pane keys are unbound" "still bound:$still_bound"
 fi
 
+# The URL picker's key must be one nothing else here wants. tmux-fzf-url binds
+# it when tpm runs at the end of the config, so a clash is decided silently in
+# the plugin's favour: `prefix + b` once opened "no urls found" instead of the
+# agent sidebar. This server's tpm is a no-op, so every key in the column above
+# is the config's own (or tmux's), and tpm's own I / U / M-u are added by hand.
+url_key=$(tmux -L "$socket" show-options -gv @fzf-url-bind 2>/dev/null)
+if [ -z "$url_key" ]; then
+  fail "the URL picker's key collides with no other binding" "@fzf-url-bind is not set"
+elif printf '%s\nI\nU\nM-u\n' "$prefix_key_column" | grep -qxF -- "$url_key"; then
+  fail "the URL picker's key collides with no other binding" "prefix + $url_key is already bound"
+else
+  pass "the URL picker's key collides with no other binding (prefix + $url_key)"
+fi
+
 # The root x that keeps tmux 3.8's choose-tree x from killing the server
 # (bin/tmux-session-swap.md). Both halves fail quietly: without the tree half
 # x is choose-tree's own again, and the crash is back; without the else half
