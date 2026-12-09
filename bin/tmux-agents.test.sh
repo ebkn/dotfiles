@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# Tests for bin/tmux-agents — the prefix + a picker.
+# Tests for bin/tmux-agents — the agent listing (--actors, read by the
+# sidebar), its correction written back onto the panes (--sync), and prefix + A
+# (--answer-first).
 #
-# The script is two halves: collect pane options from tmux, then rank and render
-# them. The second half is what has logic worth pinning, and every mistake in it
-# is quiet — the popup still opens and still shows a list, just the wrong one:
+# The listing is two halves: collect pane options from tmux, then rank and
+# render them. The second half is what has logic worth pinning, and every
+# mistake in it is quiet — the sidebar still shows a list, just the wrong one:
 #
-#   * rank order. Sessions blocked on a human must come first; that is the whole
-#     reason the list is sorted rather than left in tmux's order. Get it wrong
-#     and the one waiting for you is below the fold.
+#   * rank order. Sessions blocked on a human must come first; prefix + A
+#     answers the first one, so get it wrong and the key opens the wrong agent.
 #   * the age sort inside a rank, which is what floats the longest-untouched
 #     session to the top.
 #   * excluding `_*` sessions, i.e. the popups this repo opens. Without it the
-#     picker lists itself.
-#   * the glyphs and their spacing. Each emoji glyph is two cells and the narrow
-#     ▶ is padded to two, so the columns after it line up. agent-state.sh has to
+#     answer view lists itself.
+#   * the glyphs and their padding. Each emoji glyph is two cells and the narrow
+#     ▶ is padded to two, so a reader's columns line up. agent-state.sh has to
 #     agree with this, and nothing enforces that but a test on each side.
 #
 # No seam is added to the script for this. It reads panes from a real tmux
-# server, which a throwaway one provides, and it hands the finished list to fzf
-# on stdin — so a stub `fzf` that copies stdin out and exits non-zero captures
-# exactly what the user would have seen, and makes the script exit before the
-# jump. Nothing is stubbed that the script actually owns.
+# server, which a throwaway one provides; `claude`, `ssh` and the hook are
+# stubbed as programs on PATH or under a fixture $HOME. Nothing is stubbed that
+# the script actually owns.
 #
 # Requires tmux; fails rather than skips without it.
 #
@@ -74,15 +74,6 @@ fail() {
 pass() { printf 'ok   %s\n' "$1"; }
 
 mkdir -p "$work/stub"
-# Stands in for the picker. Copies the rendered list out and exits 1, which is
-# the same thing fzf does when the user presses Escape -- so tmux-agents takes
-# its `|| exit 0` path and never reaches the jump.
-cat >"$work/stub/fzf" <<STUB
-#!/bin/sh
-cat >"$work/list"
-exit 1
-STUB
-chmod +x "$work/stub/fzf"
 
 now=$(date +%s)
 
@@ -150,16 +141,6 @@ fresh_server() {
 
 fresh_server
 
-run_picker() {
-  rm -f "$work/list"
-  tmux -L "$socket" run-shell "cd $PWD && PATH=$work/stub:$PWD/bin:\$PATH tmux-agents >$work/out 2>&1"
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    [ -f "$work/list" ] && return 0
-    sleep 0.2
-  done
-  return 1
-}
-
 # run_actors — the listing as its reader gets it: `tmux-agents --actors`, one
 # row per actor, as tab-separated fields (tmux-agents.md, `--actors`). Through
 # run-shell, which returns once the script has exited, so the file is complete
@@ -214,7 +195,7 @@ fi
 # --- ranking -----------------------------------------------------------------
 
 # Every state blocked on the human -- asking, waiting and needs_input -- shares
-# the top rank, and within it the one blocked longest comes first: ctrl-o
+# the top rank, and within it the one blocked longest comes first: prefix + A
 # answers all three where you are, so none of them is "somewhere you have to
 # go" any more. Then busy, oldest first; then everything else.
 expected_order='waiting-old
@@ -512,11 +493,10 @@ fresh_server
 # The pane options are transitions reported by hooks, and three transitions have
 # no hook at all: a permission prompt being answered, a dialog being dismissed,
 # and a turn being interrupted. So the options go stale in exactly the cases
-# this list exists to show, and `tmux-agents --rows` -- what the picker reloads
-# itself from -- merges in what `claude agents --json` says.
-#
-# These drive that mode directly. It runs the same render as the picker, so what
-# it prints is what a refreshed picker shows, and the fzf stub is not involved.
+# this list exists to show, and correct_rows merges in what `claude agents
+# --json` says. --sync writes that correction back onto the panes, which is
+# where these fixtures are checked, below; prefix + A picks from it, further
+# down.
 
 # A stub `claude`, because the real one would answer about the sessions this
 # developer has open, which are not the fixtures.
@@ -593,223 +573,10 @@ add_bound_pane corr-shellbusy busy "" sid-shellbusy
 add_bound_pane corr-blankbusy "" "" sid-blankbusy
 add_bound_pane corr-newbusy compacting "" sid-newbusy
 
-run_rows() {
-  rm -f "$work/rows"
-  tmux -L "$socket" run-shell \
-    "cd $PWD && PATH=$work/stub:$PWD/bin:\$PATH tmux-agents --rows >$work/rows 2>$work/rows.err"
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    [ -s "$work/rows" ] && return 0
-    sleep 0.2
-  done
-  return 1
-}
-
-row_of() { grep -F "$1" "$work/rows" | head -1 | cut -f2-; }
-rows_for() { grep -cF "$1" "$work/rows"; }
-
-stub_claude '[{"sessionId":"sid-stale","status":"busy"},
-              {"sessionId":"sid-needs","status":"busy"},
-              {"sessionId":"sid-asking","status":"busy"},
-              {"sessionId":"sid-late","status":"waiting","waitingFor":"permission prompt"},
-              {"sessionId":"sid-unknown","status":"teleporting"},
-              {"sessionId":"sid-shell","status":"shell"},
-              {"sessionId":"sid-idle","status":"idle"},
-              {"sessionId":"sid-running","status":"busy"},
-              {"sessionId":"sid-shellbusy","status":"shell"},
-              {"sessionId":"sid-blankbusy","status":"busy"},
-              {"sessionId":"sid-newbusy","status":"busy"}]'
-
-if ! run_rows; then
-  fail "--rows produces a list" "stderr: $(cat "$work/rows.err" 2>/dev/null)"
-else
-  # The reported symptom: approving a long command leaves 🛑 up for as long as
-  # the command runs, because the only hook that would clear it fires when the
-  # tool finishes.
-  case "$(row_of corr-stale)" in
-    '▶ '*) pass "a session the CLI calls busy loses its stale 🛑" ;;
-    *) fail "a session the CLI calls busy loses its stale 🛑" "row: $(row_of corr-stale)" ;;
-  esac
-  if [ "$(rows_for corr-stale)" = 1 ]; then
-    pass "the contradicted per-actor listing is dropped, not re-rendered"
-  else
-    fail "the contradicted per-actor listing is dropped, not re-rendered" \
-      "$(rows_for corr-stale) rows for one pane"
-  fi
-
-  case "$(row_of corr-needs)" in
-    '▶ '*) pass "needs_input counts as blocked when deciding to correct" ;;
-    *) fail "needs_input counts as blocked when deciding to correct" "row: $(row_of corr-needs)" ;;
-  esac
-  case "$(row_of corr-asking)" in
-    '▶ '*) pass "asking counts as blocked when deciding to correct" ;;
-    *) fail "asking counts as blocked when deciding to correct" "row: $(row_of corr-asking)" ;;
-  esac
-
-  # The other direction: the Notification that publishes 🛑 is 6s behind the
-  # dialog, and the CLI is not.
-  case "$(row_of corr-late)" in
-    '🛑'*'permission prompt'*) pass "a dialog the hooks have not reported yet shows as blocked" ;;
-    *) fail "a dialog the hooks have not reported yet shows as blocked" "row: $(row_of corr-late)" ;;
-  esac
-
-  # A status this script has never heard of is left alone rather than guessed
-  # at. The vocabulary belongs to the CLI, and mapping an unknown one onto a
-  # glyph would invent a state.
-  case "$(row_of corr-unknown)" in
-    '🛑'*) pass "an unrecognised status leaves the row alone" ;;
-    *) fail "an unrecognised status leaves the row alone" "row: $(row_of corr-unknown)" ;;
-  esac
-
-  # `shell` is the fourth value the CLI publishes, and leaving it unrecognised
-  # left a pane stuck red with no way back: the poller is the only thing that can
-  # clear a state no hook reports, and it declined to. It is not a guess -- the
-  # CLI derives it as `status === "idle" && <in a shell> ? "shell" : status`, so
-  # it is idle with the user at a shell, and idle already means "not blocked".
-  # Read out of the installed bundle (2.1.284), which is why the value is pinned
-  # here rather than left to a comment.
-  # The glyph is named rather than "anything but red", as the two cases above name
-  # theirs: `shell` refines idle, so the row must land on stalled's 🟢 and not on
-  # busy's ▶. A catch-all here passed a mutation mapping shell onto busy, which
-  # only the pane-option case below caught -- and that goes through the hook's own
-  # glyph_of, not the awk that renders this row.
-  case "$(row_of corr-shell)" in
-    '🟢'*) pass "a shell status renders as stalled, the idle it refines" ;;
-    '') fail "a shell status renders as stalled, the idle it refines" "the row disappeared" ;;
-    *) fail "a shell status renders as stalled, the idle it refines" \
-      "row: $(row_of corr-shell)" ;;
-  esac
-
-  # The glyph is named in both: the pre-existing rule left these rows alone as
-  # "both unblocked", so the hook's glyph surviving is the regression.
-  case "$(row_of corr-idle)" in
-    '🟢'*) pass "a session the CLI calls idle loses its stale ▶" ;;
-    *) fail "a session the CLI calls idle loses its stale ▶" "row: $(row_of corr-idle)" ;;
-  esac
-  if [ "$(rows_for corr-idle)" = 1 ]; then
-    pass "the interrupted subagent's ▶ row is dropped with the listing"
-  else
-    fail "the interrupted subagent's ▶ row is dropped with the listing" \
-      "$(rows_for corr-idle) rows: $(grep -F corr-idle "$work/rows" | cut -f2- | tr '\n' '|')"
-  fi
-  case "$(row_of corr-running)" in
-    '▶ '*) pass "a session the CLI calls busy loses its stale 🟢" ;;
-    *) fail "a session the CLI calls busy loses its stale 🟢" "row: $(row_of corr-running)" ;;
-  esac
-  case "$(row_of corr-shellbusy)" in
-    '🟢'*) pass "a busy pane whose session is at a shell goes green" ;;
-    *) fail "a busy pane whose session is at a shell goes green" "row: $(row_of corr-shellbusy)" ;;
-  esac
-  if [ "$(rows_for corr-blankbusy)" = 0 ]; then
-    pass "a blank pane on a running session gets no row"
-  else
-    fail "a blank pane on a running session gets no row" "row: $(row_of corr-blankbusy)"
-  fi
-  case "$(row_of corr-newbusy)" in
-    '🟢'*) pass "a hook state this script does not know is not corrected to running" ;;
-    *) fail "a hook state this script does not know is not corrected to running" \
-      "row: $(row_of corr-newbusy)" ;;
-  esac
-
-  # A session that started before the binding existed has no id, and must stay
-  # visible on what the hooks know rather than being treated as unknown.
-  case "$(row_of corr-nobind)" in
-    '🛑'*) pass "a pane with no session id keeps its hook state" ;;
-    *) fail "a pane with no session id keeps its hook state" "row: $(row_of corr-nobind)" ;;
-  esac
-
-  case "$(row_of corr-gone)" in
-    '🛑'*) pass "a session the CLI does not list keeps its hook state" ;;
-    *) fail "a session the CLI does not list keeps its hook state" "row: $(row_of corr-gone)" ;;
-  esac
-fi
-
-# A CLI that cannot answer degrades to the hook state. An indicator that
-# vanishes when a CLI changes is worse than one that is late, and this is the
-# path a future rename of `claude agents --json` would take.
-stub_claude fail
-if ! run_rows; then
-  fail "--rows survives a CLI that fails" "stderr: $(cat "$work/rows.err" 2>/dev/null)"
-else
-  case "$(row_of corr-late)" in
-    '▶ '*) pass "a failing CLI leaves every row as the hooks published it" ;;
-    *) fail "a failing CLI leaves every row as the hooks published it" "row: $(row_of corr-late)" ;;
-  esac
-fi
-
-# The quieter break: a CLI that exits 0 with something that is not JSON -- a
-# changed output format, a warning on stdout. jq failing must degrade the same
-# way, not turn into an empty correction map that the awk then applies.
-stub_claude 'Warning: agents is now "claude sessions" {'
-if ! run_rows; then
-  fail "--rows survives a CLI that answers with non-JSON" "stderr: $(cat "$work/rows.err" 2>/dev/null)"
-else
-  case "$(row_of corr-late)" in
-    '▶ '*) pass "non-JSON from the CLI leaves the rows as the hooks published them" ;;
-    *) fail "non-JSON from the CLI leaves the rows as the hooks published them" "row: $(row_of corr-late)" ;;
-  esac
-fi
-
-# When the two sides AGREE that a session is blocked, the hook's data is kept
-# whole: its note names the tool, and its per-actor listing names which
-# subagent is blocked -- the CLI knows neither. A correction that rewrote every
-# bound row would replace both with the CLI's vaguer waitingFor.
-add_bound_pane corr-agree waiting "Bash: rm -rf build" sid-agree
-agree_pane=$(tmux -L "$socket" list-panes -t work:corr-agree -F '#{pane_id}' | head -1)
-tmux -L "$socket" set-option -p -t "$agree_pane" @claude_agents \
-  "waiting${US}${now}${US}Explore${US}Bash: rm -rf build${RS}busy${US}${now}${US}${US}${RS}"
-# A state the hooks never published before, on a pane of its own: the list must
-# show it rather than drop the pane, since a new state is still an agent.
-add_bound_pane corr-newstate teleporting "" ""
-stub_claude '[{"sessionId":"sid-agree","status":"waiting","waitingFor":"permission prompt"}]'
-if ! run_rows; then
-  fail "--rows produces a list (agreement case)" "stderr: $(cat "$work/rows.err" 2>/dev/null)"
-else
-  case "$(grep -F 'corr-agree [Explore]' "$work/rows" | head -1 | cut -f2-)" in
-    '🛑'*'Bash: rm -rf build'*) pass "agreement keeps the hook's note and per-actor rows" ;;
-    *) fail "agreement keeps the hook's note and per-actor rows" "rows: $(grep -F corr-agree "$work/rows" | cut -f2- | tr '\n' '|')" ;;
-  esac
-  if grep -F corr-agree "$work/rows" | grep -qF 'permission prompt'; then
-    fail "and does not replace it with the CLI's waitingFor" "$(grep -F corr-agree "$work/rows" | cut -f2-)"
-  else
-    pass "and does not replace it with the CLI's waitingFor"
-  fi
-  if [ "$(rows_for corr-newstate)" -ge 1 ]; then
-    pass "a state the script does not know is still listed"
-  else
-    fail "a state the script does not know is still listed" "no row for corr-newstate"
-  fi
-fi
-tmux -L "$socket" kill-window -t work:corr-agree 2>/dev/null
-tmux -L "$socket" kill-window -t work:corr-newstate 2>/dev/null
-
-# The picker's FIRST list comes from the pane options alone: `claude agents
-# --json` costs ~140ms, the whole latency budget before the popup paints, so it
-# is paid on the first refresh instead. Bound panes exist at this point, so a
-# picker that corrected up front would have every reason to call the CLI -- and
-# the stub fzf exits before any refresh could, so any call here is the first
-# list's.
-cat >"$work/stub/claude" <<STUB
-#!/bin/sh
-echo called >>"$work/claude-first.log"
-echo '[]'
-STUB
-chmod +x "$work/stub/claude"
-rm -f "$work/claude-first.log"
-if run_picker; then
-  if [ -s "$work/claude-first.log" ]; then
-    fail "the first list is drawn without running the CLI" \
-      "$(wc -l <"$work/claude-first.log" | tr -d ' ') call(s)"
-  else
-    pass "the first list is drawn without running the CLI"
-  fi
-else
-  fail "the first list is drawn without running the CLI" "fzf stub was never reached"
-fi
-
 # --- the same correction, written back onto the panes -------------------------
 
-# --rows fixes the picker and nothing else: the WezTerm tab glyph is read from
-# @claude_glyph by set-titles-string, so it stays wrong until something writes
+# The WezTerm tab glyph and the sidebar are read from the pane options --
+# @claude_glyph by set-titles-string -- so they stay wrong until something writes
 # the option. --sync is that something, run from launchd, and it applies the
 # SAME rule -- which is why it is a mode of this script rather than a second one
 # that would drift from it.
@@ -830,7 +597,7 @@ add_bound_pane corr-blank "" "" sid-blank
 # --sync calls the hook at $HOME/.claude/hooks/agent-state.sh, so the fixture is
 # a $HOME rather than a variable pointing the script somewhere else: the script
 # keeps no seam that exists only for this test, which is the same rule that kept
-# fzf and ssh stubbed as programs on PATH.
+# claude and ssh stubbed as programs on PATH.
 mkdir -p "$work/home/.claude/hooks"
 ln -sf "$PWD/root/.claude/hooks/agent-state.sh" "$work/home/.claude/hooks/agent-state.sh"
 
@@ -917,7 +684,7 @@ else
       "state: [$(opt_of corr-late @claude_state)] note: [$(opt_of corr-late @claude_note)]"
   fi
 
-  # The pane, not just the picker's view: `shell` is where the poller is the only
+  # On the pane itself: `shell` is where the poller is the only
   # thing that could ever clear the glyph, since no hook reports the transition
   # into it either.
   if [ "$(opt_of corr-shell @claude_state)" = stalled ]; then
@@ -987,10 +754,8 @@ else
 fi
 
 # The per-actor listing has to be corrected on the pane too, not just the
-# aggregate. `--rows` drops a contradicted listing rather than re-rendering it,
-# but that is the picker's own view; the option left on the pane is what the NEXT
-# reader sees -- another picker, a refresh, `prefix + A` counting reds off the tab
-# titles. A pane whose @claude_state says busy while @claude_agents still holds a
+# aggregate. The option left on the pane is what the NEXT reader sees -- the
+# sidebar on its next tick, `prefix + A` counting reds off the tab titles. A pane whose @claude_state says busy while @claude_agents still holds a
 # waiting record is a pane that goes red again the moment anything expands the
 # listing, and nothing here noticed that until this case.
 #
@@ -1072,7 +837,7 @@ run_sync
 # tmux client with neither prints every control character in a -F format as `_`
 # -- the TAB separators included. The whole listing then parses as one field per
 # row, no pane appears bound to a session, and the tick returns early having
-# corrected nothing: green picker, red tab, exit 0, empty log.
+# corrected nothing: green list, red tab, exit 0, empty log.
 #
 # BOTH have to be missing, which is why every case above is blind to it: a
 # client that finds $TMUX set assumes UTF-8 whatever the locale says, and
@@ -1147,7 +912,7 @@ rm -f "$work/stub/ssh"
 tmux -L "$socket" kill-window -t work:sync-ssh 2>/dev/null
 
 # A CLI that cannot answer must leave every pane exactly as it is, for the same
-# reason --rows degrades to the hook state: an indicator that vanishes when a
+# reason the listing degrades to the hook state: an indicator that vanishes when a
 # CLI is renamed is worse than one that is late.
 stub_claude fail
 before=$(tmux -L "$socket" list-panes -a -F '#{pane_id} #{@claude_state}')
@@ -1313,19 +1078,6 @@ else
   fail "the remote path produces a list" "output: $(cat "$work/out" 2>/dev/null)"
 fi
 
-# --rows is what the picker shows from its first refresh on: `start:reload`
-# replaces the first list almost at once. It has to carry the remote rows too,
-# or remote agents appear for a moment and vanish -- with every case above,
-# which reads only that first list, still green.
-if run_rows; then
-  case "$(grep 'remote-win' "$work/rows" | cut -f2-)" in
-    *bakery*) pass "the refreshed list keeps the remote rows" ;;
-    *) fail "the refreshed list keeps the remote rows" "rows: $(cut -f2- "$work/rows" | tr '\n' '|')" ;;
-  esac
-else
-  fail "the refreshed list keeps the remote rows" "--rows produced nothing: $(cat "$work/rows.err" 2>/dev/null)"
-fi
-
 # The `-u` on the remote command, which the stub above cannot see: it never runs
 # the remote tmux, so dropping the flag passed every case. An ssh exec is the
 # other place the launchd bug lives -- sshd starts the command with no $TMUX,
@@ -1391,154 +1143,19 @@ else
 fi
 rm -f "$work/stub/ssh"
 
-# --- what the picked row turns into -------------------------------------------
-
-fresh_server
-
-# fzf runs with --expect=ctrl-o, which prints the key that closed the picker on
-# its own first line -- EMPTY for a plain enter. Everything after that line is
-# the row, and the hidden first field of the row is the jump key. Misread that
-# by one line and the jump silently targets nothing: the popup closes and the
-# tab does not change, which looks like tmux having ignored the key.
-#
-# The observable end of the jump is `select-pane`, so the fixture puts the agent
-# in a window's SECOND pane -- if the row were misparsed, the active pane would
-# stay where tmux put it.
-tmux -L "$socket" new-window -t work -n pick-me "$IDLE"
-tmux -L "$socket" split-window -t "work:pick-me" "$IDLE"
-picked_pane=$(tmux -L "$socket" list-panes -t "work:pick-me" -F '#{pane_id}' | tail -1)
-other_pane=$(tmux -L "$socket" list-panes -t "work:pick-me" -F '#{pane_id}' | head -1)
-tmux -L "$socket" set-option -p -t "$picked_pane" @claude_state asking
-tmux -L "$socket" set-option -p -t "$picked_pane" @claude_since "$now"
-
-# select-pane back to the first one, so the assertion cannot pass by accident.
-select_first() { tmux -L "$socket" select-pane -t "$other_pane"; }
-active_pane() { tmux -L "$socket" display-message -p -t "work:pick-me" '#{pane_id}'; }
-
-# A picker that behaves like fzf closing on a key: the expect line, then the row.
-stub_pick() {
-  cat >"$work/stub/fzf" <<STUB
-#!/bin/sh
-row=\$(grep pick-me)
-printf '%s\n%s\n' "$1" "\$row"
-exit 0
-STUB
-  chmod +x "$work/stub/fzf"
-}
-
-run_pick() {
-  select_first
-  tmux -L "$socket" run-shell "cd $PWD && PATH=$work/stub:$PWD/bin:\$PATH tmux-agents >$work/out 2>&1"
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    [ "$(active_pane)" = "$picked_pane" ] && return 0
-    sleep 0.2
-  done
-  return 1
-}
-
-# enter raises the agent's WezTerm tab, and does NOTHING when there is no such
-# tab to raise -- a picker run on an ssh host can never reach the WezTerm in
-# front of you, and repointing the tab you are sitting in (which is what the old
-# `switch-client` fallback did) is both not what enter means and the two-clients-
-# on-one-session state bin/tmux-session-swap exists to prevent. prefix + w is the
-# key for that. Nothing here can raise a tab, so nothing may move: in particular
-# select-pane must not run, since that would reach into the agent's window.
-#
-# No client shows the agent's window on this throwaway server, so this is the
-# "nothing is showing that window" refusal -- the "no WezTerm tab" one, with a
-# client but no tab, is driven through the real fzf further down. The refusal
-# is waited for in the server's command log, so the case cannot pass for a
-# script that died before deciding anything.
-nothing_said() {
-  tmux -L "$socket" show-messages 2>/dev/null | grep -F 'display-message' |
-    grep -cF 'nothing is showing that window' || true
-}
-said_before=$(nothing_said)
-stub_pick ''
-select_first
-tmux -L "$socket" run-shell "cd $PWD && PATH=$work/stub:$PWD/bin:\$PATH tmux-agents >$work/out 2>&1"
-for _ in $(seq 1 100); do
-  [ "$(nothing_said)" -gt "$said_before" ] && break
-  sleep 0.05
-done
-if [ "$(nothing_said)" -gt "$said_before" ]; then
-  pass "enter on a window no client shows says so"
-else
-  fail "enter on a window no client shows says so" "$(cat "$work/out" 2>/dev/null)"
-fi
-if [ "$(active_pane)" = "$other_pane" ]; then
-  pass "enter on a window no client shows leaves the agent's window alone"
-else
-  fail "enter on a window no client shows leaves the agent's window alone" \
-    "active pane moved to $(active_pane)" "$(cat "$work/out" 2>/dev/null)"
-fi
-
-# ctrl-o needs a client to open a popup on, and a throwaway server has none.
-# Refusing must then do NOTHING -- in particular it must not fall back to the
-# jump. The two keys mean different things, and a ctrl-o that quietly moved you
-# to another tab is worse than one that does not fire.
-stub_pick 'ctrl-o'
-select_first
-# No wait after it: run-shell without -b returns only once tmux-agents has
-# exited, and a jump is a select-pane it would have made before that. (The one
-# thing it starts in the background is the view, which needs a client.)
-tmux -L "$socket" run-shell "cd $PWD && PATH=$work/stub:$PWD/bin:\$PATH tmux-agents >$work/out 2>&1"
-if [ "$(active_pane)" = "$other_pane" ]; then
-  pass "a refused ctrl-o does not jump"
-else
-  fail "a refused ctrl-o does not jump" \
-    "active pane moved to $(active_pane)" "$(cat "$work/out" 2>/dev/null)"
-fi
-if tmux -L "$socket" list-sessions -F '#{session_name}' | grep -q '^_agent_'; then
-  fail "no mirror session is created when the view is refused" \
-    "$(tmux -L "$socket" list-sessions -F '#{session_name}')"
-else
-  pass "no mirror session is created when the view is refused"
-fi
-
-# Restore the picker stub the sections below expect.
-cat >"$work/stub/fzf" <<STUB
-#!/bin/sh
-cat >"$work/list"
-exit 1
-STUB
-chmod +x "$work/stub/fzf"
-
-# --- the empty case ----------------------------------------------------------
-
-# It must not exit instantly: in a popup that reads as a crash rather than as
-# "nothing to show". With no tty it prints the message and returns.
 fresh_server bare
-rm -f "$work/list"
-tmux -L "$socket" run-shell "cd $PWD && PATH=$work/stub:$PWD/bin:\$PATH tmux-agents >$work/empty 2>&1"
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  grep -q 'no Claude agents' "$work/empty" 2>/dev/null && break
-  sleep 0.2
-done
-if grep -q 'no Claude agents running' "$work/empty" 2>/dev/null; then
-  pass "says so when nothing is running, instead of an empty picker"
-else
-  fail "says so when nothing is running, instead of an empty picker" "$(cat "$work/empty" 2>/dev/null)"
-fi
-if [ -f "$work/list" ]; then
-  fail "does not open the picker when there is nothing to pick" "fzf was still called"
-else
-  pass "does not open the picker when there is nothing to pick"
-fi
 
-# --- ctrl-o against a real client ---------------------------------------------
+# --- prefix + A against a real client ------------------------------------------
 
-# The two things this section pins are the two that were reported broken by eye
-# before they were covered, and neither is reachable without an attached client:
-# opening the view needs display-popup, and display-popup needs a client.
-#
-#   * ctrl-o on a session that is NOT blocked must not attach anything. The
-#     picker with no client refuses for a different reason (there is nowhere to
-#     put a popup), so the case above cannot tell a working gate from a missing
-#     one.
-#   * the view must be INSET. Sized to the terminal it is indistinguishable from
-#     having jumped — "the whole screen changed" — which is a regression a
-#     percentage geometry cannot express and only a measurement catches.
+# prefix + A opens the answer view on the first blocked agent with no list in
+# between, so the only thing standing between the key and the wrong agent is
+# the loop that chooses the row. Every way that can be wrong is silent: choose a
+# busy row and the view opens on an agent that is not blocked, choose none and
+# the key is dead, choose a remote one and display-popup is handed a window id
+# from another server. So the assertions are on WHICH window the mirror is
+# showing, never merely that one exists. None of it is reachable without an
+# attached client: opening the view needs display-popup, and display-popup
+# needs a client.
 #
 # The client is a pty from script(1), whose argument order differs between BSD
 # and GNU; both spellings are tried. Inside the popup tmux sets $TMUX, so a bare
@@ -1621,32 +1238,11 @@ for _ in 1 2; do
 done
 
 if [ -z "$client" ]; then
-  fail "a pty client can be attached for the ctrl-o cases" \
+  fail "a pty client can be attached for the prefix + A cases" \
     "script(1) produced no client; the cases below are untested" \
     "script output: [$(tr -d '\r' <"$work/pty.log" 2>/dev/null | head -3 | tr '\n' '|')]" \
     "sessions: $(tmux -L "$socket" list-sessions -F '#{session_name}' 2>&1 | tr '\n' ' ')"
 else
-  # Picks the row whose window name is in $PICK and reports it as chosen with
-  # ctrl-o, which is what --expect prints on its own first line.
-  cat >"$work/stub/fzf" <<STUB
-#!/bin/sh
-cat >"$work/list"
-printf 'ctrl-o\n%s\n' "\$(grep \$PICK "$work/list")"
-exit 0
-STUB
-  chmod +x "$work/stub/fzf"
-
-  # No sleep after the key. display-popup run from the command line returns only
-  # once the popup's command has exited (measured on 3.7c: a 1.5s command held
-  # it 1.6s), so tmux-agents is done when this returns and the next press finds
-  # no popup open -- which matters, because a second display-popup on a client
-  # that shows one is dropped without a word. What is NOT done on return is a
-  # view tmux-agents started with `run-shell -b`; a case asserting that no view
-  # opened has to allow for that itself (no_view_after).
-  press_ctrl_o() {
-    tmux -L "$socket" display-popup -c "$client" -E -w 60 -h 20 \
-      "sh -c 'PICK=$1 PATH=$work/stub:$PWD/bin:\$PATH tmux-agents >$work/out 2>&1'"
-  }
   # What the key said, read out of the server's command log -- which records
   # every command with its arguments, `display-message "..."` included. This is
   # the only observable the refusals have: msg() writes to a status line that
@@ -1664,9 +1260,7 @@ STUB
   # cases refuse with the same sentence, so the second was satisfied by the
   # first one's line whether or not its own run got as far as deciding. What it
   # settles is WHICH branch ran, and an absence the script would have produced
-  # before logging. It does not settle "no view opened": the line is logged
-  # before the point a missing `exit 0` would fall through to opening one in
-  # the background -- that is no_view_after's fixed window, below.
+  # before logging.
   wait_said() {
     for _ in $(seq 1 100); do
       [ "$(said_count "$2")" -gt "$1" ] && return 0
@@ -1687,107 +1281,11 @@ STUB
     done
     return 1
   }
-  # no_view_after -- succeed when no mirror exists after a fixed window. The
-  # refusal is logged BEFORE the point where a missing `exit 0` would fall
-  # through to `run-shell -b ... open`, so its line in the log cannot decide
-  # this, and a correct run produces no later event to wait for. Reading at
-  # once let both cases below pass with that `exit 0` deleted; the window is
-  # the honest remainder (bin/testing.md, rule 1).
-  no_view_after() {
-    sleep 1
-    [ "$(mirrors)" = 0 ]
-  }
-  refused=$(said_count "that session is not waiting on you")
-  press_ctrl_o busy-win
-  if wait_said "$refused" "that session is not waiting on you" && no_view_after; then
-    pass "ctrl-o on a session that is not blocked attaches nothing"
-  else
-    fail "ctrl-o on a session that is not blocked attaches nothing" \
-      "sessions: $(tmux -L "$socket" list-sessions -F '#{session_name}' | tr '\n' ' ')" \
-      "messages: $(msg_log | tail -3 | tr "\n" "|")"
-  fi
-  # And it does not jump either: the client must still be on the session it was
-  # attached to. This is the half a headless run cannot see, since with no
-  # client there is no session for a jump to move.
-  on=$(tmux -L "$socket" list-clients -F '#{client_name} #{client_session}' |
-    awk -v c="$client" '$1 == c { print $2 }')
-  if [ "$on" = tabA ]; then
-    pass "a refused ctrl-o leaves the client where it was"
-  else
-    fail "a refused ctrl-o leaves the client where it was" "client moved to $on"
-  fi
-
-  # The check after the picker, on a REMOTE blocked row. The binding refuses such
-  # a row inside fzf, so this half is reached only if a future fzf ignored that,
-  # and it has to hold on its own. Only here, with a client, is a missing refusal
-  # visible: the view would open on whichever LOCAL window carries the remote
-  # row's ids -- so the row is given ask-win's own ids to make that the outcome.
-  # The stub reads its stdin first: left unread, the script's printf into it can
-  # die of SIGPIPE, and pipefail then ends the run before the check is reached.
-  ask_win_id=$(tmux -L "$socket" list-windows -t tabB -F '#{window_name} #{window_id}' |
-    awk '$1 == "ask-win" { print $2 }')
-  ask_pane_id=$(tmux -L "$socket" list-panes -t tabB:ask-win -F '#{pane_id}' | head -1)
-  cp "$work/stub/fzf" "$work/fzf.pick"
-  cat >"$work/stub/fzf" <<STUB
-#!/bin/sh
-cat >/dev/null
-printf 'ctrl-o\n%s\t%s\n' "bakery|$ask_win_id|$ask_pane_id|asking" "remote row"
-exit 0
-STUB
-  refused=$(said_count "answering a remote agent here is not supported yet")
-  press_ctrl_o unused
-  if wait_said "$refused" "answering a remote agent here is not supported yet" &&
-    no_view_after; then
-    pass "ctrl-o on a remote row that got past the picker is still refused"
-  else
-    fail "ctrl-o on a remote row that got past the picker is still refused" \
-      "sessions: $(tmux -L "$socket" list-sessions -F '#{session_name}' | tr '\n' ' ')" \
-      "messages: $(msg_log | tail -3 | tr "\n" "|")" \
-      "$(cat "$work/out" 2>/dev/null)"
-  fi
-  cp "$work/fzf.pick" "$work/stub/fzf"
-
-  press_ctrl_o ask-win
-  wait_mirror
-  # Both sizes come out of one list-clients, matched by name. `display-message
-  # -p -c <client> '#{client_width}'` does NOT report that client here -- with a
-  # popup open it answered with the popup's size, which made the assertion below
-  # compare the mirror against itself and pass for the wrong reason.
-  clients=$(tmux -L "$socket" list-clients -F '#{client_name} #{client_session} #{client_width} #{client_height}')
-  read -r cli_w cli_h < <(awk -v c="$client" '$1 == c { print $3, $4; exit }' <<<"$clients")
-  read -r mir_w mir_h < <(awk '$2 ~ /^_agent_/ { print $3, $4; exit }' <<<"$clients")
-  if [ -n "${mir_w:-}" ]; then
-    pass "ctrl-o on a blocked session opens the view"
-    if [ "$mir_w" -lt "$cli_w" ] && [ "$mir_h" -lt "$cli_h" ]; then
-      pass "the view is inset, not the whole terminal (${mir_w}x${mir_h} in ${cli_w}x${cli_h})"
-    else
-      fail "the view is inset, not the whole terminal" \
-        "view ${mir_w}x${mir_h}, terminal ${cli_w}x${cli_h}"
-    fi
-  else
-    fail "ctrl-o on a blocked session opens the view" "no _agent_ client attached" \
-      "$(cat "$work/out" 2>/dev/null)"
-  fi
-
-  # --- prefix + A, the picker-less path ----------------------------------------
-  #
-  # Same end state as ctrl-o, reached with no list drawn and nothing picked, so
-  # the only thing standing between the key and the wrong agent is the awk that
-  # chooses the row. Every way that can be wrong is silent: choose a busy row
-  # and the view opens on an agent that is not blocked, choose none and the key
-  # is dead, choose a remote one and display-popup is handed a window id from
-  # another server. So the assertions are on WHICH window the mirror is showing,
-  # never merely that one exists.
-  #
-  # It runs through `run-shell` rather than a popup because that is how the
-  # binding runs it -- and that is the half that needs a client passed in, since
-  # a run-shell child's $TMUX names the server and not the client that pressed
-  # the key.
   # Detaching a mirror is asynchronous -- the popup, its client and its session
   # all go away after the detach returns -- so this WAITS for the count to reach
-  # zero. Without the wait, the first case below inherits the mirror the ctrl-o
-  # cases left on ask-win: wait_mirror returns instantly and the window name is
-  # already the one the assertion expects, so the case passes in full without
+  # zero. Without the wait, a case inherits the mirror the one before it left on
+  # ask-win: wait_mirror returns instantly and the window name is already the
+  # one the assertion expects, so the case passes in full without
   # --answer-first having run at all. The detach is repeated inside the wait,
   # because a mirror whose attach is still on its way has no client to detach
   # yet; detaching once and waiting left exactly that one behind.
@@ -1808,10 +1306,6 @@ STUB
     tmux -L "$socket" run-shell -b \
       "cd $PWD && PATH=${1:+$1:}$PWD/bin:\$PATH tmux-agents --answer-first $client >$work/first 2>&1"
   }
-  if ! drop_mirrors; then
-    fail "the ctrl-o mirror is gone before prefix + A is tested" \
-      "$(tmux -L "$socket" list-sessions -F '#{session_name}')"
-  fi
 
   # tabB holds one busy window and one asking window. Only the second may be
   # opened, and the mirror's current window is what says which one it picked.
@@ -1825,6 +1319,21 @@ STUB
       fail "prefix + A opens the view on the blocked agent, not the busy one" \
         "the view is showing [$shown]"
     fi
+    # The view must be INSET. Sized to the terminal it is indistinguishable from
+    # having jumped -- "the whole screen changed" -- which a percentage geometry
+    # cannot express and only a measurement catches. Both sizes come out of one
+    # list-clients, matched by name: `display-message -p -c <client>` answered
+    # with the popup's size while one was open, which compared the mirror
+    # against itself and passed for the wrong reason.
+    clients=$(tmux -L "$socket" list-clients -F '#{client_name} #{client_session} #{client_width} #{client_height}')
+    read -r cli_w cli_h < <(awk -v c="$client" '$1 == c { print $3, $4; exit }' <<<"$clients")
+    read -r mir_w mir_h < <(awk '$2 ~ /^_agent_/ { print $3, $4; exit }' <<<"$clients")
+    if [ "${mir_w:-999}" -lt "$cli_w" ] && [ "${mir_h:-999}" -lt "$cli_h" ]; then
+      pass "the view is inset, not the whole terminal (${mir_w}x${mir_h} in ${cli_w}x${cli_h})"
+    else
+      fail "the view is inset, not the whole terminal" \
+        "view ${mir_w:-?}x${mir_h:-?}, terminal ${cli_w}x${cli_h}"
+    fi
   else
     fail "prefix + A opens the view on the blocked agent, not the busy one" \
       "no mirror session appeared" "$(cat "$work/first" 2>/dev/null)"
@@ -1833,7 +1342,7 @@ STUB
 
   # With nothing blocked it must open nothing at all. A key that falls back to
   # "the most interesting row" would take you to a busy agent you were not
-  # asking about, which is the same mistake the picker's ctrl-o refuses to make.
+  # asking about.
   ask_pane=$(tmux -L "$socket" list-panes -t tabB:ask-win -F '#{pane_id}' | head -1)
   tmux -L "$socket" set-option -pu -t "$ask_pane" @claude_state
   refused=$(said_count "nothing is waiting on you")
@@ -1851,8 +1360,7 @@ STUB
   # prefix + A picks from the CORRECTED list. Picking from the raw pane options
   # would send it to a session that has already been answered -- and, in the
   # other direction, make it report "nothing is waiting on you" while a dialog
-  # whose 🛑 is still 6s away sits open. The picker was taught this; the key
-  # that skips the picker has to agree with it, or the two drift.
+  # whose 🛑 is still 6s away sits open.
   stub_claude '[{"sessionId":"sid-answered","status":"busy"}]'
   tmux -L "$socket" set-option -p -t "$ask_pane" @claude_state asking
   tmux -L "$socket" set-option -p -t "$ask_pane" @claude_since "$now"
@@ -1932,10 +1440,9 @@ STUB
   ssh_pane=$(tmux -L "$socket" list-panes -t tabB:ssh-pane -F '#{pane_id}' | head -1)
   tmux -L "$socket" set-option -p -t "$ssh_pane" @ssh_my_machine 1
   tmux -L "$socket" set-option -p -t "$ssh_pane" @ssh_host bakery
-  # Its own stub directory, NOT $work/stub: that one is where the fzf stub
+  # Its own stub directory, NOT $work/stub: that one is where the claude stub
   # lives, and the remote section above deliberately deletes its `ssh` when it
-  # is done so the local cases cannot pick it up. Same reason $work/wstub exists
-  # further down. It reports one asking agent, which -- ask-win having been
+  # is done so the local cases cannot pick it up. It reports one asking agent, which -- ask-win having been
   # cleared just above -- is now the only blocked row anywhere.
   mkdir -p "$work/sshstub"
   cat >"$work/sshstub/ssh" <<STUB
@@ -2020,633 +1527,16 @@ else
   fi
 fi
 
-# --- the enter decision, on its own ---------------------------------------------
-
-# enter refuses a row from INSIDE fzf, so that a row it cannot act on leaves the
-# picker standing with the reason in its header instead of closing the popup and
-# printing to a status line behind it. The binding cannot work that out from the
-# row alone -- whether a WezTerm tab shows that window takes tmux, and maybe
-# wezterm, to answer -- so it re-enters the script as `--jump-check`, which
-# prints the fzf actions to run.
-#
-# That mode is worth pinning on its own: it is the half that decides, it needs
-# no pty, and each of its answers is a different silent failure. Accepting a row
-# that cannot be jumped to makes enter close the popup and do nothing; refusing
-# one that can makes enter dead.
-jump_check() {
-  rm -f "$work/jc"
-  tmux -L "$socket" run-shell "cd $PWD && PATH=$work/wstub:$PWD/bin:\$PATH tmux-agents --jump-check '$1' >$work/jc 2>&1"
-  for _ in $(seq 1 20); do
-    [ -s "$work/jc" ] && break
-    sleep 0.2
-  done
-  cat "$work/jc" 2>/dev/null
-}
-
-# A detached session of its own, so no client shows its window -- arranged here
-# rather than borrowed from whichever session an earlier section left alive.
-tmux -L "$socket" new-session -d -s jc "$IDLE"
-jc_win=$(tmux -L "$socket" list-windows -t jc -F '#{window_id}' | head -1)
-jc_pane=$(tmux -L "$socket" list-panes -t "$jc_win" -F '#{pane_id}' | head -1)
-
-out=$(jump_check "|$jc_win|$jc_pane|asking")
-case "$out" in
-  "change-header(enter: nothing is showing that window"*)
-    pass "--jump-check refuses a window no client is showing"
-    ;;
-  *) fail "--jump-check refuses a window no client is showing" "got: $out" ;;
-esac
-
-out=$(jump_check "no-such-host|@9|%9|asking")
-case "$out" in
-  "change-header(enter: no local pane is connected to no-such-host)"*)
-    pass "--jump-check refuses a remote row with no ssh pane to land on"
-    ;;
-  *) fail "--jump-check refuses a remote row with no ssh pane to land on" "got: $out" ;;
-esac
-
-# Every refusal must be a change-header and nothing else: a stray accept here is
-# an enter that closes the popup and does nothing, which is the exact complaint
-# this whole path exists to answer.
-case "$out" in
-  *accept*) fail "a refusal never accepts" "got: $out" ;;
-  *) pass "a refusal never accepts" ;;
-esac
-
-# --- the ctrl-o decision, on its own --------------------------------------------
-
-# ctrl-o asks `--answer-check`, the same way enter asks --jump-check, so that
-# which rows it answers is decided by the one list of blocked states the glyph,
-# the ranking and prefix + A also read. It needs no tmux -- the decision is in
-# the key field -- so it is run directly. Accepting a row it cannot answer opens
-# the view on an agent that is not waiting; refusing one it can makes the key
-# dead on a row the tab bar just painted red.
-answer_check() {
-  "$PWD/bin/tmux-agents" --answer-check "$1" 2>&1
-}
-
-for st in asking waiting needs_input; do
-  out=$(answer_check "|@1|%1|$st")
-  if [ "$out" = "print(ctrl-o)+accept" ]; then
-    pass "--answer-check accepts a local $st row"
-  else
-    fail "--answer-check accepts a local $st row" "got: $out"
-  fi
-done
-
-out=$(answer_check "bakery|@9|%9|needs_input")
-if [ "$out" = "change-header(ctrl-o: a remote agent cannot be answered here yet)" ]; then
-  pass "--answer-check refuses a remote blocked row, saying why"
+# With no mode at all it used to be the prefix + a picker. An old binding or a
+# habit that still runs it bare must be told so, not fall through to answering
+# (which needs a client it was never given) or to collecting for nothing.
+if out=$("$PWD/bin/tmux-agents" 2>&1); then
+  fail "no mode is a usage error, now that there is no picker" "it exited 0: $out"
 else
-  fail "--answer-check refuses a remote blocked row, saying why" "got: $out"
-fi
-
-# "Not blocked" is decided before "remote". prefix + A reads the same verdict to
-# choose between "the blocked agent is remote" and "nothing is waiting on you",
-# so with the two tests swapped it would report a remote block that is not there.
-out=$(answer_check "bakery|@9|%9|busy")
-if [ "$out" = "change-header(ctrl-o: that session is not waiting on you)" ]; then
-  pass "--answer-check calls a remote row that is not blocked not waiting, not remote"
-else
-  fail "--answer-check calls a remote row that is not blocked not waiting, not remote" "got: $out"
-fi
-
-for st in busy idle stalled ""; do
-  out=$(answer_check "|@1|%1|$st")
-  if [ "$out" = "change-header(ctrl-o: that session is not waiting on you)" ]; then
-    pass "--answer-check refuses a local row in state [$st]"
-  else
-    fail "--answer-check refuses a local row in state [$st]" "got: $out"
-  fi
-done
-
-# --- the real fzf binding ------------------------------------------------------
-
-# Every case above stubs fzf, which means none of them touch the --bind that
-# actually decides whether ctrl-o does anything. That binding is where the
-# behaviour lives: refusing after the picker has closed can only close the popup
-# and print to the status line, which is itself something happening, so the
-# refusal is made inside fzf and leaves the list standing with a warning in its
-# header. It is also the most fragile part of the script -- a shell case
-# statement inside a --bind inside a shell string -- and when the quoting is
-# wrong fzf simply does nothing, which looks exactly like a working refusal.
-#
-# So this drives the real thing: the picker runs in a real pane (fzf needs a
-# terminal), keys go in with send-keys, and the assertions read the rendered
-# screen. `remain-on-exit` keeps the pane inspectable after fzf accepts, which
-# is how acceptance is told apart from a binding that quietly did nothing.
-# The mirror opened above is torn down asynchronously, and its popup lives on
-# the client attached to tabA -- so wait for it to be gone before killing that
-# client out from under it, rather than racing the teardown.
-for _ in $(seq 1 100); do
-  tmux -L "$socket" list-clients -F '#{client_session}' 2>/dev/null |
-    grep -q '^_agent_' || break
-  sleep 0.05
-done
-tmux -L "$socket" kill-session -t tabA 2>/dev/null
-tmux -L "$socket" kill-session -t tabB 2>/dev/null
-tmux -L "$socket" new-session -d -s bindA -x 100 -y 14 "$IDLE"
-tmux -L "$socket" set-option -t bindA remain-on-exit on
-tmux -L "$socket" new-session -d -s bindB -n b-busy "$IDLE"
-tmux -L "$socket" new-window -t bindB -n b-ask "$IDLE"
-for pair in b-busy:busy b-ask:asking; do
-  p=$(tmux -L "$socket" list-panes -t "bindB:${pair%%:*}" -F '#{pane_id}' | head -1)
-  tmux -L "$socket" set-option -p -t "$p" @claude_state "${pair##*:}"
-  tmux -L "$socket" set-option -p -t "$p" @claude_since "$(date +%s)"
-done
-
-fzf_pane=$(tmux -L "$socket" list-panes -t bindA -F '#{pane_id}' | head -1)
-tmux -L "$socket" respawn-pane -k -t "$fzf_pane" \
-  "sh -c 'PATH=$PWD/bin:\$PATH tmux-agents >$work/real 2>&1'"
-
-screen() { tmux -L "$socket" capture-pane -p -t "$fzf_pane"; }
-dead() { tmux -L "$socket" display-message -p -t "$fzf_pane" '#{pane_dead}'; }
-
-# Polled rather than slept on. A fixed wait long enough for a loaded machine is
-# dead time on every run, and one that is merely usually long enough is a test
-# that fails for reasons that have nothing to do with the code.
-wait_screen() {
-  for _ in $(seq 1 200); do
-    grep -q -- "$1" <<<"$(screen)" && return 0
-    sleep 0.05
-  done
-  return 1
-}
-
-# type_query <text> — type a query that matches exactly one row, and return once
-# fzf shows that it has filtered. fzf matches in the background, so a key sent
-# right after the query can act on the unfiltered list -- on its first row,
-# which is not the one typed. The match count (`1/N` on the info line) is the
-# observable for "done", read together with the query on the prompt line so a
-# list that held one row before the typing cannot satisfy it early. This
-# replaces a fixed 0.4s that only usually was long enough.
-type_query() {
-  local s
-  tmux -L "$socket" send-keys -t "$fzf_pane" "$1"
-  for _ in $(seq 1 200); do
-    s=$(screen)
-    case "$s" in *"> $1"*) grep -q ' 1/[0-9]' <<<"$s" && return 0 ;; esac
-    sleep 0.05
-  done
-  # Named here, so the case after it does not take the blame: a key sent now
-  # lands on whatever row the unfiltered list has first.
-  fail "harness: the query $1 narrows the picker to one row" "$s"
-  return 1
-}
-
-if ! wait_screen 'b-ask'; then
-  fail "the picker renders in a real pane" "$(screen)" "$(cat "$work/real" 2>/dev/null)"
-else
-  pass "the picker renders in a real pane"
-
-  # asking sorts above busy, so the second row is the one ctrl-o must refuse.
-  # Both keys in one send-keys, with no pause between: fzf handles key events
-  # one at a time in arrival order, so C-o acts on the row Down moved to. (Not
-  # a query, which would hide the rows the cursor cases below move between.)
-  tmux -L "$socket" send-keys -t "$fzf_pane" Down C-o
-
-  if wait_screen 'not waiting on you'; then
-    pass "ctrl-o on a row that is not blocked warns in the header"
-  else
-    fail "ctrl-o on a row that is not blocked warns in the header" "$(screen)"
-  fi
-  after=$(screen)
-  if [ "$(dead)" = 0 ] && grep -q 'b-busy' <<<"$after"; then
-    pass "the refused ctrl-o leaves the picker open"
-  else
-    fail "the refused ctrl-o leaves the picker open" "pane_dead=$(dead)" "$after"
-  fi
-
-  # The list refreshes itself. Nothing below presses a key: a session that
-  # appears after the picker was drawn has to show up on its own, because the
-  # states this list reports change while you are looking at it -- 🛑 arrives 6s
-  # after the dialog does, so a picker opened to find out who is blocked can be
-  # drawn just before the answer it exists to give.
-  #
-  # This is the only case that fails if the refresh bindings are deleted.
-  # `busy` with a fresh timestamp, so the new row lands at the bottom and the
-  # cursor assertions below keep their footing.
-  tmux -L "$socket" new-window -t bindB -n b-appeared "$IDLE"
-  appeared=$(tmux -L "$socket" list-panes -t bindB:b-appeared -F '#{pane_id}' | head -1)
-  tmux -L "$socket" set-option -p -t "$appeared" @claude_state busy
-  tmux -L "$socket" set-option -p -t "$appeared" @claude_since "$(date +%s)"
-  if wait_screen 'b-appeared'; then
-    pass "the list refreshes itself while the picker is open"
-  else
-    fail "the list refreshes itself while the picker is open" "$(screen)"
-  fi
-
-  # Moving the cursor must put the hint back, or the warning strands you with no
-  # reminder of what either key does.
-  tmux -L "$socket" send-keys -t "$fzf_pane" Up
-  if wait_screen 'enter: jump to the tab'; then
-    pass "moving off the row restores the hint"
-  else
-    fail "moving off the row restores the hint" "$(screen)"
-  fi
-
-  # And the eligible row still accepts. There is no client here, so the script
-  # stops at its own no-client guard -- but fzf having accepted is what makes
-  # the pane exit at all. Dead AND silent, as the needs_input case below
-  # explains: the pane also dies when the script errors out, so "it exited"
-  # alone would report a crash as an accepted key.
-  tmux -L "$socket" send-keys -t "$fzf_pane" C-o
-  for _ in $(seq 1 200); do
-    [ "$(dead)" = 1 ] && break
-    sleep 0.05
-  done
-  if [ "$(dead)" = 1 ] && [ ! -s "$work/real" ]; then
-    pass "ctrl-o on a blocked row is accepted"
-  else
-    fail "ctrl-o on a blocked row is accepted" "pane_dead=$(dead)" \
-      "log: $(cat "$work/real" 2>/dev/null)" "$(screen)"
-  fi
-
-  # needs_input is accepted too, and it gets its own run rather than riding on
-  # the row above: it ranks BELOW asking/waiting, so with an asking row present
-  # it is never the row under the cursor, and a gate that still excluded it
-  # would go unnoticed. The binding's --answer-check is the only thing that
-  # distinguishes the two, and a state missing from it is silent -- the key
-  # simply does nothing on a row the tab bar has painted red. It matters because
-  # prefix + A answers "the first red one", and red is all three states.
-  tmux -L "$socket" kill-window -t bindB:b-ask 2>/dev/null
-  tmux -L "$socket" new-window -t bindB -n b-needs "$IDLE"
-  p=$(tmux -L "$socket" list-panes -t bindB:b-needs -F '#{pane_id}' | head -1)
-  tmux -L "$socket" set-option -p -t "$p" @claude_state needs_input
-  tmux -L "$socket" set-option -p -t "$p" @claude_since "$(date +%s)"
-  tmux -L "$socket" respawn-pane -k -t "$fzf_pane" \
-    "sh -c 'PATH=$PWD/bin:\$PATH tmux-agents >$work/real 2>&1'"
-  if ! wait_screen 'b-needs'; then
-    fail "the picker lists a needs_input row" "$(screen)" "$(cat "$work/real" 2>/dev/null)"
-  else
-    tmux -L "$socket" send-keys -t "$fzf_pane" C-o
-    for _ in $(seq 1 200); do
-      [ "$(dead)" = 1 ] && break
-      sleep 0.05
-    done
-    # Dead AND silent. The pane also dies when the script errors out, and the
-    # fixture right above it was just rebuilt -- so "it exited" on its own would
-    # report a broken fixture as a working gate. With no client attached here
-    # the accepted path ends at the script's own no-client guard, which says
-    # nothing; anything in the log means it got there another way.
-    if [ "$(dead)" = 1 ] && [ ! -s "$work/real" ]; then
-      pass "ctrl-o on a needs_input row is accepted"
-    else
-      fail "ctrl-o on a needs_input row is accepted" "pane_dead=$(dead)" \
-        "log: $(cat "$work/real" 2>/dev/null)" "$(screen)"
-    fi
-  fi
-
-  # --- enter, through the real fzf ---------------------------------------------
-  #
-  # enter and ctrl-o are two different features and must stay that way: enter
-  # raises the agent's WezTerm tab, ctrl-o brings the agent here. Everything
-  # above that exercises enter does it through a STUBBED fzf, so the binding
-  # enter actually runs -- `enter:print()+accept`, which replaced --expect when
-  # ctrl-o became a transform -- was never covered. If that print() ever stops
-  # emitting its empty first line, the row is read one line off and the jump
-  # silently targets nothing; if it emitted the wrong key name, enter would open
-  # the answer view instead.
-  #
-  # Both halves of the jump are covered, because both are silent when wrong:
-  # with no WezTerm tab to raise, NOTHING may happen (not even select-pane);
-  # with one, the tab must actually be raised. The second needs a `wezterm` that
-  # answers, so it is stubbed -- the real one cannot be driven from a test, and
-  # a machine with no WezTerm would otherwise leave the whole success path
-  # untested. jq is NOT stubbed: the filter that matches client_tty against
-  # tty_name is this repo's, and it is exactly the part that can rot.
-  tmux -L "$socket" new-window -t bindB -n b-jump "$IDLE"
-  tmux -L "$socket" split-window -t bindB:b-jump "$IDLE"
-  jump_target=$(tmux -L "$socket" list-panes -t bindB:b-jump -F '#{pane_id}' | tail -1)
-  jump_other=$(tmux -L "$socket" list-panes -t bindB:b-jump -F '#{pane_id}' | head -1)
-  tmux -L "$socket" set-option -p -t "$jump_target" @claude_state waiting
-  tmux -L "$socket" set-option -p -t "$jump_target" @claude_since "$(date +%s)"
-
-  # press_enter <window name> — type enough to select that row, then Enter.
-  press_enter() {
-    tmux -L "$socket" select-pane -t "$jump_other"
-    # SHELL=/bin/sh, because fzf runs a transform through $SHELL and the login
-    # shell here is zsh, which REBUILDS $PATH for every `zsh -c` -- so the
-    # wezterm stub below would be invisible to the enter binding and the whole
-    # success path would silently take the "no tab" branch. sh keeps the
-    # environment it is given.
-    #
-    # FZF_DEFAULT_OPTS carries the one setting of the author's .zshenv that
-    # breaks this picker quietly: --accept-nth=-1 prints only the last field,
-    # dropping the key the jump parses. Neither CI nor the container sets it, so
-    # without this the script's reset of the variable was untested everywhere
-    # except the one machine it exists for.
-    tmux -L "$socket" respawn-pane -k -t "$fzf_pane" \
-      "sh -c 'SHELL=/bin/sh FZF_DEFAULT_OPTS=--accept-nth=-1 PATH=$work/wstub:$PWD/bin:\$PATH tmux-agents >$work/real2 2>&1'"
-    wait_screen "$1" || return 1
-    type_query "$1" || return 1
-    tmux -L "$socket" send-keys -t "$fzf_pane" Enter
-    return 0
-  }
-
-  # Waits for whichever outcome enter is supposed to have, so neither case pays
-  # the other's timeout: acceptance closes the picker, a refusal leaves it up
-  # with the reason in its header.
-  wait_dead() {
-    for _ in $(seq 1 200); do
-      [ "$(dead)" = 1 ] && return 0
-      sleep 0.05
-    done
-    return 1
-  }
-
-  # A directory of its own, NOT $work/stub: that one holds the fzf stub, and
-  # putting it on the path here would replace the real fzf this section exists
-  # to drive -- the picker would render nothing and every case below would fail
-  # for a reason that has nothing to do with the jump.
-  mkdir -p "$work/wstub"
-  rm -f "$work/wstub/wezterm"
-  # No client is attached to bindB yet, so this is the "nothing is showing that
-  # window" refusal. Each refusal case waits for its own reason, never for the
-  # bare "enter: " -- the hint on screen from the start begins with that too,
-  # so waiting for it read the screen before enter had been handled at all.
-  if ! press_enter b-jump; then
-    fail "the picker lists the jump fixture" "$(screen)"
-  else
-    # The point of refusing inside fzf: the popup stays, and says why. A
-    # refusal that closed it would be a popup that vanishes with the reason on
-    # a status line somewhere behind it.
-    if wait_screen 'nothing is showing'; then
-      pass "enter on a window no client shows warns in the header"
-    else
-      fail "enter on a window no client shows warns in the header" "$(screen)"
-    fi
-    if [ "$(dead)" = 0 ]; then
-      pass "and leaves the picker open"
-    else
-      fail "and leaves the picker open" "the pane exited" "$(screen)"
-    fi
-    active=$(tmux -L "$socket" display-message -p -t bindB:b-jump '#{pane_id}')
-    if [ "$active" = "$jump_other" ]; then
-      pass "enter on a window no client shows touches nothing"
-    else
-      fail "enter on a window no client shows touches nothing" \
-        "active pane moved to $active" "$(cat "$work/real2" 2>/dev/null)"
-    fi
-    if [ "$(mirrors)" = 0 ]; then
-      pass "enter opens no answer view -- the two keys stay separate features"
-    else
-      fail "enter opens no answer view -- the two keys stay separate features" \
-        "$(tmux -L "$socket" list-sessions -F '#{session_name}')"
-    fi
-  fi
-
-  # Now with a WezTerm that answers. The stub reports the tty of the client
-  # attached to the agent's window, which is what the jump has to match on --
-  # get that lookup wrong and it silently reports no tab, i.e. the case above.
-  # Like the real `cli list`, it returns every pane, with the match neither
-  # first nor last, so taking `.[0]` without the tty filter would raise tab 5.
-  pty_attach bindB
-  agent_tty=""
-  for _ in $(seq 1 120); do
-    agent_tty=$(tmux -L "$socket" list-clients -F '#{client_name} #{client_session}' |
-      awk '$2 == "bindB" { print $1; exit }')
-    [ -n "$agent_tty" ] && break
-    sleep 0.05
-  done
-
-  if [ -z "$agent_tty" ]; then
-    fail "a pty client can be attached to the agent's session" \
-      "script output: [$(tr -d '\r' <"$work/pty.log" 2>/dev/null | head -3 | tr '\n' '|')]"
-  else
-    # A client now shows the window, but there is still no wezterm to ask: the
-    # "no WezTerm tab" refusal, which replaced a switch-client fallback that
-    # left two clients on one session. Reachable only with a client attached,
-    # which is why it sits here and not with the case above.
-    if ! press_enter b-jump; then
-      fail "the picker lists the jump fixture (no-tab case)" "$(screen)"
-    else
-      if wait_screen 'no WezTerm tab'; then
-        pass "enter with no WezTerm tab to raise warns in the header"
-      else
-        fail "enter with no WezTerm tab to raise warns in the header" "$(screen)"
-      fi
-      if [ "$(dead)" = 0 ]; then
-        pass "and leaves the picker open (no-tab case)"
-      else
-        fail "and leaves the picker open (no-tab case)" "the pane exited" "$(screen)"
-      fi
-      active=$(tmux -L "$socket" display-message -p -t bindB:b-jump '#{pane_id}')
-      if [ "$active" = "$jump_other" ]; then
-        pass "enter with no WezTerm tab to raise touches nothing"
-      else
-        fail "enter with no WezTerm tab to raise touches nothing" "active pane moved to $active"
-      fi
-      clients=$(tmux -L "$socket" list-clients -F '#{client_name} #{client_session}' |
-        awk -v t="$agent_tty" '$1 == t { print $2 }')
-      if [ "$clients" = bindB ]; then
-        pass "and the client showing the agent stays where it was"
-      else
-        fail "and the client showing the agent stays where it was" "it is on [$clients]"
-      fi
-    fi
-
-    cat >"$work/wstub/wezterm" <<STUB
-#!/bin/sh
-printf '%s\n' "\$*" >>"$work/wezterm-calls"
-case "\$*" in
-  *list*) printf '[{"tab_id": 5, "tty_name": "/dev/pts/990"}, {"tab_id": 77, "tty_name": "%s"}, {"tab_id": 9, "tty_name": "/dev/pts/991"}]\n' "$agent_tty" ;;
-esac
-exit 0
-STUB
-    chmod +x "$work/wstub/wezterm"
-    : >"$work/wezterm-calls"
-
-    if ! press_enter b-jump; then
-      fail "the picker lists the jump fixture (wezterm case)" "$(screen)"
-    else
-      wait_dead || true
-      if grep -q 'activate-tab --tab-id 77' "$work/wezterm-calls" 2>/dev/null; then
-        pass "enter raises the WezTerm tab that shows the agent's window"
-      else
-        fail "enter raises the WezTerm tab that shows the agent's window" \
-          "wezterm calls: [$(tr '\n' '|' <"$work/wezterm-calls" 2>/dev/null)]" \
-          "$(cat "$work/real2" 2>/dev/null)"
-      fi
-      # Every wezterm call has to carry --no-auto-start. Without it the CLI
-      # tries to START a mux server before admitting there is none: measured at
-      # 3.0-3.4s against 0.00s with the flag, and that delay lands between
-      # pressing enter and the warning, on exactly the hosts where the warning
-      # is the normal answer. A missing flag is invisible to every other
-      # assertion here -- the jump still works, it is just slow.
-      slow=$(grep -cv -- '--no-auto-start' "$work/wezterm-calls" 2>/dev/null || true)
-      if [ "${slow:-0}" -eq 0 ]; then
-        pass "wezterm is never allowed to auto-start a mux server"
-      else
-        fail "wezterm is never allowed to auto-start a mux server" \
-          "calls without the flag: [$(grep -v -- '--no-auto-start' "$work/wezterm-calls" | tr '\n' '|')]"
-      fi
-      active=$(tmux -L "$socket" display-message -p -t bindB:b-jump '#{pane_id}')
-      if [ "$active" = "$jump_target" ]; then
-        pass "and puts the agent's pane in front inside it"
-      else
-        fail "and puts the agent's pane in front inside it" \
-          "active pane is $active, wanted $jump_target"
-      fi
-      # activate-tab leaves OS focus where it was, so the jump also writes OSC
-      # 1337 SetUserVar=focus_window to that client's tty, for the handler in
-      # wezterm.lua. Editing either side alone stops cross-window jumps
-      # silently. script(1) copies everything written to that pty into pty.log.
-      if grep -q 'SetUserVar=focus_window=' "$work/pty.log" 2>/dev/null; then
-        pass "and asks WezTerm to focus that window"
-      else
-        fail "and asks WezTerm to focus that window" "no focus_window OSC reached the client's tty"
-      fi
-    fi
-
-    # A refused ctrl-o must not fall back to the jump -- and only HERE, with a
-    # client showing the window and a WezTerm tab to raise, is the jump able to
-    # happen at all. Every earlier "does not jump" case ran where the jump
-    # itself would have been refused, so it held whether or not the fallback
-    # existed. The row is made idle, which ctrl-o refuses and enter accepts.
-    tmux -L "$socket" set-option -p -t "$jump_target" @claude_state idle
-    no_jump_since() { # no_jump_since <label>
-      if grep -q 'activate-tab' "$work/wezterm-calls" 2>/dev/null; then
-        fail "$1 raises no tab" "wezterm calls: [$(tr '\n' '|' <"$work/wezterm-calls")]"
-      else
-        pass "$1 raises no tab"
-      fi
-      active=$(tmux -L "$socket" display-message -p -t bindB:b-jump '#{pane_id}')
-      if [ "$active" = "$jump_other" ]; then
-        pass "$1 leaves the agent's pane alone"
-      else
-        fail "$1 leaves the agent's pane alone" "active pane moved to $active"
-      fi
-    }
-    # Inside the picker: the binding refuses and the picker stays up.
-    tmux -L "$socket" select-pane -t "$jump_other"
-    : >"$work/wezterm-calls"
-    tmux -L "$socket" respawn-pane -k -t "$fzf_pane" \
-      "sh -c 'SHELL=/bin/sh PATH=$work/wstub:$PWD/bin:\$PATH tmux-agents >$work/real2 2>&1'"
-    if wait_screen b-jump; then
-      type_query b-jump
-      tmux -L "$socket" send-keys -t "$fzf_pane" C-o
-      if wait_screen 'not waiting on you'; then
-        pass "ctrl-o on a jumpable idle row is refused in the picker"
-      else
-        fail "ctrl-o on a jumpable idle row is refused in the picker" "$(screen)"
-      fi
-      no_jump_since "a ctrl-o refused in the picker"
-    else
-      fail "the picker lists the jump fixture (ctrl-o case)" "$(screen)"
-    fi
-    # After the picker: a picker that closed on ctrl-o regardless (an fzf whose
-    # binding no longer refuses) hands the script the key and the row. Its own
-    # check must refuse too, and stop there.
-    tmux -L "$socket" select-pane -t "$jump_other"
-    : >"$work/wezterm-calls"
-    mkdir -p "$work/ostub"
-    cat >"$work/ostub/fzf" <<STUB
-#!/bin/sh
-row=\$(grep b-jump)
-printf '%s\n%s\n' ctrl-o "\$row"
-exit 0
-STUB
-    chmod +x "$work/ostub/fzf"
-    # "Nothing happened" also holds for a script that died before deciding, or
-    # a stub that handed it an empty row. So the refusal itself is waited for:
-    # its sentence logged once more than before the run.
-    refusals() {
-      tmux -L "$socket" show-messages 2>/dev/null | grep -F 'display-message' |
-        grep -cF 'that session is not waiting on you' || true
-    }
-    refused_before=$(refusals)
-    tmux -L "$socket" respawn-pane -k -t "$fzf_pane" \
-      "sh -c 'SHELL=/bin/sh PATH=$work/ostub:$work/wstub:$PWD/bin:\$PATH tmux-agents >$work/real2 2>&1'"
-    if ! wait_dead; then
-      fail "the script handed a ctrl-o after the picker finishes" "$(screen)"
-    fi
-    for _ in $(seq 1 20); do
-      [ "$(refusals)" -gt "$refused_before" ] && break
-      sleep 0.1
-    done
-    if [ "$(refusals)" -gt "$refused_before" ]; then
-      pass "a ctrl-o on an idle row after the picker is refused, saying why"
-    else
-      fail "a ctrl-o on an idle row after the picker is refused, saying why" \
-        "output: $(cat "$work/real2" 2>/dev/null)"
-    fi
-    no_jump_since "a ctrl-o refused after the picker"
-    tmux -L "$socket" set-option -p -t "$jump_target" @claude_state waiting
-
-    # enter on a REMOTE row. The agent lives in the remote tmux, so the jump
-    # lands on the local pane holding the ssh connection to that host: matched
-    # on @ssh_host, then window and pane read back in that order. Only the
-    # refusal ("no local pane is connected") was covered; a match on the wrong
-    # column, or the two ids swapped, would make every remote jump do nothing.
-    # The ssh pane here is b-jump's second pane, which the client shows and the
-    # WezTerm stub has a tab for. @ssh_my_machine stays unset, so the listing
-    # never tries to reach the host.
-    tmux -L "$socket" set-option -p -t "$jump_target" @ssh_host farhost
-    tmux -L "$socket" select-pane -t "$jump_other"
-    : >"$work/wezterm-calls"
-    cat >"$work/ostub/fzf" <<STUB
-#!/bin/sh
-cat >/dev/null
-printf '\nfarhost|@9|%%9|asking\tremote-win\n'
-exit 0
-STUB
-    chmod +x "$work/ostub/fzf"
-    tmux -L "$socket" respawn-pane -k -t "$fzf_pane" \
-      "sh -c 'SHELL=/bin/sh PATH=$work/ostub:$work/wstub:$PWD/bin:\$PATH tmux-agents >$work/real2 2>&1'"
-    wait_dead || true
-    if grep -q 'activate-tab --tab-id 77' "$work/wezterm-calls" 2>/dev/null; then
-      pass "enter on a remote row raises the tab of the pane connected to that host"
-    else
-      fail "enter on a remote row raises the tab of the pane connected to that host" \
-        "wezterm calls: [$(tr '\n' '|' <"$work/wezterm-calls" 2>/dev/null)]" "$(cat "$work/real2" 2>/dev/null)"
-    fi
-    active=$(tmux -L "$socket" display-message -p -t bindB:b-jump '#{pane_id}')
-    if [ "$active" = "$jump_target" ]; then
-      pass "and puts that ssh pane in front"
-    else
-      fail "and puts that ssh pane in front" "active pane is $active, wanted $jump_target"
-    fi
-    if tmux -L "$socket" show-messages 2>/dev/null | grep -F 'display-message' | grep -qF 'jumped to (remote window: farhost)'; then
-      pass "and says the last hop is in the remote's tmux"
-    else
-      fail "and says the last hop is in the remote's tmux" \
-        "$(tmux -L "$socket" show-messages 2>/dev/null | tail -3 | tr '\n' '|')"
-    fi
-    tmux -L "$socket" set-option -p -u -t "$jump_target" @ssh_host
-
-    # And the ssh case: a client attached over ssh is never a WezTerm tab, so
-    # the CLI must not be run at all. This is the normal state of every row when
-    # the picker itself runs on a remote host, and running wezterm there is pure
-    # latency for an answer already known -- the assertion is therefore that the
-    # stub recorded NOTHING, not merely that the jump was refused.
-    tmux -L "$socket" set-environment -t bindB SSH_CONNECTION "10.0.0.1 1 10.0.0.2 22"
-    : >"$work/wezterm-calls"
-    if ! press_enter b-jump; then
-      fail "the picker lists the jump fixture (ssh case)" "$(screen)"
-    else
-      if wait_screen 'shown over ssh'; then
-        pass "enter on a window shown over ssh says so in the header"
-      else
-        fail "enter on a window shown over ssh says so in the header" "$(screen)"
-      fi
-      if [ ! -s "$work/wezterm-calls" ]; then
-        pass "enter on a window shown over ssh never runs wezterm at all"
-      else
-        fail "enter on a window shown over ssh never runs wezterm at all" \
-          "wezterm calls: [$(tr '\n' '|' <"$work/wezterm-calls")]"
-      fi
-      active=$(tmux -L "$socket" display-message -p -t bindB:b-jump '#{pane_id}')
-      if [ "$active" = "$jump_other" ]; then
-        pass "and touches nothing"
-      else
-        fail "and touches nothing" "active pane moved to $active"
-      fi
-    fi
-    tmux -L "$socket" set-environment -u -t bindB SSH_CONNECTION
-
-    rm -f "$work/wstub/wezterm"
-  fi
+  case $out in
+    *usage:*--actors*) pass "no mode is a usage error, now that there is no picker" ;;
+    *) fail "no mode is a usage error, now that there is no picker" "$out" ;;
+  esac
 fi
 
 if [ "$failures" -ne 0 ]; then

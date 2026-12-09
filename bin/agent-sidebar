@@ -29,7 +29,7 @@ readonly TITLE='agent-sidebar'
 # The two lookups every jq program here makes on `wezterm cli list`, written
 # once: which panes are a tab's own (not a sidebar), and which tab a pane is in.
 # A copy that missed a change to how a sidebar is recognised would resolve the
-# sidebar's own tty and make ctrl-o refuse with no tmux session.
+# sidebar's own pane, and ctrl-q would hand C-q to the sidebar instead of the tab.
 # shellcheck disable=SC2016 # jq variables, expanded by jq, not the shell
 readonly JQ_PANES='
   def own_panes($sidebar): map(select(.title != $sidebar));
@@ -66,7 +66,7 @@ cache_dir="${cache_dir%/}/agent-sidebar-$UID"
 snapshot="$cache_dir/snapshot"
 
 # --no-auto-start: without it the CLI tries to START a mux server before giving
-# up, 3s on a host with no WezTerm (bin/tmux-agents.md, "Jumping to a tab").
+# up, 3.0-3.4s against 0.00s on a host with no WezTerm (bin/agent-sidebar.md).
 wez() { wezterm cli --no-auto-start "$@"; }
 
 # --- build the snapshot -------------------------------------------------------
@@ -84,7 +84,7 @@ build_rows() {
   local panes clients ssh actors
   panes=$(wez list --format json 2>/dev/null) || panes='[]'
   # client_tty is the tty WezTerm reports for the tab's pane: the link between
-  # a tab and the tmux session it shows (as in tmux-agents' resolve_jump).
+  # a tab and the tmux session it shows.
   clients=$(tmux -u list-clients -F $'#{client_tty}\t#{client_session}' 2>/dev/null) || true
   ssh=$(tmux -u list-panes -a -F $'#{@ssh_host}\t#{session_name}\t#{window_id}\t#{pane_id}' 2>/dev/null) || true
   actors=$("$agents" --actors 2>/dev/null) || true
@@ -122,7 +122,7 @@ build_rows() {
     | ($ssh_panes | map({(.[1]): .[0]}) | add // {}) as $host_of_session
 
     # $a is one --actors row: 3 host, 5 window, 9 pane, 10 state, 11 since,
-    # 12 blocked (see tmux-agents.md). Its field 0 is the picker key, never
+    # 12 blocked (see tmux-agents.md). Its field 0 is the tmux-agents key, never
     # split here.
     #
     # Order: blocked first, because those are the rows worth going to; then
@@ -164,7 +164,7 @@ build_rows() {
               ( local_agents($tab) | by_recency[] | agent(.; $tab; .[5]; .[9]) ) ] ]
     # Agents on another machine, under their host: which ssh tab shows which
     # remote session is not known here, so a jump goes to the first local pane
-    # connected to that host, as prefix + a does. (No apostrophes in this
+    # connected to that host. (No apostrophes in this
     # program: it is one single-quoted shell string.)
     + [ ($actors | map(select(.[3] != "")) | map(.[3]) | uniq)[] as $host
         | ($ssh_panes | map(select(.[0] == $host)) | .[0]) as $sp
@@ -323,8 +323,7 @@ go() {
   # Focus leaves the sidebar for the pane picked, as an IDE's file list does.
   wez activate-pane --pane-id "$wpane" >/dev/null 2>&1 || true
   # activate-tab never raises another OS window; the user-var handler in
-  # wezterm.lua does, for the window owning the tty this is written to. Same
-  # mechanism and value as tmux-agents' jump.
+  # wezterm.lua does, for the window owning the tty this is written to.
   if [ -n "$tty" ] && [ -w "$tty" ]; then
     printf '\033]1337;SetUserVar=focus_window=MQ==\007' >"$tty" 2>/dev/null || true
   fi
@@ -374,7 +373,8 @@ AGENT_SIDEBAR_TAB=$(wez list --format json 2>/dev/null |
 export AGENT_SIDEBAR_TAB
 
 # The caller's FZF_DEFAULT_OPTS is tuned for picking files (.zshenv) and breaks
-# a key/display list quietly — see tmux-agents, which replaces it the same way.
+# a key/display list quietly: --accept-nth=-1 drops the key, and --preview runs
+# bat over every row. So the environment is replaced, not extended.
 export FZF_DEFAULT_OPTS=
 unset FZF_DEFAULT_OPTS_FILE
 
@@ -388,7 +388,7 @@ while :; do
   # across every reload, however rows come and go above it. --sync makes
   # `start` wait for the first list, so pos() lands on this tab's row.
   # /bin/bash for the bindings: fzf runs them through $SHELL otherwise, and
-  # `zsh -c` rebuilds PATH (tmux-agents.md, the transform trap).
+  # `zsh -c` rebuilds PATH, which hides anything placed on it (bin/agent-sidebar.md).
   # --no-input starts in navigation (see NAV_KEYS); `/` shows the input.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
     --id-nth=1 --track --sync \

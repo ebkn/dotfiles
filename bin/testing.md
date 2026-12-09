@@ -61,9 +61,10 @@ trap: polling for an absence always runs to the deadline. Wait instead for a
 positive event that proves the branch has been decided — a log line, a state
 file, the process exiting — and then check the absence once. **The event must
 come after the last moment the unwanted effect could start**, or it decides
-nothing: `tmux-agents` logs a refusal *before* the line where a missing
-`exit 0` would fall through to opening a view in the background, so waiting
-for the log line and then reading "no view" passed with that `exit 0` deleted.
+nothing: the `prefix + a` picker (since removed) logged a refusal *before* the
+line where a missing `exit 0` would fall through to opening a view in the
+background, so waiting for the log line and then reading "no view" passed with
+that `exit 0` deleted.
 Models:
 
 - `tmux-agents.test.sh`'s `wait_said`: the refusal's line in tmux's message
@@ -75,8 +76,7 @@ Models:
   monitor dies, waits for its report, and checks that nothing came before it.
 
 When nothing observable decides it, a short fixed window is the honest
-remainder, with a comment saying so: `tmux-agents`' `no_view_after` (1 s, the
-case above), `settled_pings 0` (1 s, a ping that should never start), and the
+remainder, with a comment saying so: `settled_pings 0` (1 s, a ping that should never start), and the
 0.5 s that `tmux-popup` and `tmux-cheatsheet` wait to show a pane does not
 close on its own.
 

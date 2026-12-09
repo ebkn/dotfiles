@@ -56,15 +56,15 @@ is asked, and a second visual axis for it only made the first one harder to
 read.
 
 Know the consequence before adding a state: **the glyph is no longer a key.** The
-picker prints no state text, so a row's glyph no longer says *which* block it is
-reporting. It does say that `ctrl-o` applies — the key is offered for all three
-red states, which is what keeps "red" a single actionable category — but the
-state itself still travels in the row's hidden key field, so anything that needs
-to tell them apart reads that, never the rendering. **A new 🛑 state must also be
-added to `BLOCKED_STATES` in `bin/tmux-agents`** (and to the `case` in
-`unblock_actors` here): the picker's glyph, its ranking, `ctrl-o` and
+agent sidebar prints no state text, so a row's glyph no longer says *which*
+block it is reporting. It does say that `prefix + A` applies — the key answers
+all three red states, which is what keeps "red" a single actionable category —
+but the state itself still travels in the row's key and state fields, so
+anything that needs to tell them apart reads that, never the rendering. **A new
+🛑 state must also be added to `BLOCKED_STATES` in `bin/tmux-agents`** (and to
+the `case` in `unblock_actors` here): the sidebar's glyph and ranking and
 `prefix + A` all read "blocked" from that one list, so a state missing from it
-paints the tab red while the picker shows it green and `ctrl-o` refuses it.
+paints the tab red while the sidebar shows it green and `prefix + A` skips it.
 
 Both halves of this cost a revision to learn. 🔘 was worn by both `stalled` and
 what is now `needs_input`, so "a worker is blocked on you" and "your turn
@@ -145,7 +145,7 @@ Three consequences:
   enter `collect_rows`, so nothing downstream has to know which version wrote
   them. This is what makes the per-actor rows correct over ssh, where the
   *remote* tmux expands the format and its version is not the one running the
-  picker. Done with parameter expansion behind a `case` guard, because that path
+  agent list. Done with parameter expansion behind a `case` guard, because that path
   is latency-critical and its cost is process count.
 
   **Row by row, and only where no real `RS` is present.** A note is text from a
@@ -292,10 +292,11 @@ to the published state for it. The bindings appear as sessions restart.
 
 ### `correct` — the half that is not a hook
 
-Two consumers act on that binding. `bin/tmux-agents` corrects the *rendering*
-while its picker is open, which fixes the list and nothing else; the WezTerm tab
-glyph is read from `@claude_glyph` and stays wrong. `tmux-agents --sync` is the
-poller that fixes the option itself, and it does so by calling this hook:
+Two consumers act on that binding. `tmux-agents --answer-first` (`prefix + A`)
+corrects the rows it picks from, which fixes that one pick and nothing else; the
+WezTerm tab glyph and the sidebar read the pane options and stay wrong.
+`tmux-agents --sync` is the poller that fixes the options themselves, and it
+does so by calling this hook:
 
 ```
 agent-state.sh correct <busy|stalled|waiting> [note]
@@ -308,9 +309,9 @@ with `TMUX` and `TMUX_PANE` set to the pane it is correcting.
 it; `bin/launchd-load` loads it, and is deliberately not called by `relink` —
 loading an agent is a decision about a machine, not a fact about the file layout.
 `bin/launchd-load --status` says which are running. Until it is loaded there is
-**no symptom but the bug this whole mechanism exists to fix**: the picker is right
-(it corrects its own rendering) while the tab glyph stays stale, which reads as
-the feature never having worked rather than as an unloaded agent. See
+**no symptom but the bug this whole mechanism exists to fix**: the tab glyph and
+the sidebar stay stale, which reads as the feature never having worked rather
+than as an unloaded agent. See
 [launchd-load.md](../../../bin/launchd-load.md).
 
 Loaded and succeeding are also different, and both silent. `launchctl print
@@ -369,7 +370,7 @@ when the actor *entered* the state — re-confirming `busy` does not restamp it,
 which is right, because the pane really has been busy since then and the
 flagship case (main already `busy`, a subagent holding the contradicted
 `waiting`) reaches exactly it. `bin/tmux-agents` instead stamps a corrected row
-with `now`, having no per-actor record to consult. So the picker's age column
+with `now`, having no per-actor record to consult. So the agent list's age column
 and `@claude_since` can disagree after the same correction.
 
 ## Registration
@@ -488,7 +489,7 @@ path and is pinned as such.
 ## Notes are stripped of control characters
 
 Not merely collapsed to one line: RS and US separate the records, so a message
-carrying one splits its own record and the picker renders a phantom row whose
+carrying one splits its own record and the agent list renders a phantom row whose
 state is the tail of the note. The text is not always Claude's own — an
 `elicitation_dialog` message comes from whichever MCP server raised it.
 
@@ -524,7 +525,7 @@ That makes state precedence real logic rather than incidental, and
 
 `idle_prompt` is deliberately **not** in the allow-list: it fires 60s after a
 turn ends, a state `Stop` has already published, so republishing would only
-restamp `@claude_since` and reset the picker's age column to `0s`. It earned its
+restamp `@claude_since` and reset the agent list's age column to `0s`. It earned its
 keep only while `done` and `stalled` were separate glyphs.
 
 ## Eviction

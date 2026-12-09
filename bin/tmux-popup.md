@@ -39,8 +39,7 @@ same popup session.
 
 It cannot come from a `#{...}` format: **display-popup expands formats only in
 `-d`, never in the shell-command**, so `_popup_#{pane_id}` was passed through
-verbatim as one shared literal name. ([bin/tmux-agents](tmux-agents.md) derives
-its calling client from `$TMUX` for the same reason.)
+verbatim as one shared literal name.
 
 `-d` has already set the popup shell's directory, which is why `$PWD` stands in
 for it here.

@@ -19,7 +19,7 @@ Each suite's rationale is in the doc beside it (`<script>.md`, or the suite's he
 ## Pinning: local and CI must not disagree
 
 - `bin/lint-shell`'s shellcheck and shfmt agree with CI **only because both are version-pinned in the workflow**; an unpinned linter once turned main red on a runner-image bump. Its `zsh -n` pass is **not** pinned: Homebrew's zsh 5.9.2 accepted what CI's 5.9 rejected, and main was red for a week. See [bin/lint-shell.md](../../bin/lint-shell.md).
-- Tools a suite runs *against* are pinned too: `tmux` (built from a release; `agent-state.test.sh` depends on how it renders non-printable bytes), `fzf` (`tmux-agents.test.sh` reads the rendered screen; the runner lacks it), and `pandoc` (`read-doc.test.sh` asserts on its HTML). **Each pin lives in three places** — the workflow, `bin/test-in-docker.Dockerfile`, `brewfiles/Brewfile-shell` — each naming the other two. Bump all three.
+- Tools a suite runs *against* are pinned too: `tmux` (built from a release; `agent-state.test.sh` depends on how it renders non-printable bytes), `fzf` (`agent-sidebar.test.sh` reads the rendered screen; the runner lacks it), and `pandoc` (`read-doc.test.sh` asserts on its HTML). **Each pin lives in three places** — the workflow, `bin/test-in-docker.Dockerfile`, `brewfiles/Brewfile-shell` — each naming the other two. Bump all three.
 
 ## The test container
 

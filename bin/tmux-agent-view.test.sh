@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Tests for bin/tmux-agent-view — the answer-it-here view behind ctrl-o in the
-# prefix + a picker.
+# Tests for bin/tmux-agent-view — the answer-it-here view behind prefix + A.
 #
 # Like bin/tmux-popup.test.sh, and for the same structural reason, this runs
 # against a STUBBED tmux rather than a throwaway server: the script's whole job
@@ -9,7 +8,7 @@
 # the script decides, which is the part it owns. That the resulting popup then
 # behaves was verified by hand against a real server with a pty client (an 80x23
 # window stayed 80x23 with the mirror attached, the real tab stayed on its own
-# window, and detaching reopened the picker).
+# window, and detaching closed the popup).
 #
 # What is worth pinning here is everything whose absence is SILENT:
 #
@@ -23,16 +22,14 @@
 #     guessable — "how do I get back?" was the first question the working view
 #     drew. The key lives in .tmux.conf and is advertised nowhere else, so the
 #     two files are checked against each other here.
-#   * -C before the second display-popup. Without it tmux MODIFIES the picker's
-#     popup instead of opening a new one, ignoring -w, -h and the command — so
-#     ctrl-o would appear to do nothing at all.
+#   * -C before the second display-popup. Without it tmux MODIFIES a popup
+#     already open on the client instead of opening a new one, ignoring -w, -h
+#     and the command — so the key would appear to do nothing at all.
 #   * the `_*` session name, which is the guard .tmux.conf uses to refuse
 #     opening a popup from inside a popup.
 #   * the sweep only killing unattached mirrors. It runs kill-session against
 #     names it derives from a listing; getting the filter wrong would kill a
 #     session someone is using.
-#   * the list geometry, which is duplicated in .tmux.conf so that detaching
-#     lands you back on the same list at the same size.
 #
 # Run: bash bin/tmux-agent-view.test.sh   (exit 0 = pass)
 set -uo pipefail
@@ -46,9 +43,8 @@ conf="$PWD/.tmux.conf"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# A copy, not a symlink: the script resolves its sibling from $0 without
-# following symlinks (both live in the same directory in the checkout and in
-# ~/.local/bin), and the `list` mode has to name a tmux-agents next to itself.
+# A copy, so the path the popup runs ($script attach ...) is one this suite
+# knows and can match exactly.
 mkdir -p "$work/bin"
 cp bin/tmux-agent-view "$work/bin/tmux-agent-view"
 script="$work/bin/tmux-agent-view"
@@ -111,7 +107,7 @@ hasnt() {
 
 run open /dev/ttys001 @7 %42
 
-has 'the picker popup is closed before the mirror is opened' \
+has 'any popup open on the client is closed before the mirror is opened' \
   'display-popup -C -c /dev/ttys001'
 
 # The order matters as much as the presence: a -C after the fact would close the
@@ -147,7 +143,7 @@ esac
 
 # -T is itself a FORMAT, so the name spliced into it is expanded a second time:
 # a `#` in it is read as format syntax, and `#(...)` runs a command, on every
-# ctrl-o and prefix + A. Window names here come from directory and branch names
+# prefix + A. Window names here come from directory and branch names
 # (tmux-pane-titles), and git allows `#`, `(` and `)` in a branch name. Each `#`
 # must arrive doubled, which tmux renders as one literal `#`.
 WINDOW_NAME='b:/fix#(touch pwned)#W' run open /dev/ttys001 @7 %42
@@ -190,8 +186,10 @@ has 'the picked pane is made active, so keys reach the agent' \
   'select-pane -t %42'
 has 'the mirror is attached' 'attach-session -t _agent_7_'
 has 'the mirror session is killed once it is left' 'kill-session -t _agent_7_'
-has 'the picker is reopened after detaching' \
-  "run-shell -b $script list /dev/ttys001"
+# Leaving the view ends the popup and lands on the tab you were in. It used to
+# reopen the prefix + a picker, which is gone; a run-shell left behind would
+# start a list mode that no longer exists, and fail where nobody looks.
+hasnt 'leaving the view starts nothing else' 'run-shell'
 
 # The footer is the only thing telling you that you are in a view and how to get
 # out of it -- the mirror is otherwise indistinguishable from the tab it shows.
@@ -248,28 +246,9 @@ else
   esac
 fi
 
-# --- list --------------------------------------------------------------------
-
-run list /dev/ttys001
-has 'the picker popup is closed before it is reopened' \
-  'display-popup -C -c /dev/ttys001'
-has 'the picker is reopened next to this script, not through the search path' \
-  "$work/bin/tmux-agents"
-
-# tmux run-shell uses the SERVER's environment, so a bare name would resolve
-# against whatever $PATH the server was started with.
-if grep -qE 'display-popup .*[^/]tmux-agents$' "$work/calls" &&
-  ! grep -qF "$work/bin/tmux-agents" "$work/calls"; then
-  fail 'the picker path is absolute' "$(grep tmux-agents "$work/calls")"
-else
-  pass 'the picker path is absolute'
-fi
-
 # The other half of the same cross-file contract: the key the footer advertises
 # has to exist. Nothing else would notice it being renamed or dropped -- the
 # view would still open, and the way out would just be wrong.
-# Read from $footer, captured during the attach run: $work/calls has been
-# overwritten by the list run above.
 leave_key=$(grep -o 'C-[]a-z]: back' <<<"$footer" | head -1 | cut -d: -f1)
 if [ -z "$leave_key" ]; then
   fail 'the footer advertises a leave key' "$(grep status-format "$work/calls")"
@@ -278,20 +257,6 @@ elif grep -qF -- "-n '$leave_key'" "$conf" && grep -q 'agents: leave the answer 
 else
   fail "the leave key the footer names ($leave_key) is bound in .tmux.conf" \
     "$(grep -n 'agents: leave' "$conf" || echo 'no such binding')"
-fi
-
-# The geometry is duplicated in .tmux.conf on purpose (a binding cannot read it
-# from here), so the two have to be checked against each other.
-conf_geom=$(sed -n 's/.*display-popup -E \(-w [0-9]*% -h [0-9]*%\) "tmux-agents".*/\1/p' "$conf" | head -1)
-view_geom=$(grep -o -- '-w [0-9]*% -h [0-9]*%' "$work/calls" | head -1)
-if [ -z "$conf_geom" ]; then
-  fail 'the prefix + a geometry can be read out of .tmux.conf' \
-    'no display-popup line for tmux-agents found'
-elif [ "$conf_geom" = "$view_geom" ]; then
-  pass "the reopened list matches the prefix + a geometry ($conf_geom)"
-else
-  fail 'the reopened list matches the prefix + a geometry' \
-    "conf: $conf_geom" "view: $view_geom"
 fi
 
 # --- argument handling --------------------------------------------------------
@@ -308,6 +273,7 @@ check_rc() {
 check_rc 'a missing argument is a usage error' 2 open /dev/ttys001 @7
 check_rc 'an unknown mode is a usage error' 2 bogus
 check_rc 'no arguments at all is a usage error' 2
+check_rc 'the list mode that reopened the picker is gone' 2 list /dev/ttys001
 
 if [ "$failures" -ne 0 ]; then
   printf '\n%d test(s) failed\n' "$failures"

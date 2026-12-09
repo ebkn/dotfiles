@@ -10,7 +10,7 @@
 #
 # Consumers:
 #   .tmux.conf  set-titles-string  → glyph in the WezTerm tab title
-#   bin/tmux-agents                → popup dashboard / jump
+#   bin/tmux-agents                → the agent sidebar's rows, prefix + A
 #   wezterm.lua BLOCKED_GLYPH      → counts 🛑 in those titles for the
 #                                    `🛑 N  C-q A` hint (agent-state.test.sh
 #                                    checks it is the glyph published here)
@@ -31,7 +31,7 @@
 # and the pane options are a *derived* view: the highest-priority state wins,
 #   asking > waiting > needs_input > busy > stalled
 # i.e. anything blocked on the human outranks anything still running. Ties go to
-# the oldest, so the age in the picker is how long that state has actually held.
+# the oldest, so the age in the agent list is how long that state has actually held.
 # asking outranks waiting because it is the only state carrying a note you
 # cannot reconstruct from anywhere else (the question itself).
 #
@@ -177,7 +177,7 @@ read_stdin() {
 # whitespace keeps the value on one line, because the readers here are all
 # line-based — but the control characters have to go for a second reason: ASCII
 # RS and US separate the records inside @claude_agents, so a note containing one
-# splits its own record in half. Verified: a message carrying RS made the picker
+# splits its own record in half. Verified: a message carrying RS made the agent list
 # render a phantom row whose state was the tail of the note. `\s` does not cover
 # them, and the text is not always Claude's own — an elicitation_dialog message
 # comes from whichever MCP server raised it.
@@ -270,7 +270,7 @@ record() { # $1 state, $2 note (the glyph is derived on read, not stored)
   # `claude agents --json`'s waitingFor by way of bin/tmux-agents, whose jq hands
   # it over with `@tsv`, and @tsv escapes only tab, newline, return and
   # backslash. An RS surviving that trip splits its own record inside
-  # @claude_agents and the picker renders a phantom row whose state is the tail
+  # @claude_agents and the agent list renders a phantom row whose state is the tail
   # of the note -- the failure JQ_CLEAN exists to prevent, arriving around the
   # side of it. Not a hypothetical source: waitingFor can carry an MCP
   # elicitation message, which comes from whichever server raised it.
@@ -388,7 +388,7 @@ drop_pending() {
 # background agent blocked on you is not progress, whatever else the pane is
 # doing. It sits below `waiting` only within one pane: when one actor there has
 # a dialog open and another wants input, the dialog is what the pane is
-# showing, so its note is the one to publish. Across panes the picker and
+# showing, so its note is the one to publish. Across panes the agent list and
 # prefix + A rank all three blocked states equally (bin/tmux-agents).
 rank_of() { # lower wins
   case "$1" in
@@ -433,13 +433,13 @@ glyph_of() {
   # the first one harder to read.
   #
   # Consequence to know before adding a state: the glyph is no longer a key.
-  # The picker prints no state text, so a row's glyph no longer says which of
-  # the three blocked states it is (ctrl-o answers all three, and the picker
-  # and `prefix + A` rank them equally, oldest first). The state
-  # itself still travels in the row's hidden key field, so anything that needs
-  # to distinguish them reads that, never the rendering. A new 🛑 state also
-  # goes into BLOCKED_STATES in bin/tmux-agents (and the case in
-  # unblock_actors): the picker, ctrl-o and prefix + A read "blocked" from there.
+  # The agent sidebar prints no state text, so a row's glyph no longer says
+  # which of the three blocked states it is (prefix + A answers all three, and
+  # ranks them equally, oldest first). The state itself still travels in the
+  # row's key and state fields, so anything that needs to distinguish them
+  # reads that, never the rendering. A new 🛑 state also goes into
+  # BLOCKED_STATES in bin/tmux-agents (and the case in unblock_actors): the
+  # sidebar's ranking and prefix + A read "blocked" from there.
   #
   # Giving different meanings one colour is the mistake this replaced — 🔘 was
   # worn by both `stalled` and what is now `needs_input`, and being grey it read
@@ -458,7 +458,7 @@ glyph_of() {
 # note is arbitrary text from a permission prompt or a question, and any
 # printable delimiter would eventually appear inside one. That round trip
 # through `tmux set-option` and back out of a `list-panes -F` format is the
-# whole contract with the picker — including over ssh, where the remote tmux
+# whole contract with the agent list — including over ssh, where the remote tmux
 # expands the format. It is NOT byte-for-byte on every tmux: 3.4 stores them
 # escaped (`\036`), so collect_rows in bin/tmux-agents normalises them back
 # (agent-state.md). agent-state.test.sh pins the round trip on the pinned tmux.
@@ -778,7 +778,7 @@ case "$mode" in
     #
     # The note names the tool and what it wants to run, which is strictly more
     # than the Notification can say — its message is the fixed, contentless
-    # "Claude needs your permission" — so the picker can show `Bash: rm -rf …`
+    # "Claude needs your permission" — so the agent list can show `Bash: rm -rf …`
     # instead. tool_input is arbitrary tool arguments, hence `clean` and the
     # tostring: a non-string field would otherwise make jq emit nothing at all.
     read_stdin

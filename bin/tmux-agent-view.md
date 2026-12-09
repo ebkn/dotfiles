@@ -1,11 +1,12 @@
 # tmux-agent-view
 
 Answer a blocked Claude Code agent without leaving the tab you are in. Reached
-from [tmux-agents](tmux-agents.md) (`prefix + a`) with `ctrl-o`; `enter` there
-jumps to the agent's tab instead.
+from [tmux-agents](tmux-agents.md) `--answer-first` (`prefix + A`), which picks
+the agent blocked longest; going to an agent's own tab is the
+[sidebar](agent-sidebar.md)'s `enter`.
 
-`ctrl-o` shows that agent's window in a popup on the current tab, so a
-permission prompt or an `AskUserQuestion` can be answered in place.
+It shows that agent's window in a popup on the current tab, so a permission
+prompt or an `AskUserQuestion` can be answered in place.
 
 ## Why a mirror and not a rendered summary
 
@@ -51,7 +52,7 @@ shows it with one, and only the `-T` form is empty, and only for this table;
 `-N -T copy-mode-vi` works), so [tmux-cheatsheet](tmux-cheatsheet.md) would have
 to join two listings to reach it.
 
-## Session naming and reopening
+## Session naming
 
 The `_agent_<window>_<pid>` name puts the mirror under the same `_*` guard as
 the popups (`@in_popup`; the bindings that read it are listed once, at that
@@ -61,7 +62,9 @@ Two of its consequences matter here. No popup opens from inside the view.
 mirror shows the real tab's window: a split or kill pressed in the view would
 land on the tab behind it. A name without the `_` loses both, with no error.
 
-Leaving reopens the picker, so several blocked agents can be answered in a row.
+Leaving closes the popup and lands on the tab you were in. It used to reopen
+the `prefix + a` picker, which the sidebar replaced; with several agents
+blocked, the next `prefix + A` answers the next one.
 
 ## The view is inset and bordered
 
@@ -78,7 +81,7 @@ a redraw, so the popup is `-w 90% -h 85%` with a border and a `-T` title naming
 the agent's window. **`-T` is a format**, so the name is expanded a second time
 there: every `#` is doubled first, or one in a window name — which comes from a
 directory or branch name — is read as format syntax, and `#(...)` runs a
-command on every `ctrl-o` and `prefix + A`.
+command on every `prefix + A`.
 
 **What the resize actually costs was measured, not guessed**: a 62x18 popup took
 an 80x23 window to 60x15 and rewrapped its long lines (41 rows of history became
@@ -105,17 +108,16 @@ so the bar costs no `#()` fork and never redraws on `status-interval`.
 
 `display-popup` aimed at a client that already has one *modifies* it, with `-w`,
 `-h` and the shell-command among the options ignored in that case (tmux(1)) — so
-`ctrl-o` would look like a dead key.
+the key would look dead.
 
-The picker's popup is therefore closed with `-C` first, and the reopen is issued
-through **`tmux run-shell -b`**, which forks on the tmux *server*: a helper
-started from inside the popup would be killed by the very `-C` that has to
-precede its own `display-popup`.
+Any popup open on the client is therefore closed with `-C` first. `open` is
+started through **`tmux run-shell -b`**, which forks on the tmux *server*, so it
+outlives whatever started it.
 
-That also means `run-shell` runs with the **server's** environment, so neither
-script may find the other on `$PATH` — each resolves the other as a sibling of
-`$0`, which is why both must be linked into the same directory
-(`link_dotfiles()` keeps them adjacent).
+That also means it runs with the **server's** environment: `tmux-agents` finds
+this script as a sibling of `$0`, not on `$PATH`, which is why both must be
+linked into the same directory (`link_dotfiles()` keeps them adjacent), and this
+script names itself by its resolved path in the popup's command.
 
 ## Accepted costs
 
@@ -140,24 +142,21 @@ What earns its keep is everything whose absence is silent:
   back the full-screen view that read as "the whole screen changed");
 - the title, and the footer naming the leave key — checked against the binding
   in `.tmux.conf`, since the view is the only place that key is advertised;
-- the `-C` *before* the second `display-popup`, without which tmux modifies the
-  picker's popup and `ctrl-o` looks like a dead key;
+- the `-C` *before* the second `display-popup`, without which tmux modifies a
+  popup already open and the key looks dead;
 - the `_*` session name that the `.tmux.conf` guard depends on, matched against
   the glob read from its `@in_popup` line;
 - the sweep killing only *unattached* mirrors;
-- the reopened list's geometry, which is duplicated in `.tmux.conf` because a
-  binding cannot read it from the script.
+- leaving starting nothing else, and the old `list` mode being a usage error:
+  it reopened the picker, which no longer exists.
 
-Two cases in `tmux-agents.test.sh` (not this suite) **do** attach a real pty
-client, via `script(1)` (whose argument order differs between BSD and GNU, so
-the spelling is chosen by `$OSTYPE`; see [tmux-agents.md](tmux-agents.md) for
-why probing both was dropped), because they cannot be reached without one: `display-popup` needs a client, so with none the picker
-refuses `ctrl-o` for the wrong reason and a missing state gate looks identical to
-a working one. They pin exactly the two things first noticed by eye — that a
-non-blocked row attaches nothing and does not jump either, and that the view is
-**inset**, asserted by measuring the mirror client against the terminal, since
-"the whole screen changed" is a regression no percentage in the source can
-express.
+The `prefix + A` cases in `tmux-agents.test.sh` (not this suite) **do** attach
+a real pty client, via `script(1)` (whose argument order differs between BSD and
+GNU, so the spelling is chosen by `$OSTYPE`; see [tmux-agents.md](tmux-agents.md)
+for why probing both was dropped), because `display-popup` needs a client. They
+assert which window the mirror shows, and that the view is **inset**, measured
+against the terminal, since "the whole screen changed" is a regression no
+percentage in the source can express.
 
 One trap found writing it: `display-message -p -c <client> '#{client_width}'`
 does **not** report that client while a popup is open — it answered with the
@@ -165,7 +164,7 @@ popup's own size, which made the assertion compare the mirror against itself and
 pass for the wrong reason. Both sizes are read out of one `list-clients` and
 matched by name instead.
 
-**What still needs an eye:** after changing either script, press `prefix + a`,
-`ctrl-o` on a blocked agent, and check that the tab you came from stays on its
-own window, that `C-]` brings the picker back, and that the agent's pane is back
-at its original size afterwards.
+**What still needs an eye:** after changing either script, press `prefix + A`
+with an agent blocked, and check that the tab you came from stays on its own
+window, that `C-]` closes the view back onto it, and that the agent's pane is
+back at its original size afterwards.

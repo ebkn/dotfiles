@@ -3,14 +3,12 @@
 # session that is blocked -- on a permission prompt or on a question it asked --
 # can be answered without leaving the tab you are in.
 #
-# Reached from bin/tmux-agents: ctrl-o in the picker (prefix + a), or
-# prefix + A. The caller owns the decision of *which* agent; this script owns
-# the popup and the mirror session.
+# Reached from bin/tmux-agents --answer-first (prefix + A). The caller owns the
+# decision of *which* agent; this script owns the popup and the mirror session.
 #
 # Usage: tmux-agent-view <mode> <args...>
-#   open   <client> <window-id> <pane-id>   close the picker, open the mirror
+#   open   <client> <window-id> <pane-id>   close any popup, open the mirror
 #   attach <client> <window-id> <pane-id>   run *inside* that popup
-#   list   <client>                         reopen the picker after detaching
 #
 # Design notes in bin/tmux-agent-view.md: why a live mirror rather than a
 # rendered summary, why the popup is inset and bordered, why leaving is C-] and
@@ -18,28 +16,18 @@
 # through `run-shell -b` rather than resized.
 set -eu
 
-# The sibling path, resolved from $0, rather than a bare name on $PATH: the next
-# hop runs under `tmux run-shell`, which uses the *server's* environment, not
-# the caller's -- so a $PATH that has ~/.local/bin only because a login shell
-# added it is not there. Both scripts are linked into the same directory (bin/
-# in the checkout, ~/.local/bin once relinked), so a sibling always resolves.
-# Symlinks are deliberately not followed: either directory holds both scripts.
+# This script's own path, resolved from $0, rather than a bare name on $PATH:
+# the popup's command runs in the tmux *server's* environment, not the
+# caller's -- so a $PATH that has ~/.local/bin only because a login shell added
+# it is not there.
 self=$0
 case $self in
   */*) ;;
   *) self=$(command -v -- "$self") ;;
 esac
-dir=$(CDPATH='' cd -- "$(dirname -- "$self")" && pwd)
 
-# Must match the `bind ... a display-popup` geometry in .tmux.conf: pressing
-# ctrl-o and then detaching should land you back on the same list you left, at
-# the size prefix + a gives it. Pinned by bin/tmux-agent-view.test.sh, because
-# nothing else would notice the two drifting apart.
-LIST_WIDTH=80%
-LIST_HEIGHT=60%
-
-# Bigger than the list, and deliberately not the whole terminal: the inset is
-# what makes it read as a popup at all (see bin/tmux-agent-view.md).
+# Deliberately not the whole terminal: the inset is what makes it read as a
+# popup at all (see bin/tmux-agent-view.md).
 VIEW_WIDTH=90%
 VIEW_HEIGHT=85%
 
@@ -53,7 +41,6 @@ mode=${1:-}
 
 usage() {
   echo "usage: ${0##*/} open|attach <client> <window-id> <pane-id>" >&2
-  echo "       ${0##*/} list <client>" >&2
   exit 2
 }
 
@@ -63,10 +50,6 @@ case $mode in
     client=$2
     window_id=$3
     pane_id=$4
-    ;;
-  list)
-    [ $# -eq 2 ] || usage
-    client=$2
     ;;
   *) usage ;;
 esac
@@ -132,7 +115,7 @@ case $mode in
     tmux set-option -t "$session" status-position bottom
     tmux set-option -t "$session" status-style "bg=$ACCENT fg=#1e2326 bold"
     tmux set-option -t "$session" status-format[0] \
-      '#[align=centre]C-]: back to the agent list   C-q C-q: send the prefix to the agent'
+      '#[align=centre]C-]: back to your tab   C-q C-q: send the prefix to the agent'
 
     tmux select-window -t "$session:$window_id"
     # The active pane is a property of the window, shared with the real tab, so
@@ -140,20 +123,9 @@ case $mode in
     # its pane is the active one -- and it is the pane being answered.
     tmux select-pane -t "$pane_id"
 
+    # The popup closes when this returns (-E): leaving the view lands back on
+    # the tab you were in. The next blocked agent is one more prefix + A.
     tmux attach-session -t "$session" || true
     tmux kill-session -t "$session" 2>/dev/null || true
-
-    # Back to the picker, so several blocked agents can be answered in a row.
-    # Redrawn from scratch rather than restored, which is the point: the one
-    # just answered is no longer blocked and should not still say so.
-    exec tmux run-shell -b "$self list $client"
-    ;;
-
-  list)
-    # Bordered, unlike the mirror: this one is a popup that looks like a popup,
-    # and it is not mirroring a window whose size it has to match.
-    tmux display-popup -C -c "$client" 2>/dev/null || true
-    exec tmux display-popup -c "$client" -E \
-      -w "$LIST_WIDTH" -h "$LIST_HEIGHT" "$dir/tmux-agents"
     ;;
 esac

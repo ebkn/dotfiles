@@ -120,9 +120,9 @@ jobs:
           make -j"$(nproc)" >/dev/null
           sudo make install >/dev/null
 
-      # fzf is what bin/tmux-agents runs to draw the picker, and the runner
-      # image does not carry it. tmux-agents.test.sh drives the real binary in a
-      # real pane and reads the rendered screen back, so this is the subject
+      # fzf is what bin/agent-sidebar runs to draw its list, and the runner
+      # image does not carry it. agent-sidebar.test.sh drives the real binary in
+      # a real pane and reads the rendered screen back, so this is the subject
       # under test in the same sense tmux is -- a stub could only confirm the
       # command line, and what is worth confirming is what fzf puts on the
       # screen and what it does with a key.

@@ -197,7 +197,7 @@ by itself. Add a line when you add a suite.
   load nothing, and an image may only come from the document's own tree.
 - **`tmux-test-guard.test.sh`** — every tmux suite must refuse a developer
   machine, where one missed `unset TMUX` killed the real server.
-- **`agent-state.test.sh`** — the tab glyph and the prefix + a picker run off
+- **`agent-state.test.sh`** — the tab glyph, the agent sidebar and prefix + A run off
   tmux pane options, against a real throwaway server: tmux is the subject under
   test, and the suite fails rather than skips without it.
 - **`tmux-popup.test.sh`** — the prefix + p/t/o guards match popup sessions by

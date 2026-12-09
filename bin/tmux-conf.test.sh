@@ -710,7 +710,7 @@ tmux -L "$socket" kill-session -t view_plain
 tmux -L "$socket" kill-session -t local-7
 tmux -L "$socket" kill-session -t view_ssh
 prefix_keys=$(tmux -L "$socket" list-keys -T prefix 2>/dev/null)
-for k in p t o a A g '?'; do
+for k in p t o A g '?'; do
   # `?` is an ERE operator; every other key here is a literal already.
   key_re=$k
   [ "$k" = '?' ] && key_re='\?'

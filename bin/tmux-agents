@@ -1,35 +1,25 @@
 #!/usr/bin/env bash
-# tmux-agents: list every Claude Code session by state and jump to the one you pick.
+# tmux-agents: every Claude Code session by state, for the agent sidebar, the
+# tab glyph's correction and prefix + A.
 #
 # Usage:
-#   tmux-agents                         the picker (prefix + a, in a display-popup)
-#   tmux-agents --answer-first <client> answer the first blocked agent (prefix + A)
-#   tmux-agents --jump-check <key>      fzf `enter`: jump, or say why not
-#   tmux-agents --answer-check <key>    fzf `ctrl-o`: answer here, or say why not
-#   tmux-agents --rows                  fzf reload: the corrected, ranked list
 #   tmux-agents --actors                the ranked rows as fields (agent-sidebar)
 #   tmux-agents --sync                  launchd pass: write corrections back
+#   tmux-agents --answer-first <client> answer the first blocked agent (prefix + A)
 #
 # The state itself is published by ~/.claude/hooks/agent-state.sh as tmux pane
 # user options. Every mode reads them; only --sync writes, and it does so
 # through that hook (`agent-state.sh correct`) rather than set-option directly.
 #
-# The picker takes no arguments. It derives the calling client from $TMUX because a popup
-# has no attached client of its own and cannot be handed one: display-popup
-# expands #{...} formats only in -d, never in the shell-command, so
-# `#{client_name}` would arrive as that literal string and every tmux call
-# taking it would fail quietly.
-#
 # Scope covers this machine plus every host reachable through an open `myssh`
 # pane — the same dotfiles run there, so the remote panes carry the same
 # options.
 #
-# EVERYTHING BEFORE THE PICKER IS ON THE LATENCY PATH: the popup is already on
-# screen by the time this starts, so the cost *is* the process count (~5ms per
-# tmux round-trip, ~1.6ms per spawn, no real work to speak of). Do not add a
-# convenient pipeline stage here without reading the measurements in
-# bin/tmux-agents.md, which also covers the jump path, the ctrl-o gate, the
-# remote listing and why there is deliberately no age cutoff.
+# THE COST IS THE PROCESS COUNT (~5ms per tmux round-trip, ~1.6ms per spawn, no
+# real work to speak of), and --actors pays it on every sidebar tick. Do not add
+# a convenient pipeline stage without reading the measurements in
+# bin/tmux-agents.md, which also covers the remote listing and why there is
+# deliberately no age cutoff.
 
 set -euo pipefail
 
@@ -44,7 +34,7 @@ readonly FMT=$'#{session_name}\t#{window_id}\t#{pane_id}\t#{window_name}\t#{@cla
 # UTF-8 locale prints control characters in a -F format as `_`, TAB included,
 # and launchd starts `--sync` with no LANG, LC_ALL or LC_CTYPE at all: each row
 # then parsed as one field, no pane looked bound to a session, and every tick
-# returned early having corrected nothing -- the picker green, the tab red, exit
+# returned early having corrected nothing -- the list green, the tab red, exit
 # 0 and an empty log. -u is a flag rather than an exported locale because a
 # locale name that exists on macOS need not exist on Linux, and a flag adds no
 # process to the latency path.
@@ -70,8 +60,8 @@ readonly SENTINEL=$'\036\037\036agents\036\037\036'
 
 # The states blocked on the human. One list, read by everything that has to
 # agree on it: the 🛑 glyph and the ranking (render_list), which disagreements
-# with the CLI are corrected (correct_rows), and which rows ctrl-o and prefix + A
-# will answer (answer_verdict). Each of those once kept its own copy, and the
+# with the CLI are corrected (correct_rows), which rows prefix + A will answer
+# (answer_verdict), and the sidebar's `blocked` field. Each of those once kept its own copy, and the
 # copies drifted -- needs_input reached some and not others, and the one it was
 # missing from left that state stuck red. awk gets it with -v and builds a set.
 # The producer decides the same set in root/.claude/hooks/agent-state.sh (the
@@ -79,23 +69,11 @@ readonly SENTINEL=$'\036\037\036agents\036\037\036'
 # has to be added here too, or its tab goes red while this list shows it green.
 readonly BLOCKED_STATES='asking waiting needs_input'
 
-# Seconds between refreshes while the picker is open. Each one costs a collect
-# plus ~140ms of `claude agents --json`, so this is a comfort/cost dial, not a
-# correctness one: the list is correct the moment it is drawn either way.
-readonly REFRESH=2
-
 now=$(date +%s)
 
-# The calling client is resolved after a selection is made, not here: it is
-# needed only by msg() and the answer view, both post-picker, and a tmux
-# round-trip on the latency path for a value nobody may read is the most
-# expensive kind of eager evaluation. ${outer_client:+...} tolerates it empty.
-
-# This script's own absolute path. Both the enter binding (which re-enters it as
-# --jump-check) and the answer view need it: the first because fzf runs a
-# transform through $SHELL, the second because that hop runs under
-# `tmux run-shell`, which uses the tmux server's environment -- so $PATH cannot
-# be relied on to hold ~/.local/bin in either case.
+# This script's own absolute path, for the answer view beside it: that hop runs
+# under `tmux run-shell`, which uses the tmux server's environment -- so $PATH
+# cannot be relied on to hold ~/.local/bin.
 self=$0
 case $self in
   */*) ;;
@@ -106,109 +84,6 @@ view="$(dirname "$self")/tmux-agent-view"
 
 outer_client=""
 msg() { tmux display-message ${outer_client:+-c "$outer_client"} "$1" 2>/dev/null || true; }
-
-# --- where enter would land ---------------------------------------------------
-
-# resolve_jump <key field> — work out whether enter can do anything with this
-# row, and where it would go. Sets rj_reason to a human sentence when it cannot;
-# everything else is only meaningful when rj_reason is empty.
-#
-# It exists as a function because two callers need the SAME answer: the enter
-# binding, which asks through --jump-check below so it can refuse a row without
-# closing the picker, and the jump itself further down. Anything the picker
-# refuses must be refused for a reason the jump agrees with, or enter would
-# accept a row that then does nothing.
-rj_reason=""
-rj_pane=""
-rj_tty=""
-rj_tab=""
-rj_remote_note=""
-resolve_jump() {
-  local key=$1 host window_id pane_id state local_target client client_session
-  IFS='|' read -r host window_id pane_id state <<<"$key"
-  rj_reason=""
-  rj_remote_note=""
-
-  if [ -n "$host" ]; then
-    # A remote agent lives in the remote tmux, which this client cannot focus.
-    # Jump to the local pane holding that ssh connection instead, and name the
-    # remote window so the last hop is obvious.
-    local_target=$(
-      tmux -u list-panes -a -F $'#{pane_id}\t#{window_id}\t#{@ssh_host}' 2>/dev/null |
-        awk -F'\t' -v h="$host" '$3 == h { print $2 "\t" $1; exit }'
-    ) || true
-    if [ -z "$local_target" ]; then
-      rj_reason="no local pane is connected to $host"
-      return 0
-    fi
-    IFS=$'\t' read -r window_id pane_id <<<"$local_target"
-    rj_remote_note=" (remote window: $host)"
-  fi
-  rj_pane=$pane_id
-
-  # One WezTerm tab holds one tmux window, each through its own client, so the
-  # right move is to raise that tab — not to repoint the current client at
-  # another window, which would leave two tabs showing the same thing. tmux's
-  # client_tty and WezTerm's tty_name are the same device, which is what links
-  # them.
-  client=$(
-    tmux -u list-clients -F $'#{client_tty}\t#{window_id}\t#{client_session}' 2>/dev/null |
-      awk -F'\t' -v w="$window_id" '$2 == w { print $1 "\t" $3; exit }'
-  ) || true
-  IFS=$'\t' read -r rj_tty client_session <<<"$client"
-  if [ -z "$rj_tty" ]; then
-    rj_reason="nothing is showing that window — C-q w switches this tab"
-    return 0
-  fi
-
-  # An ssh client is never a WezTerm tab, so the CLI is not run at all. Read
-  # from the *session* environment, never from $SSH_CONNECTION in this process:
-  # that is the tmux server's environment, which says nothing about the client
-  # showing that window now. show-environment prints "-NAME" for a variable
-  # unset there, so only the "NAME=value" shape counts.
-  case "$(tmux show-environment -t "$client_session" SSH_CONNECTION 2>/dev/null)" in
-    SSH_CONNECTION=*)
-      rj_reason="that window is shown over ssh, not by WezTerm — C-q w switches this tab"
-      return 0
-      ;;
-  esac
-
-  # --no-auto-start is load-bearing: without it `wezterm cli list` tries to
-  # START a mux server before giving up — 3.0-3.4s against 0.00s, on exactly the
-  # hosts where "no tab" is the normal answer. It costs nothing in the success
-  # case, since the default already prefers a running gui instance. Asserted by
-  # the test, because a missing flag is otherwise invisible: only slower.
-  rj_tab=""
-  if command -v wezterm >/dev/null 2>&1; then
-    rj_tab=$(
-      wezterm cli --no-auto-start list --format json 2>/dev/null |
-        jq -r --arg t "$rj_tty" 'map(select(.tty_name == $t)) | .[0].tab_id // empty'
-    ) || true
-  fi
-  if [ -z "$rj_tab" ]; then
-    # Nothing to raise, and deliberately no `switch-client` fallback: that
-    # repoints the tab you are sitting in, leaving two clients on one session —
-    # the state bin/tmux-session-swap exists to prevent. prefix + w is the key
-    # for changing what this tab shows.
-    rj_reason="no WezTerm tab shows that window here — C-q w switches this tab"
-  fi
-}
-
-# --jump-check <key field> — the enter binding's half of the above. Prints the
-# fzf actions: accept when the row can be jumped to, otherwise only a header,
-# which leaves the picker standing with the reason on it. Refusing after the
-# picker has closed would be a popup that vanishes and a message on a status
-# line behind it. Runs before the listing below, so a keypress costs one process
-# plus resolve_jump's tmux calls, not a second collect.
-if [ "${1:-}" = "--jump-check" ]; then
-  resolve_jump "${2:-}"
-  if [ -n "$rj_reason" ]; then
-    printf 'change-header(enter: %s)\n' "$rj_reason"
-  else
-    printf 'print()+accept\n'
-  fi
-  exit 0
-fi
 
 is_blocked() { # <state>
   local s
@@ -222,8 +97,6 @@ is_blocked() { # <state>
 # av to "ok", "remote" (blocked, but in another host's tmux, which the mirror
 # cannot reach yet) or "idle" (nothing there is blocked on the human).
 #
-# ctrl-o in the picker (through --answer-check), the check after the picker,
-# and prefix + A all ask this one function, so they cannot disagree about a row.
 # A global rather than printed: prefix + A asks it once per row, and a command
 # substitution would be a fork each time.
 av=""
@@ -239,52 +112,39 @@ answer_verdict() {
   fi
 }
 
-# --answer-check <key field> — the ctrl-o binding's half, as --jump-check is
-# enter's: prints the fzf actions, accepting only a row the view can open and
-# otherwise leaving the picker standing with the reason in its header. Before
-# the listing for the same reason, so a keypress costs one process.
-if [ "${1:-}" = "--answer-check" ]; then
-  answer_verdict "${2:-}"
-  case $av in
-    ok) printf 'print(ctrl-o)+accept\n' ;;
-    remote) printf 'change-header(ctrl-o: a remote agent cannot be answered here yet)\n' ;;
-    *) printf 'change-header(ctrl-o: that session is not waiting on you)\n' ;;
-  esac
-  exit 0
-fi
-
-# --answer-first <client> — prefix + A. The picker's ctrl-o with the picking
-# taken out: collect, rank, and open the answer view on the top blocked row
-# without ever drawing a list.
+# --answer-first <client> — prefix + A: collect, rank, and open the answer view
+# on the top blocked row without drawing a list. The ranking already puts the
+# agent blocked longest on top, which is the row you would have picked.
 #
-# It is a separate key rather than an option on prefix + a because the two
-# answer different questions. `a` is "show me what is running"; `A` is the one
-# move you make when the tab bar has gone red and there is nothing to choose
-# between — the ranking already puts the agent blocked longest on top, which is
-# the row you would have picked. Drawing a popup only to accept its first row
-# would be a flash of a list nobody reads.
-#
-# The client is passed in, unlike prefix + a, because this does not run in a
-# popup: `run-shell` DOES expand #{...} in its command, so the binding can hand
-# over #{client_name} — and it must, since a run-shell child's $TMUX names the
-# server, not which of its clients pressed the key.
+# The client is passed in: `run-shell` DOES expand #{...} in its command, so
+# the binding can hand over #{client_name} — and it must, since a run-shell
+# child's $TMUX names the server, not which of its clients pressed the key.
 answer_client=""
-if [ "${1:-}" = "--answer-first" ]; then
-  answer_client=${2:-}
-  if [ -z "$answer_client" ]; then
-    echo "usage: ${0##*/} --answer-first <client>" >&2
+case ${1:-} in
+  --answer-first)
+    answer_client=${2:-}
+    if [ -z "$answer_client" ]; then
+      echo "usage: ${0##*/} --answer-first <client>" >&2
+      exit 2
+    fi
+    ;;
+  --actors | --sync) ;;
+  *)
+    # No mode used to be the prefix + a picker. Said out loud rather than
+    # falling through to answering, which needs a client this call never gave.
+    echo "usage: ${0##*/} --actors | --sync | --answer-first <client>" >&2
     exit 2
-  fi
-fi
+    ;;
+esac
 
 # --- collect -----------------------------------------------------------------
 
 # collect_rows — every pane on this machine and on each reachable myssh host,
 # one row each, in the shape the render pass below expects.
 #
-# A function because the picker needs this answer more than once: once to fill
-# the list, and again on every refresh while it is open. Called through $(...),
-# so the temp dir it may create is cleaned up by the subshell's own EXIT trap.
+# A function because three modes need it, --sync without the remote half.
+# Called through $(...), so the temp dir it may create is cleaned up by the
+# subshell's own EXIT trap.
 #
 # `collect_rows local` skips the remote fan-out. --sync runs on a timer, and an
 # ssh round trip per tick is not a cost a background poller may impose — nor a
@@ -342,7 +202,7 @@ collect_rows() {
       # A dedicated ControlMaster socket, never the one myssh uses: myssh runs with
       # ControlPath=none precisely so autossh owns its own reconnection, and sharing
       # a socket with it would interfere. ConnectTimeout keeps a host that is asleep
-      # or off-network from stalling the popup.
+      # or off-network from stalling the listing.
       #
       # The host column is written by the remote tmux, through the format, rather
       # than by a local sed per host.
@@ -426,8 +286,8 @@ collect_rows() {
 # sorting: the blocked ones first (that is the whole point of the list), then
 # oldest within each rank, so the session blocked longest floats to the top.
 #
-# KEY (the first field of what survives the cut, hidden from fzf via --with-nth)
-# carries what the jump needs. "|" is safe as its separator: tmux ids are @N / %N
+# KEY (the first field of what survives the cut)
+# carries what answer_verdict needs. "|" is safe as its separator: tmux ids are @N / %N
 # and hosts are ssh aliases.
 # --- correct against the session's own view ----------------------------------
 
@@ -444,8 +304,8 @@ collect_rows() {
 #
 # `claude agents --json` is the documented way to read the live answer (the
 # agent-view docs name a status bar as the use case, and call the files
-# underneath unstable). It costs ~140ms, which is why it is paid on the refresh
-# and never before the picker appears.
+# underneath unstable). It costs ~140ms, which is why only --sync (on a timer)
+# and prefix + A (once per keypress) pay it, and --actors never does.
 #
 # Only local rows are corrected. A remote pane's session is known to the remote
 # machine, and asking it would mean an ssh round trip per refresh.
@@ -501,7 +361,7 @@ correct_rows() { # $1 rows
         # whole: its note names the tool and its per-actor listing names which
         # subagent is blocked, and the CLI knows neither.
         # Every state that prints 🛑 counts as blocked here: bset is built from
-        # BLOCKED_STATES, the list the glyph and ctrl-o read. A state left out
+        # BLOCKED_STATES, the list the glyph and prefix + A read. A state left out
         # of this test alone would stay stuck red, which is how needs_input
         # once did when it arrived after the correction was written.
         hook_blocked = ($6 in bset)
@@ -536,16 +396,12 @@ correct_rows() { # $1 rows
     '
 }
 
-# render_list <rows> [tsv] — the finished, sorted list fzf reads. A function for
-# the same reason collect_rows is one: the picker renders again on every refresh.
-#
-# `tsv` emits the same rows, in the same order, as fields instead of a padded
-# line — for bin/agent-sidebar, which lays them out under their WezTerm tab. It
-# is a format switch on this one pass rather than a pass of its own because the
-# rules deciding WHICH rows exist and in what order (per-actor listing over the
-# aggregate, no `_*` sessions, BLOCKED_STATES first) must not exist twice.
+# render_list <rows> — the finished, sorted list, one row of fields per actor.
+# --actors prints it for bin/agent-sidebar, and prefix + A picks from it, so
+# the rules deciding WHICH rows exist and in what order (per-actor listing over
+# the aggregate, no `_*` sessions, BLOCKED_STATES first) exist once.
 render_list() {
-  printf '%s\n' "$1" | awk -F"$TAB" -v now="$now" -v rsep="$RS" -v usep="$US" -v blocked="$BLOCKED_STATES" -v fmt="${2:-}" '
+  printf '%s\n' "$1" | awk -F"$TAB" -v now="$now" -v rsep="$RS" -v usep="$US" -v blocked="$BLOCKED_STATES" '
     BEGIN {
       n = split(blocked, b, " ")
       for (i = 1; i <= n; i++) bset[b[i]] = 1
@@ -562,9 +418,9 @@ render_list() {
     # so the rows differ only in what they say, which is the point: the blocked
     # subagent sorts to the top on its own instead of hiding behind whichever
     # actor happened to write the pane options last.
-    function emit(st, since, note, label,   rank, glyph, where, name) {
+    function emit(st, since, note, label,   rank, glyph) {
       # Every state in BLOCKED_STATES shares rank 0: each means nothing moves
-      # until you answer, ctrl-o answers all of them where you are, and which
+      # until you answer, prefix + A answers all of them, and which
       # kind of block is more urgent is not for this script to guess -- so the
       # age sort below puts the one blocked longest first. needs_input used to
       # rank below asking/waiting as "somewhere you have to go", which stopped
@@ -577,41 +433,26 @@ render_list() {
            : (st == "busy") ? 1 : 2
 
       # Same per-glyph spacing rule as agent-state.sh: the emoji ones are
-      # already two cells wide, the narrow ▶ is padded to two, so the
-      # columns after the glyph line up across rows.
+      # already two cells wide, the narrow ▶ is padded to two, so a reader
+      # lines up the columns after the glyph without knowing which is narrow.
       glyph = (st in bset) \
               ? "🛑" \
             : (st == "busy") ? "▶ " : "🟢"
-      where = ($1 == "") ? "local" : $1
-      # The label is bracketed with ASCII, not set off with a nicer glyph:
-      # printf pads by bytes, so a multibyte separator in a %-28s column shifts
-      # everything after it on exactly the rows that carry one.
-      name = (label == "") ? $5 : $5 " [" label "]"
-      # The state travels in the key too: ctrl-o is only offered for a session
-      # that is actually blocked on the human, and re-deriving that from the
-      # glyph after the fact would be reading the rendering back. The state here
-      # belongs to the actor on this row, not to the pane as a whole, so the row
-      # only offers to answer the dialog it is actually reporting. (No
-      # apostrophes in this program: it is one long single-quoted shell string,
-      # and one would end it — the same trap session-review documents for jq.)
-      if (fmt == "tsv") {
-        # key, glyph, age, host, session, window_id, window_name, label, note,
-        # pane_id, state, since, blocked. The key layout is read by
-        # resolve_jump and answer_verdict here, so every part of it a reader
-        # needs is a field of its own too: no reader has to split the key.
-        # The glyph keeps its padding to two cells, so the narrow-glyph rule
-        # stays here and in agent-state.sh rather than in every reader.
-        # since (raw epoch, maybe empty) and blocked (1 or empty) are for the
-        # sidebar, which orders by them its own way: reading them back out of
-        # the age or the glyph would be parsing the rendering, and a copy of
-        # BLOCKED_STATES there would drift from this one.
-        printf "%s\t%s\t%s|%s|%s|%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
-          rank, since, $1, $3, $4, st, glyph, age(since), $1, $2, $3, $5, label, note, $4, st, \
-          since, (rank == 0) ? 1 : ""
-        return
-      }
-      printf "%s\t%s\t%s|%s|%s|%s\t%s %4s  %-12s %-28s %s\n", \
-        rank, since, $1, $3, $4, st, glyph, age(since), where, name, note
+      # key, glyph, age, host, session, window_id, window_name, label, note,
+      # pane_id, state, since, blocked. The key (host|window|pane|state) is read
+      # by answer_verdict here; every part of it a reader needs is a field of
+      # its own too, so no reader has to split the key. The state in it belongs
+      # to the actor on this row, not to the pane as a whole, so prefix + A
+      # answers only the dialog a row actually reports.
+      # since (raw epoch, maybe empty) and blocked (1 or empty) are for the
+      # sidebar, which orders by them its own way: reading them back out of
+      # the age or the glyph would be parsing the rendering, and a copy of
+      # BLOCKED_STATES there would drift from this one. (No apostrophes in
+      # this program: it is one long single-quoted shell string, and one would
+      # end it — the same trap session-review documents for jq.)
+      printf "%s\t%s\t%s|%s|%s|%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
+        rank, since, $1, $3, $4, st, glyph, age(since), $1, $2, $3, $5, label, note, $4, st, \
+        since, (rank == 0) ? 1 : ""
     }
     $6 == "" { next }                                   # no agent in this pane
     $2 ~ /^_/ { next }                                  # _popup_ / _tig_ / _fzf_nvim_ sessions
@@ -642,31 +483,20 @@ render_list() {
   ' | sort -t"$TAB" -k1,1n -k2,2n | cut -f3-
 }
 
-# --rows — the refresh half of the picker, re-entered by fzf every REFRESH
-# seconds. It is a separate mode rather than a flag on the main path because the
-# first list must not wait for the CLI: the popup is already on screen, so the
-# picker draws from the pane options at once and the corrected list replaces it
-# a moment later.
-if [ "${1:-}" = "--rows" ]; then
-  render_list "$(correct_rows "$(collect_rows)")"
-  exit 0
-fi
-
-# --actors — the same ranked rows as fields, for bin/agent-sidebar. Uncorrected
-# on purpose: the sidebar refreshes forever, not only while a popup is open, and
-# `claude agents --json` at ~140ms per tick is not a cost an always-on view may
-# impose. The launchd `--sync` below writes the correction back onto the panes
-# every 5s, and these rows are read from those panes, so they catch up within
-# one tick of it.
+# --actors — the ranked rows, for bin/agent-sidebar. Uncorrected on purpose:
+# the sidebar refreshes forever, and `claude agents --json` at ~140ms per tick
+# is not a cost an always-on view may impose. The launchd `--sync` below writes
+# the correction back onto the panes every 5s, and these rows are read from
+# those panes, so they catch up within one tick of it.
 if [ "${1:-}" = "--actors" ]; then
-  render_list "$(collect_rows)" tsv
+  render_list "$(collect_rows)"
   exit 0
 fi
 
 # --- write the correction back onto the panes (--sync) ------------------------
 
-# --rows fixes the picker and nothing else. The WezTerm tab glyph is read
-# straight out of @claude_glyph by set-titles-string, so until something writes
+# The WezTerm tab glyph, and the sidebar's rows, are read straight out of the
+# pane options (@claude_glyph by set-titles-string), so until something writes
 # that option a tab stays red for the whole of an approved command and keeps
 # whatever glyph it had through an interrupt. --sync is that something, run from
 # launchd.
@@ -728,229 +558,50 @@ if [ "${1:-}" = "--sync" ]; then
   exit 0
 fi
 
-rows=$(collect_rows)
-
-# prefix + A acts on one row without showing you any of them, so it is the one
-# path that cannot afford a stale state: it would open a session that has
-# already been answered, or say "nothing is waiting on you" while a dialog whose
-# 🛑 is still 6s away sits open. It pays the CLI up front for that reason, where
-# the picker defers it to the first refresh — 140ms before a popup opens is not
-# noticeable, and 140ms before the picker paints is the whole latency budget.
-if [ -n "$answer_client" ]; then
-  rows=$(correct_rows "$rows")
-fi
-
-list=$(render_list "$rows")
-
 # --- answer the first red one (prefix + A) ------------------------------------
 
-# Placed before the empty-list branch below, which holds a popup open until a
-# key is pressed: there is no popup here, so that would hang a backgrounded
-# run-shell job forever with nothing on screen to explain it.
-#
-# The row is chosen by answer_verdict, the function ctrl-o asks, applied to the
-# hidden key field of each row in turn -- so the two keys cannot drift apart.
-# `sort` has already put the one blocked longest first, so "the first ok" is the
-# pick.
-if [ -n "$answer_client" ]; then
-  outer_client=$answer_client
+# prefix + A acts on one row without showing you any of them, so it cannot
+# afford a stale state: it would open a session that has already been answered,
+# or say "nothing is waiting on you" while a dialog whose 🛑 is still 6s away
+# sits open. So it pays the CLI up front; 140ms before a popup opens is not
+# noticeable.
+list=$(render_list "$(correct_rows "$(collect_rows)")")
 
-  target=""
-  remote_blocked=""
-  while IFS= read -r row; do
-    [ -n "$row" ] || continue
-    answer_verdict "${row%%"$TAB"*}"
-    case $av in
-      ok)
-        target=${row%%"$TAB"*}
-        break
-        ;;
-      remote) remote_blocked=1 ;;
-    esac
-  done <<<"$list"
-
-  if [ -z "$target" ]; then
-    # Three different silences, told apart: nothing running, something red that
-    # this key cannot reach, and everything running fine. A key that does
-    # nothing and says nothing is indistinguishable from tmux having dropped it.
-    if [ -z "$list" ]; then
-      msg "no Claude agents running"
-    elif [ -n "$remote_blocked" ]; then
-      msg "the blocked agent is remote — C-q a to see it"
-    else
-      msg "nothing is waiting on you"
-    fi
-    exit 0
-  fi
-
-  IFS='|' read -r _ window_id pane_id _ <<<"$target"
-
-  # Same hop the picker's ctrl-o makes: run-shell -b so this process returns
-  # rather than holding the popup open from inside a tmux job.
-  tmux run-shell -b "$view open $outer_client $window_id $pane_id"
-  exit 0
-fi
-
-if [ -z "$list" ]; then
-  # Exiting straight away closes the popup the instant it opens, which reads as
-  # a crash rather than as "nothing to show". Hold it until a key is pressed.
-  # Guarded on a tty so a non-interactive run (or a pipe) still returns.
-  printf '\n  no Claude agents running\n\n  press any key to close\n'
-  if [ -t 0 ]; then
-    read -r -n 1 -s || true
-  fi
-  exit 0
-fi
-
-# fzf merges the caller's FZF_DEFAULT_OPTS *ahead* of the flags below, and the
-# global one (.zshenv) is tuned for picking files: --accept-nth=-1 makes fzf
-# print only the last field, silently discarding the key this script parses;
-# --nth=-1 restricts matching to it; and --preview runs bat over what it assumes
-# is a path, which errors on every row here. None of that survives contact with a
-# key/display list, and the first one fails *quietly* — the picker looks fine and
-# the jump just does nothing. So the environment is replaced, not extended.
-export FZF_DEFAULT_OPTS=
-unset FZF_DEFAULT_OPTS_FILE
-
-readonly HINT='enter: jump to the tab   ctrl-o: answer a blocked one here'
-
-# ctrl-o is refused per row, inside fzf, rather than after the picker has
-# closed. Refusing afterwards can only close the popup and print to the status
-# line, which is itself something happening — and what is wanted from a key that
-# does not apply is a warning and nothing else. So the binding decides from the
-# row's hidden key field (host|window|pane|state) and, when it does not apply,
-# only rewrites the header. `focus` puts the hint back as soon as the cursor
-# moves, so the warning cannot strand you without it.
-#
-# `print(...)+accept` reproduces exactly what --expect used to emit — the key on
-# its own first line, empty for enter — so the parsing below is unchanged. That
-# is the documented idiom for it (see the --bind examples in fzf(1)); --expect
-# cannot be used alongside a --bind on the same key, since the binding replaces
-# it and every ctrl-o would then read as a plain enter, i.e. as a jump.
-#
-# enter is refused per row the same way, but its answer cannot be read off the
-# row: whether a WezTerm tab exists for that window takes tmux and possibly
-# wezterm to work out. So it re-enters this script as --jump-check, which prints
-# the fzf actions to run. Paid only when enter is pressed, and never on the
-# latency path before the picker.
-#
-# The list refreshes itself while it is open, which matters more here than it
-# looks: 🛑 arrives 6s after the dialog does, so a picker opened to find out who
-# is blocked could be drawn just before the answer it exists to give.
-#
-# `start` corrects the first list as soon as the picker is up. `load` fires
-# again after every reload, which is what turns it into a loop: fzf has no timer
-# of its own, so the wait is the `sleep` at the head of the reload command.
-#
-# **The sleep must sit inside the reload command, never in a `transform`.** A
-# transform runs synchronously — fzf waits for it — so a version of this that
-# slept there froze the whole picker for REFRESH seconds at a time, swallowing
-# keystrokes. It looked like a jump that did nothing, and the pty cases in
-# tmux-agents.test.sh are what caught it.
-#
-# reload-sync rather than reload, so the list is replaced only once the new one
-# is complete and never blinks empty on a slow tick. The cursor needs no help:
-# measured against fzf 0.74, it stays on the same row index across a
-# reload-sync, which is why there is no pos() dance here.
-#
-# The shell-side checks after the picker are kept as well. They are what a
-# headless test can reach, and they are the ones that still have to hold if a
-# future fzf changes what a transform may return.
-picked=$(
-  printf '%s\n' "$list" |
-    fzf --delimiter="$TAB" --with-nth=2.. \
-      --no-multi --no-sort --reverse \
-      --prompt='agent> ' \
-      --header="$HINT" \
-      --bind="focus:change-header($HINT)" \
-      --bind="start:reload-sync($self --rows)" \
-      --bind="load:reload-sync(sleep $REFRESH; $self --rows)" \
-      --bind="enter:transform:$self --jump-check {1}" \
-      --bind="ctrl-o:transform:$self --answer-check {1}"
-) || exit 0
-
-# The key that closed the picker is on its own first line, empty for enter.
-key=${picked%%$'\n'*}
-selection=${picked#*$'\n'}
-
-# --- resolve the pick ---------------------------------------------------------
-
-# $TMUX is "socket,pid,session-id"; the client attached to that session is the
-# one that opened this popup. `head -1` because a session can carry more than one
-# client, and any of them is a reasonable target for a status message.
-if [ -n "${TMUX:-}" ]; then
-  outer_client=$(tmux list-clients -F '#{client_name}' -t "\$${TMUX##*,}" 2>/dev/null | head -1) || true
-fi
-
-IFS='|' read -r _ window_id pane_id _ <<<"${selection%%$'\t'*}"
-
-# --- answer here (ctrl-o) ----------------------------------------------------
-
-# Refusing means doing nothing at all -- never falling back to the jump. The two
-# keys mean different things, and a ctrl-o that silently moved you to another
-# tab is worse than one that does not fire: you asked to stay where you are.
-# Each refusal says why on the status line and stops there.
-if [ "$key" = "ctrl-o" ]; then
-  # The same verdict --answer-check gave inside the picker; asked again because
-  # this is the half a headless test reaches, and it must hold if a future fzf
-  # changes what a transform may return.
-  answer_verdict "${selection%%$'\t'*}"
+# The row is chosen by answer_verdict, applied to the key field of each row in
+# turn. `sort` has already put the one blocked longest first, so "the first ok"
+# is the pick.
+outer_client=$answer_client
+target=""
+remote_blocked=""
+while IFS= read -r row; do
+  [ -n "$row" ] || continue
+  answer_verdict "${row%%"$TAB"*}"
   case $av in
-    idle)
-      # Only a session blocked on the human has anything to answer. For a busy
-      # or a finished one there is nothing here to act on.
-      msg "that session is not waiting on you"
-      exit 0
+    ok)
+      target=${row%%"$TAB"*}
+      break
       ;;
-    remote)
-      # A remote agent lives in the remote tmux, so the mirror would have to be
-      # a nested `ssh -t <host> tmux attach`. That is reachable from here — the
-      # listing already queries that host — but nothing on this machine
-      # exercises it, so it is left out rather than shipped untested.
-      msg "answering a remote agent here is not supported yet"
-      exit 0
-      ;;
+    remote) remote_blocked=1 ;;
   esac
+done <<<"$list"
 
-  # No client means nowhere to put a popup, and no status line to say so on.
-  [ -n "$outer_client" ] || exit 0
-
-  tmux run-shell -b "$view open $outer_client $window_id $pane_id"
+if [ -z "$target" ]; then
+  # Three different silences, told apart: nothing running, something red that
+  # this key cannot reach, and everything running fine. A key that does
+  # nothing and says nothing is indistinguishable from tmux having dropped it.
+  if [ -z "$list" ]; then
+    msg "no Claude agents running"
+  elif [ -n "$remote_blocked" ]; then
+    msg "the blocked agent is remote — C-q b shows it in the sidebar"
+  else
+    msg "nothing is waiting on you"
+  fi
   exit 0
 fi
 
-# --- jump --------------------------------------------------------------------
+IFS='|' read -r _ window_id pane_id _ <<<"$target"
 
-resolve_jump "${selection%%$'\t'*}"
-
-if [ -n "$rj_reason" ]; then
-  # Belt and braces: the picker refuses these rows before accepting (the enter
-  # binding asks the same function through --jump-check), so this is only
-  # reachable if that binding is gone. It must still not fall back to anything.
-  msg "$rj_reason"
-  exit 0
-fi
-
-# Only now: the pane is made active because the tab is about to be raised with
-# the agent in front. Refusing above must leave everything as it was.
-tmux select-pane -t "$rj_pane" 2>/dev/null || true
-
-wezterm cli --no-auto-start activate-tab --tab-id "$rj_tab" 2>/dev/null || true
-
-# activate-tab only re-points the tab bar of the window that owns the tab; it
-# leaves OS focus where it was, so a jump across WezTerm windows raised nothing
-# and looked like a no-op. There is no CLI verb for it (checked on 20240203) —
-# window:focus() is Lua-only — so poke the user-var handler in wezterm.lua by
-# writing OSC 1337 SetUserVar to the target pane's own tty: WezTerm attributes
-# it to that pane and hands the handler its window. "MQ==" is base64 "1"; the
-# value is ignored, only the event matters, and re-setting the same value does
-# fire again. Harmless when the target is already focused, and inert on any
-# terminal that is not WezTerm (unknown OSC, discarded).
-printf '\033]1337;SetUserVar=focus_window=MQ==\007' >"$rj_tty" 2>/dev/null || true
-
-# Plain `[ ... ] && msg` would make a local jump exit non-zero under set -e.
-if [ -n "$rj_remote_note" ]; then
-  msg "jumped to$rj_remote_note"
-fi
-
+# run-shell -b so this process returns rather than holding the popup open
+# from inside a tmux job.
+tmux run-shell -b "$view open $outer_client $window_id $pane_id"
 exit 0

@@ -20,8 +20,8 @@ raised, in whichever window owns it, with the keyboard in it.
 
 The sidebar is a WezTerm pane and tmux cannot reach one, so `C-q b` writes the
 `agent_sidebar_focus` user var to its client's own tty and wezterm.lua's
-`user-var-changed` handler opens and focuses the sidebar — the same door
-`tmux-agents` uses to raise a window. It always acts on the local WezTerm, in a
+`user-var-changed` handler opens and focuses the sidebar — the same door `--go`
+uses to raise a window. It always acts on the local WezTerm, in a
 `myssh` pane too. It is **not a toggle**: closing is `SUPER+b`.
 
 Inside the sidebar fzf has the keyboard, and fzf cannot read a two-key chord.
@@ -70,8 +70,9 @@ glyphs**: each agent row under it already shows its own, and the tab bar keeps
 the summary. They are stripped by their exact spelling (`bare_title`), so a
 glyph added to `agent-state.sh` has to be added there too; one that is not
 shows up in front of the tab's name, and nothing else breaks. Rows come from
-`tmux-agents --actors`: the same glyphs and blocked set as `prefix + a`, laid
-out by tab.
+`tmux-agents --actors`: the same glyphs and blocked set as `prefix + A` and the
+tab bar, laid out by tab. The sidebar replaced the `prefix + a` picker, which
+listed the same rows in a popup.
 
 **Order: blocked first, then the most recently changed.** Blocked rows are the
 ones worth going to; after them, the work you were just in. Agents are ordered
@@ -138,19 +139,19 @@ it was built at:
 Nothing in the snapshot depends on which tab asks; each sidebar adds only its
 own `▸` while reading it.
 
-**The rows are not corrected against `claude agents --json`** the way the
-picker's are (`tmux-agents.md`, "The list corrects itself"): that call is
-~140ms of node per tick, forever. The launchd `tmux-agents --sync` writes the
-correction back onto the pane options every 5s, and the sidebar reads those, so
-it lags the picker by at most one sync.
+**The rows are not corrected against `claude agents --json`** here
+(`tmux-agents.md`, "The rows are corrected"): that call is ~140ms of node per
+tick, forever. The launchd `tmux-agents --sync` writes the correction back onto
+the pane options every 5s, and the sidebar reads those, so it lags the live
+state by at most one sync.
 
 ## Keeping the cursor still
 
 fzf ≥ 0.73's `every(N)` event drives the refresh (`reload-sync`, so the list is
 replaced only when complete), and `--track --id-nth 1` keeps the cursor on the
 same row **by its key** across reloads, however rows come and go above it.
-Index-based tracking, which the picker gets away with, would slide the cursor
-onto a neighbour every time an agent appeared. `--sync` makes `start` wait for
+Index-based tracking would slide the cursor onto a neighbour every time an agent
+appeared. `--sync` makes `start` wait for
 the first list, so `pos()` lands on this tab's row. CI pins fzf 0.74.3.
 
 **It never exits on its own.** enter, click, esc, ctrl-c and ctrl-q are all
@@ -161,8 +162,13 @@ spin) rather than let the pane close, which wezterm.lua would only replace a
 second later.
 
 Bindings run under `--with-shell='/bin/bash -c'`: fzf otherwise runs them
-through `$SHELL`, and `zsh -c` rebuilds PATH (the trap `tmux-agents.md`
-records for its transform bindings).
+through `$SHELL`, and `zsh -c` rebuilds PATH, so a script or stub placed on the
+caller's PATH is invisible to the binding and it silently takes another branch.
+The `prefix + a` picker hit this first, with its `transform` bindings.
+
+`FZF_DEFAULT_OPTS` is replaced, not extended: the global one (.zshenv) is tuned
+for picking files, and its `--accept-nth=-1` drops the hidden key while its
+`--preview` runs bat over every row.
 
 ## Going to a row
 
@@ -175,12 +181,22 @@ pane|state`. `--go`:
 2. `activate-tab`, then `activate-pane` on the tab's own pane, so the keyboard
    leaves the sidebar, as an IDE's file list hands focus to the editor;
 3. the `focus_window` user var written to that pane's tty, because
-   `activate-tab` never raises another OS window — the same mechanism and value
-   as `tmux-agents`' jump.
+   `activate-tab` switches the tab inside the window that owns it but never
+   raises that window. The CLI has no window-focus verb (checked on 20240203)
+   and `window:focus()` is Lua-only, so the `user-var-changed` handler in
+   wezterm.lua does it for the window owning that tty. The value is ignored,
+   and re-setting the same value fires again.
+
+**Every `wezterm cli` call carries `--no-auto-start`** (`wez()`). Without it the
+CLI tries to *start* a mux server before admitting there is none — measured at
+3.0–3.4s against 0.00s, on exactly the hosts (an ssh session, a remote tmux)
+where there is no WezTerm to find. It costs nothing when one is running.
 
 A row with no tab (an agent in a session no tab shows) is refused in the
-header, as the picker refuses: there is nowhere to go, and `C-q w` is the key
-that attaches a tab to it.
+header: there is nowhere to go, and `C-q w` is the key that attaches a tab to
+it. It does not fall back to `switch-client`, which would repoint the tab you
+are sitting in and leave two clients on one session — the state
+[tmux-session-swap](tmux-session-swap.md) exists to prevent.
 
 There is no answer key. Going to a blocked agent puts you in its pane, which is
 where the prompt is; `prefix + A` still answers the first blocked agent in a
@@ -192,8 +208,8 @@ A `myssh` tab shows one remote session, but which one is known only on the
 remote (`tmux-track-session` records it per connection), so mapping a remote
 agent to its exact tab would cost a second ssh query per host per tick. They
 are listed under `≫ host` instead, and going to one raises the first local pane
-connected to that host — what `prefix + a` does. The ssh tab's own row still
-shows its remote session's glyphs, through the title.
+connected to that host. The ssh tab's own row is ranked by its host's agents,
+but shows none of their glyphs: those are on the agent rows under `≫ host`.
 
 ## Testing (`agent-sidebar.test.sh`)
 
