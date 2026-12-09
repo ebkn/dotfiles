@@ -70,10 +70,11 @@ between groups (a WezTerm window, a remote host, agents no tab shows), so a
 window ends with a wider gap than a tab does. A blank row is a heading row to
 the keys: `j`/`k` stop on it and `enter` there does nothing.
 
-**Rows are spaced, and the age is dim.** fzf's `--gap` puts an empty line
-between rows (the diagram above leaves them out), because packed rows were hard
-to read; `--gap-line=' '` because fzf 0.74 otherwise fills each gap with a
-dotted line. The age is dimmed like the note: it sets the order, and once the
+**No gap between rows, and the age is dim.** fzf's `--gap` (an empty line
+after every row) was tried and dropped: it turned the one blank row between
+tabs into three and set each tab apart from its own agents, so the list read
+as broken in odd places and showed half as many rows. The blank heading rows
+are the only spacing, as the diagram above draws it. The age is dimmed like the note: it sets the order, and once the
 rows are ordered it is the least read thing on them. "Dim" is a fixed grey
 (256-colour 244), not the faint attribute `ESC[2m`, which left the text
 looking undimmed in the sidebar.
@@ -254,7 +255,7 @@ session with several ssh panes only the first one's title is read.
 ## A changed script restarts every sidebar
 
 A sidebar lives as long as its tab, often for days. Every refresh runs the
-script anew, so the rows follow an edit at once, but fzf's own options (`--gap`,
+script anew, so the rows follow an edit at once, but fzf's own options (spacing such as `--gap`,
 the header, the key bindings) are fixed when it starts. Sidebars started before
 and after a change then drew the same list two ways side by side: packed in one
 tab, spaced in the next, with a removed key still in an old header.

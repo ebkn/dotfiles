@@ -472,12 +472,11 @@ while :; do
   # /bin/bash for the bindings: fzf runs them through $SHELL otherwise, and
   # `zsh -c` rebuilds PATH, which hides anything placed on it (bin/agent-sidebar.md).
   # --no-input starts in navigation (see NAV_KEYS); `/` shows the input.
-  # --gap: an empty line between rows, because packed rows of glyphs and
-  # titles in a narrow pane were hard to read. It doubles the height, which a
-  # pane as tall as the window can afford. --gap-line=' ' because fzf 0.74
-  # otherwise fills every gap with a dotted line, which is clutter, not space.
+  # No --gap: an empty line after every row turned the blank row between tabs
+  # into three, and a tab and its agents read as apart. The blank heading rows
+  # (build_rows) are the only spacing, so it falls only between groups.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
-    --id-nth=1 --track --sync --gap --gap-line=' ' \
+    --id-nth=1 --track --sync \
     --no-sort --layout=reverse --no-multi --no-input \
     --info=hidden --no-scrollbar --prompt='/ ' --pointer='▌' \
     --header="$HINT" \
