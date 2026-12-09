@@ -114,7 +114,7 @@ build_rows() {
     # are the ones agent-state.sh glyph_of publishes, with their separators.
     # remote_session also compares its result exactly with remote window
     # names, so it must leave the bare window name and nothing else: a glyph
-    # it misses unmatches every ssh tab, silently.
+    # it misses unmatches, silently, an ssh tab whose title carries it.
     def bare_title: sub("^(🛑|🟢|▶ |≫ )+"; "");
     # What is typed there lands on another machine: drawn as wezterm.lua draws
     # an ssh tab (SSH_TAB_ACTIVE, the purple of the tmux SSH status), so the
