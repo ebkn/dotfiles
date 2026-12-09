@@ -398,7 +398,22 @@ printf 'box\ttwin-sess\t@14\t%%14\tremote-title\tbusy\t%s\t\t\t\t/srv/twin\n' "$
 out=$(remote_shown)
 assert_eq "an ssh tab whose window name two remote sessions share lists no agents" \
   "" "$(under " remote-title " "$out")"
-assert_contains "and both sessions stay under the host" "$(under " ≫ box " "$out")" "▶ N remote-title"
+assert_eq "and both sessions stay under the host" "🛑 N remote-title +1  which one?
+▶ N far-win
+▶ N remote-title
+▶ N remote-a
+🟢 N remote-b" "$(under " ≫ box " "$out")"
+cp "$remote_rows.orig" "$remote_rows"
+
+# Two agents behind the title, both in the tab's own session (a second pane in
+# that window): one session, not two, so the tab still takes it.
+printf 'box\tremote-sess\t@9\t%%16\tremote-title\tbusy\t%s\t\t\t\t/srv/side\n' "$((now - 40))" >>"$remote_rows"
+out=$(remote_shown)
+assert_eq "two agents in the window the title names, in one session, still match the tab" \
+  "🛑 N remote-title +1  which one?
+▶ N remote-title
+▶ N remote-a
+🟢 N remote-b" "$(under " remote-title " "$out")"
 cp "$remote_rows.orig" "$remote_rows"
 
 # A window of that name on another host is not a rival: the tab is connected
