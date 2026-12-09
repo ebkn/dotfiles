@@ -24,4 +24,17 @@ fi
 name=$1
 shift
 
-exec tmux new-session -A -s "_${name}_${TMUX##*,}" -c "$PWD" "$@"
+# No command means the shell popup: the user's shell, as a login shell the way
+# tmux starts its default shell. Spelled out because the cd below needs a
+# command to hand over to.
+if [ $# -eq 0 ]; then
+  set -- "${SHELL:-/bin/sh}" -l
+fi
+
+# The command cds itself rather than trusting -c: a tmux server whose own cwd
+# was deleted (started in a worktree that was later removed) ignores -c for
+# every new process, and the popup opened in that dead directory -- tig showing
+# another repository. -c stays for the session's later windows on a healthy
+# server. See bin/tmux-popup.md.
+exec tmux new-session -A -s "_${name}_${TMUX##*,}" -c "$PWD" \
+  sh -c 'cd "$1" || exit; shift; exec "$@"' tmux-popup "$PWD" "$@"

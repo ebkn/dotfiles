@@ -201,8 +201,10 @@ by itself. Add a line when you add a suite.
   tmux pane options, against a real throwaway server: tmux is the subject under
   test, and the suite fails rather than skips without it.
 - **`tmux-popup.test.sh`** — the prefix + p/t/o guards match popup sessions by
-  `_*`; breaking the naming makes the chord stack popups with no error. Also
-  tmux-tig, whose failed tig must leave its message on screen, and fzf-nvim.
+  `_*`; breaking the naming makes the chord stack popups with no error. The
+  popup's command must reach its directory even from a server that ignores
+  `-c`. Also tmux-tig, whose failed tig must leave its message on screen, and
+  fzf-nvim.
 - **`tmux-conf.test.sh`, `tmux-cheatsheet.test.sh`** — `.tmux.conf` is never
   re-read on a working machine, so a bad line sits there unnoticed; a bind that
   lost its `-N` keeps working while vanishing from the cheatsheet; a key column

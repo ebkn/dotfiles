@@ -6,8 +6,8 @@ through it.
 
 Each opens a **real tmux session on the same server**, displayed in a
 `display-popup`. This script owns the two rules all three share — the session is
-named `_<name>_<id>`, and it starts in `$PWD` — so the bindings in `.tmux.conf`
-carry no shell quoting at all.
+named `_<name>_<id>`, and its command runs in `$PWD` — so the bindings in
+`.tmux.conf` carry no shell quoting at all.
 
 They used to build the `tmux new-session` line inline, which cost `\$`/`\"` in
 every binding and `\\\$`/`\\\"` in the `o` one, whose fzf command had to survive
@@ -56,6 +56,25 @@ a session had already left for a worktree.
 on SessionStart/CwdChanged and unsets it on SessionEnd. `o` still uses the pane
 path.
 
+## Why the command `cd`s itself instead of trusting `-c`
+
+`new-session -c "$PWD"` is not enough. The tmux server has a working directory
+of its own: the directory of the shell that first ran `tmux` (`.zshrc` starts
+it from whatever tab opens first, and Ctrl+T opens a tab in the current
+pane's directory). When that directory is deleted later, for example a git
+worktree removed after merging, tmux 3.8 ignores `-c` for every new process.
+The process gets `PWD=.` and stays in the dead directory. `t` then showed tig
+for the deleted worktree's repository, not for the one the tab was in. This
+was measured on a live server. Plain splits are affected the same way, and
+only a server restart fixes those.
+
+So the session's command is wrapped in `sh -c 'cd "$1" … exec "$@"'`. A
+process can `cd` to an absolute path from a dead directory, so the popup lands
+where `-d` pointed whatever state the server is in. `-c` stays, for the
+session's later windows on a healthy server. The `p` popup passes no command,
+so the script supplies `$SHELL -l`, the login shell that tmux would otherwise
+have started as its default.
+
 **The `p` shell popup keeps the directory it was created in.** `new-session -A`
 attaches to an existing `_popup_<id>` and ignores `-c`, so a scratch shell left
 open in that tab stays where it was. That was already true when the pane itself
@@ -91,7 +110,10 @@ attach and tmux refuses it, and `run-shell` has no pty at all
 which needs an attached client.
 
 So the stub records argv and the assertions are on the command line the script
-decides, which is the part it owns. The load-bearing case is that every name it
+decides, which is the part it owns. A second stub plays the broken server
+above: it drops `-c` and runs the command from a directory it has just
+deleted. The command must still report the popup directory, keep a multi-word
+command's arguments, and, with no command, start `$SHELL -l`. The load-bearing case is that every name it
 produces matches the glob in `.tmux.conf`'s `@in_popup` line — read from that
 line, not restated — and a mismatch makes `prefix + p` stack popups silently.
 

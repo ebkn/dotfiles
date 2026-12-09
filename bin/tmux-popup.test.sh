@@ -58,29 +58,59 @@ assert_eq 'builds the session name from the third TMUX field' \
 _popup_7
 -c
 $work/cwd" \
-  "$(run '/tmp/tmux-501/default,1234,7' popup)"
+  "$(run '/tmp/tmux-501/default,1234,7' popup | sed -n '1,6p')"
 
-assert_eq 'passes a command through to the new session' \
-  "new-session
--A
--s
-_tig_7
--c
-$work/cwd
-tmux-tig" \
-  "$(run '/tmp/tmux-501/default,1234,7' tig tmux-tig)"
+# --- where the session's command runs, and with what ------------------------
+# `-c` alone is not enough: a tmux server whose own cwd has been deleted (it
+# was started in a worktree that was later removed) ignores -c for every new
+# process -- measured on tmux 3.8 -- and the popup opens in that dead
+# directory instead. This stub plays that server: it skips tmux's options,
+# then runs the session command from a directory that no longer exists.
+mkdir -p "$work/deadstub"
+cat >"$work/deadstub/tmux" <<'STUB'
+#!/bin/sh
+shift # new-session
+while [ $# -gt 0 ]; do
+  case $1 in
+    -A) shift ;;
+    -s | -c) shift 2 ;;
+    *) break ;;
+  esac
+done
+mkdir "$TOOLS_LOG/dead" && cd "$TOOLS_LOG/dead" && rmdir "$TOOLS_LOG/dead" || exit 99
+[ $# -gt 0 ] || exit 98 # tmux would start its default shell; tmux-popup must not rely on it
+exec "$@"
+STUB
+# Records where it ran (empty when getcwd fails, as it does in a dead
+# directory) and its arguments, one per line.
+cat >"$work/deadstub/where" <<'STUB'
+#!/bin/sh
+{
+  pwd -P 2>/dev/null || echo
+  printf '%s\n' "$@"
+} >"$TOOLS_LOG/where.out"
+STUB
+chmod +x "$work/deadstub"/*
+# dead_run <argv...> -- tmux-popup through the dead-server stub; prints where.out.
+dead_run() {
+  rm -f "$work/where.out"
+  (cd "$work/cwd" && PATH="$work/deadstub:$PATH" TOOLS_LOG="$work" SHELL="$work/deadstub/where" \
+    TMUX=/tmp/s,1,7 "$script" "$@" >/dev/null 2>&1)
+  cat "$work/where.out" 2>/dev/null
+}
+cwd_real=$(cd "$work/cwd" && pwd -P)
 
-assert_eq 'keeps a multi-word command as separate arguments' \
-  "new-session
--A
--s
-_x_7
+assert_eq 'the command runs in the popup directory even when tmux ignores -c' \
+  "$cwd_real" "$(dead_run tig where | sed -n 1p)"
+assert_eq 'a multi-word command keeps its arguments, one each' \
+  "$cwd_real
 -c
-$work/cwd
-sh
--c
-echo hi" \
-  "$(run '/tmp/tmux-501/default,1234,7' x sh -c 'echo hi')"
+echo hi" "$(dead_run x where -c 'echo hi')"
+# The p popup passes no command: it gets the user's shell, as a login shell the
+# way tmux starts its default shell, in the popup directory too.
+assert_eq 'no command starts the user shell as a login shell, in the popup directory' \
+  "$cwd_real
+-l" "$(dead_run popup)"
 
 # Two tabs are two tmux sessions, so the ids differ and the popups must not
 # collide -- otherwise every tab attaches to the same popup.
