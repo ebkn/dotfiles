@@ -202,6 +202,14 @@ all; only `-N` does.
 
 What it asserts:
 
+- **The URL picker's key (`@fzf-url-bind`) collides with nothing.** tmux-fzf-url
+  binds its key when tpm runs, after this config, so a clash is settled silently
+  in the plugin's favour: `prefix + b` once answered "no urls found" instead of
+  opening the agent sidebar. The test server loads no plugins, so its prefix
+  table holds only the config's own keys; the keys tpm (`I`/`U`/`M-u`) and
+  tmux-resurrect (`C-s`/`C-r`) bind are added from each plugin's own option,
+  falling back to its default. **A new plugin that binds keys has to be added
+  there**, or a clash with it goes unseen.
 - `prefix + d` detaches a popup without asking. This is checked on the binding
   text with the popup branch first, because the rendered cases below never run in
   a popup. Note `list-keys -T prefix d` returns nothing on 3.7 (the key argument

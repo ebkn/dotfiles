@@ -91,7 +91,7 @@ Prefix: `C-q`
 
 | Key | Action |
 |-----|--------|
-| `C-q b` | Browse: pick a URL with fzf and open it |
+| `C-q B` | Browse: pick a URL with fzf and open it (`C-q b` is the agent sidebar) |
 | `C-y` (in fzf) | Copy URL to clipboard instead of opening |
 
 ### Copy Mode
