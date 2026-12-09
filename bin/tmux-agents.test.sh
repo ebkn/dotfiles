@@ -850,8 +850,18 @@ run_sync() {
     tmux-agents --sync 2>"$work/sync.err"
 }
 
+# When the two sides AGREE that a session is blocked, the hook's data is kept
+# whole: its note names the tool, and its per-actor listing names which
+# subagent is blocked -- the CLI knows neither. A correction that rewrote every
+# bound row would replace both with the CLI's vaguer waitingFor.
+add_bound_pane sync-agree waiting "Bash: rm -rf build" sid-agree
+tmux -L "$socket" set-option -p -t "$(pane_of sync-agree)" @claude_agents \
+  "waiting${US}${now}${US}Explore${US}Bash: rm -rf build${RS}busy${US}${now}${US}${US}${RS}"
+
 stub_claude '[{"sessionId":"sid-stale","status":"busy"},
               {"sessionId":"sid-needs","status":"busy"},
+              {"sessionId":"sid-asking","status":"busy"},
+              {"sessionId":"sid-agree","status":"waiting","waitingFor":"permission prompt"},
               {"sessionId":"sid-blank","status":"idle"},
               {"sessionId":"sid-late","status":"waiting","waitingFor":"permission prompt"},
               {"sessionId":"sid-unknown","status":"teleporting"},
@@ -879,6 +889,25 @@ else
   else
     fail "a stale needs_input is cleared too" "state: [$(opt_of corr-needs @claude_state)]"
   fi
+  # asking is the first blocked state: a rule that hard-coded the other two
+  # instead of reading BLOCKED_STATES would leave exactly this one stuck red.
+  if [ "$(opt_of corr-asking @claude_state)" = busy ]; then
+    pass "a stale asking is cleared too"
+  else
+    fail "a stale asking is cleared too" "state: [$(opt_of corr-asking @claude_state)]"
+  fi
+
+  if [ "$(opt_of sync-agree @claude_state)" = waiting ] &&
+    [ "$(opt_of sync-agree @claude_note)" = "Bash: rm -rf build" ]; then
+    pass "agreement keeps the hook's note, not the CLI's waitingFor"
+  else
+    fail "agreement keeps the hook's note, not the CLI's waitingFor" \
+      "state: [$(opt_of sync-agree @claude_state)] note: [$(opt_of sync-agree @claude_note)]"
+  fi
+  case "$(opt_of sync-agree @claude_agents)" in
+    *Explore*) pass "and its per-actor listing" ;;
+    *) fail "and its per-actor listing" "listing: [$(opt_of sync-agree @claude_agents)]" ;;
+  esac
 
   if [ "$(opt_of corr-late @claude_state)" = waiting ] &&
     [ "$(opt_of corr-late @claude_note)" = "permission prompt" ]; then
@@ -1130,7 +1159,20 @@ else
   fail "a failing CLI leaves every pane untouched" "the options moved"
 fi
 
+# The quieter break: a CLI that exits 0 with something that is not JSON -- a
+# changed output format, a warning on stdout. jq failing must degrade the same
+# way, not turn into an empty correction map that is then applied.
+stub_claude 'Warning: agents is now "claude sessions" {'
+if ! run_sync; then
+  fail "--sync survives a CLI that answers with non-JSON" "stderr: $(cat "$work/sync.err" 2>/dev/null)"
+elif [ "$before" = "$(tmux -L "$socket" list-panes -a -F '#{pane_id} #{@claude_state}')" ]; then
+  pass "non-JSON from the CLI leaves every pane untouched"
+else
+  fail "non-JSON from the CLI leaves every pane untouched" "the options moved"
+fi
+
 tmux -L "$socket" kill-window -t work:corr-blank 2>/dev/null
+tmux -L "$socket" kill-window -t work:sync-agree 2>/dev/null
 for w in corr-stale corr-late corr-needs corr-asking corr-unknown corr-shell corr-nobind corr-gone corr-idle corr-running corr-shellbusy corr-blankbusy corr-newbusy; do
   tmux -L "$socket" kill-window -t "work:$w" 2>/dev/null
 done
