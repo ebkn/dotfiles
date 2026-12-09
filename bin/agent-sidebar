@@ -122,8 +122,8 @@ build_rows() {
     | ($ssh_panes | map({(.[1]): .[0]}) | add // {}) as $host_of_session
 
     # $a is one --actors row: 3 host, 5 window, 9 pane, 10 state, 11 since,
-    # 12 blocked (see tmux-agents.md). Its field 0 is the tmux-agents key, never
-    # split here.
+    # 12 blocked, 13 dir (see tmux-agents.md). Its field 0 is the tmux-agents
+    # key, never split here.
     #
     # Order: blocked first, because those are the rows worth going to; then
     # the most recently changed, because that is the work you were just in.
@@ -143,14 +143,27 @@ build_rows() {
         local_agents($tab) as $l
         | if ($l | length) > 0 then $l
           else [$actors[] | select(.[3] != "" and .[3] == ($host_of_session[$tab.session] // ""))] end;
-      def agent($a; $tab; $twin; $tpane):
-        ([ "A", ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
-           ($tab.tty_name // ""), $a[3], $twin, $tpane, $a[10] ] | join("|"))
+      # Agents working in one directory are one row: several panes on one
+      # worktree are one piece of work, never told apart to jump between. The
+      # row is the first of them in by_recency order, so it shows and jumps to
+      # the blocked or newest one, and "+N" says how many more it stands for.
+      # An agent with no dir is a bundle of its own.
+      def bundles: by_recency
+        | reduce .[] as $a ([];
+            ($a[13] // "") as $d
+            | (if $d == "" then null else (map(.[0][13] // "") | index($d)) end) as $i
+            | if $i == null then . + [[$a]] else .[$i] += [$a] end);
+      def agent($b; $tab; $twin; $tpane):
+        $b[0] as $a
+        | ($b | length - 1) as $more
+        | ([ "A", ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
+             ($tab.tty_name // ""), $a[3], $twin, $tpane, $a[10] ] | join("|"))
           # The age is dimmed like the note: it orders the rows, and once they
           # are ordered it is the least read thing on them.
           + "\t" + $a[1]
           + " " + dim($a[2] | lpad4) + " "
           + (if $a[7] != "" then $a[7] else $a[6] end)
+          + (if $more > 0 then " +" + ($more | tostring) else "" end)
           + (if $a[8] != "" then "  " + dim($a[8]) else "" end);
 
     # The list is groups of rows: one per WezTerm window, one per remote host,
@@ -166,7 +179,7 @@ build_rows() {
         | [ $tabs | map(select(.window_id == $w)) | sort_by(rank(ranked_agents(.)))[] as $tab
             | [ ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
                    "", "", "", "" ] | join("|")) + "\t" + ($tab.title | tab_text),
-                ( local_agents($tab) | by_recency[] | agent(.; $tab; .[5]; .[9]) ) ] ]
+                ( local_agents($tab) | bundles[] | agent(.; $tab; .[0][5]; .[0][9]) ) ] ]
         | spaced(1) ]
     # Agents on another machine, under their host: which ssh tab shows which
     # remote session is not known here, so a jump goes to the first local pane
@@ -175,13 +188,13 @@ build_rows() {
     + [ ($actors | map(select(.[3] != "")) | map(.[3]) | uniq)[] as $host
         | ($ssh_panes | map(select(.[0] == $host)) | .[0]) as $sp
         | [ "H|||||||\t" + ssh_label("≫ " + $host),
-            ( $actors | map(select(.[3] == $host)) | by_recency[]
+            ( $actors | map(select(.[3] == $host)) | bundles[]
               | agent(.; ($tab_of_session[$sp[1] // ""] // {}); ($sp[2] // ""); ($sp[3] // "")) ) ] ]
     # Agents in a session no tab shows: listed so nothing running is hidden,
     # though there is nowhere to jump (C-q w attaches a tab to it).
     + [ [ $actors[] | select(.[3] == "" and ($tab_of_session[.[4]] == null)) ] as $loose
         | if ($loose | length) > 0
-          then [ "H|||||||\t" + dim("no tab") ] + [ $loose | by_recency[] | agent(.; {}; .[5]; .[9]) ]
+          then [ "H|||||||\t" + dim("no tab") ] + [ $loose | bundles[] | agent(.; {}; .[0][5]; .[0][9]) ]
           else empty end ]
     # Two blank rows between groups, never before the first.
     | spaced(2)[]

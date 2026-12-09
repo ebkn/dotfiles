@@ -87,26 +87,36 @@ agent() { # <target> <state> <age> [note]
   [ -z "${4:-}" ] || tmux set-option -p -t "$p" @claude_note "$4"
 }
 
+# Every agent pane works in a directory of its own, as panes in
+# separate worktrees do: agents sharing one are a single row, so panes left in
+# the same directory would all fold together.
+dirs="$work/dirs"
+mkdir -p "$dirs"/a-main "$dirs"/a-other "$dirs"/d-old "$dirs"/d-new "$dirs"/e-new "$dirs"/e-old "$dirs"/g-main
+
 # alpha: two agents in two windows, the blocked one in the window NOT shown.
-tmux -f /dev/null new-session -d -s alpha -n a-main "$IDLE"
+tmux -f /dev/null new-session -d -s alpha -n a-main -c "$dirs/a-main" "$IDLE"
 agent alpha:a-main busy 60
-tmux new-window -d -t alpha -n a-other "$IDLE"
+tmux new-window -d -t alpha -n a-other -c "$dirs/a-other" "$IDLE"
 agent alpha:a-other waiting 300 "needs permission"
+# A second agent on a-other's directory, changed more recently than it: one
+# row with it, and the row is still a-other, because blocked comes first.
+tmux new-window -d -t alpha -n a-twin -c "$dirs/a-other" "$IDLE"
+agent alpha:a-twin busy 30
 # beta: a tab with no agent.
 tmux new-session -d -s beta -n b-main "$IDLE"
 # delta: nothing blocked, but changed more recently than anything in alpha.
 # Its newest agent is the stalled one, which the old rank (busy above stalled,
 # oldest first) put last.
-tmux new-session -d -s delta -n d-old "$IDLE"
+tmux new-session -d -s delta -n d-old -c "$dirs/d-old" "$IDLE"
 agent delta:d-old busy 600
-tmux new-window -d -t delta -n d-new "$IDLE"
+tmux new-window -d -t delta -n d-new -c "$dirs/d-new" "$IDLE"
 agent delta:d-new stalled 20
 # echo: nothing blocked either. Its newest agent (100s) is older than delta's
 # (20s), and its oldest (200s) newer than delta's (600s): ranked by the newest,
 # as a tab is, it goes after delta; ranked by the oldest it would go before.
-tmux new-session -d -s echo -n e-new "$IDLE"
+tmux new-session -d -s echo -n e-new -c "$dirs/e-new" "$IDLE"
 agent echo:e-new stalled 100
-tmux new-window -d -t echo -n e-old "$IDLE"
+tmux new-window -d -t echo -n e-old -c "$dirs/e-old" "$IDLE"
 agent echo:e-old busy 200
 # remote: a myssh pane connected to `box`.
 tmux new-session -d -s remote -n r-main "$IDLE"
@@ -116,7 +126,7 @@ tmux set-option -p -t "$ssh_pane" @ssh_my_machine 1
 # A second window, so going to the remote agent has a window to move away from.
 tmux new-window -d -t remote -n r-other "$IDLE"
 # gamma: an agent in a session no tab shows.
-tmux new-session -d -s gamma -n g-main "$IDLE"
+tmux new-session -d -s gamma -n g-main -c "$dirs/g-main" "$IDLE"
 agent gamma:g-main busy 10
 
 a_other_win=$(tmux display-message -p -t alpha:a-other '#{window_id}')
@@ -220,7 +230,7 @@ assert_eq "every tab of every window, each agent under the tab showing its sessi
 # the first.
 pad=" " # the space an ssh label is padded with, which an editor would trim
 want_shown="▸ alpha-title
-🛑 N a-other  needs permission
+🛑 N a-other +1  needs permission
 ▶ N a-main
 
 delta-title
@@ -264,7 +274,8 @@ assert_contains "an ssh tab is drawn in the ssh tab's colours" \
 assert_contains "and so is the host its remote agents are listed under" \
   "$(grep -F '≫ box' <<<"$rows")" "$ssh_colour ≫ box "
 assert_not_contains "a local tab is not" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_colour"
-assert_contains "an agent row shows glyph, age and window" "$shown" "🛑   5m a-other  needs permission"
+assert_contains "an agent row shows glyph, age, window and how many more agents share its directory" \
+  "$shown" "🛑   5m a-other +1  needs permission"
 # The age is dimmed, as the note is; the window name, which says what the agent
 # is, is not.
 assert_contains "the age is dimmed" "$(grep -F 'a-other' <<<"$rows")" $'🛑 \033[2m  5m\033[0m a-other'

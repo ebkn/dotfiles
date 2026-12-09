@@ -95,6 +95,17 @@ the time of the last state change, read from the `since` and `blocked` fields
 glyph, or keeping a copy of `BLOCKED_STATES`, would drift. Groups do not move:
 windows in their own order, then hosts, then agents no tab shows.
 
+**Agents working in one directory are one row** (`bundles`), keyed by the `dir`
+field (`pane_current_path`). Several panes on one worktree are one piece of
+work: nobody tells them apart to jump to one rather than the other, and a row
+each only lengthened the list. The row is the first of them in the order above,
+so it shows, and jumps to, the blocked or newest one; `+N` after its name says
+how many more it stands for. Bundling is within a group (a tab, a host, "no
+tab"), never across. It is the pane's directory, not its git worktree root: a
+pane `cd`'d into a subdirectory is a row of its own, because finding the root
+would cost a `git` process per pane per tick. A subagent shares its pane's
+directory, so it folds into its conversation's row.
+
 **An ssh tab is drawn as the tab bar draws it**: purple on purple
 (wezterm.lua's `SSH_TAB_ACTIVE`), padded by a space, with the `≫` dropped
 because the colour says it. The test is the tab bar's too, a `≫` in the title.
