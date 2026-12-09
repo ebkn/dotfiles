@@ -263,7 +263,7 @@ So each sidebar notes the script's mtime when it starts, and the refresh asks
 fzf (`become(true)`), and the loop `exec`s the script, which brings the new one
 up in the same pane. It costs one short process per sidebar per refresh. A
 sidebar started before this existed has no `--tick`, so it never restarts on
-its own: close its pane (wezterm.lua splits a new one) or its tab.
+its own: `SUPER+b` twice (off, then on) replaces every sidebar at once.
 
 ## Testing (`agent-sidebar.test.sh`)
 
