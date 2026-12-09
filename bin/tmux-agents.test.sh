@@ -89,7 +89,10 @@ IDLE="sleep 300"
 #   name          state     age
 add_pane() {
   local name=$1 state=$2 age=$3 note=${4:-}
-  tmux -L "$socket" new-window -t work -n "$name" "$IDLE"
+  # In a directory of its own, not the server's: the dir field (14) must be the
+  # pane's, and every pane sharing the server's would prove nothing.
+  mkdir -p "$work/dirs/$name"
+  tmux -L "$socket" new-window -t work -n "$name" -c "$work/dirs/$name" "$IDLE"
   local pane
   pane=$(tmux -L "$socket" list-panes -t "work:$name" -F '#{pane_id}' | head -1)
   tmux -L "$socket" set-option -p -t "$pane" @claude_state "$state"
@@ -154,7 +157,7 @@ run_actors() {
 
 # The fields of an --actors row, numbered for awk and cut: 1 key, 2 glyph,
 # 3 age, 4 host, 5 session, 6 window id, 7 window name, 8 label, 9 note,
-# 10 pane id, 11 state, 12 since, 13 blocked.
+# 10 pane id, 11 state, 12 since, 13 blocked, 14 dir.
 #
 # rows_of <window name> — every row of that window, whole.
 rows_of() { awk -F'\t' -v w="$1" '$7 == w' "$work/list"; }
@@ -275,6 +278,18 @@ if [ "$blocked_by_window" = "$want_blocked" ]; then
 else
   fail "blocked is 1 for exactly the states blocked on you" \
     "want: $want_blocked" "got : $blocked_by_window"
+fi
+
+# The directory is what the sidebar bundles agents by. Two panes, so a field
+# that held the server's directory, or one pane's for every row, fails. -P: tmux
+# reports the resolved path, and $work may sit under a symlink.
+want_dir_new=$(cd -P "$work/dirs/busy-new" && pwd)
+want_dir_old=$(cd -P "$work/dirs/waiting-old" && pwd)
+if [ "$(field_of busy-new 14)" = "$want_dir_new" ] && [ "$(field_of waiting-old 14)" = "$want_dir_old" ]; then
+  pass "dir is the pane's own working directory"
+else
+  fail "dir is the pane's own working directory" \
+    "want $want_dir_new and $want_dir_old" "got [$(field_of busy-new 14)] and [$(field_of waiting-old 14)]"
 fi
 
 # The note is what tells you why a session is blocked.
