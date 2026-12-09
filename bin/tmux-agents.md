@@ -73,8 +73,8 @@ fields so that no reader has to split it. `since` (the raw epoch, empty when
 unknown) and `blocked` (`1` or empty) let the sidebar order rows its own way
 without parsing the age or the glyph back, or keeping a copy of
 `BLOCKED_STATES`. `dir` is the pane's `pane_current_path` (the remote one for a
-remote row, since the format is sent as is), which the sidebar folds agents
-working in one directory into a single row by; empty when tmux cannot tell.
+remote row, since the format is sent as is), empty when tmux cannot tell. The
+sidebar bundles agents by it (see [agent-sidebar](agent-sidebar.md)).
 
 It skips `correct_rows`. The sidebar refreshes forever, and ~140ms of `claude
 agents --json` per tick is not a cost an always-on view may impose; `--sync`

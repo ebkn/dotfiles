@@ -453,10 +453,9 @@ render_list() {
       # BLOCKED_STATES there would drift from this one. (No apostrophes in
       # this program: it is one long single-quoted shell string, and one would
       # end it — the same trap session-review documents for jq.)
-      # dir is the pane_current_path, also for the sidebar: agents working in
-      # one directory are one row there. A remote row carries the remote path,
-      # since FMT is sent verbatim. Empty when tmux cannot tell, which the
-      # sidebar reads as "bundle with nothing".
+      # dir is the pane_current_path, for the sidebar to bundle by (see
+      # agent-sidebar.md). A remote row carries the remote path, since FMT is
+      # sent verbatim. Empty when tmux cannot tell.
       printf "%s\t%s\t%s|%s|%s|%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
         rank, since, $1, $3, $4, st, glyph, age(since), $1, $2, $3, $5, label, note, $4, st, \
         since, (rank == 0) ? 1 : "", $11
