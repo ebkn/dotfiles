@@ -49,10 +49,13 @@ found by the pane cases that filter twice:
 ▸ dotfiles                ← the tab this sidebar is in
 🛑   3m dotfiles  Bash: rm -rf …
 ▶    1m dotfiles [explore]
+                          ← one blank row: the next tab
 api-server
 🟢  12m api-server
-                          ← a blank row: the next WezTerm window
+                          ← two blank rows: the next WezTerm window
+
  notes                    ← an ssh tab, in the tab bar's ssh purple
+
 
  ≫ devbox                 ← its host's agents, same colours
 ▶   40s notes
@@ -61,9 +64,11 @@ api-server
 **Nothing is indented.** At 40 cells, four of them on every agent row was a
 tenth of the width. A tab row and an agent row are told apart without it: a
 tab's title has no glyph in front (below), an agent row always starts with one.
-Groups (a WezTerm window, a remote host, agents no tab shows) are separated by
-one blank row instead of a `── window N ──` heading, which cost a row and said
-only a number.
+Space does the grouping, instead of a `── window N ──` heading, which cost a
+row and said only a number: one blank row between the tabs of a window, two
+between groups (a WezTerm window, a remote host, agents no tab shows), so a
+window ends with a wider gap than a tab does. A blank row is a heading row to
+the keys: `j`/`k` stop on it and `enter` there does nothing.
 
 **Rows are spaced, and the age is dim.** fzf's `--gap` puts an empty line
 between rows (the diagram above leaves them out), because packed rows were hard

@@ -187,20 +187,28 @@ shown=$(cut -f2 <<<"$plain")
 want_keys="T|1|1|$alpha_tty||||
 A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting
 A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy
+H|||||||
 T|5|5|$delta_tty||||
 A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-new '#{window_id}')|$(pane_of delta:d-new)|stalled
 A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-old '#{window_id}')|$(pane_of delta:d-old)|busy
+H|||||||
 T|6|6|$echo_tty||||
 A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-new '#{window_id}')|$(pane_of echo:e-new)|stalled
 A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-old '#{window_id}')|$(pane_of echo:e-old)|busy
+H|||||||
 T|2|2|$beta_tty||||
+H|||||||
 T|7|7|$foxtrot_tty||||
 H|||||||
+H|||||||
 T|3|3|$remote_tty||||
+H|||||||
 T|4|4|$plain_tty||||
 H|||||||
 H|||||||
+H|||||||
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|asking
+H|||||||
 H|||||||
 H|||||||
 A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|busy"
@@ -208,29 +216,38 @@ assert_eq "every tab of every window, each agent under the tab showing its sessi
   "$want_keys" "$keys"
 
 # The whole screen, ages masked (they move with the clock): no row indented,
-# a blank row between groups and none before the first.
+# one blank row between the tabs of a window, two between groups, none before
+# the first.
 pad=" " # the space an ssh label is padded with, which an editor would trim
 want_shown="▸ alpha-title
 🛑 N a-other  needs permission
 ▶ N a-main
+
 delta-title
 🟢 N d-new
 ▶ N d-old
+
 echo-title
 🟢 N e-new
 ▶ N e-old
+
 beta-title
+
 foxtrot-title
 
+
  remote-title${pad}
+
 plain-title
+
 
  ≫ box${pad}
 🛑 N remote-win  which one?
 
+
 no tab
 ▶ N g-main"
-assert_eq "every row as drawn: no indent, a blank row between groups" \
+assert_eq "every row as drawn: no indent, a blank row between tabs, two between groups" \
   "$want_shown" "$(sed -E 's/ *[0-9]+[smh] / N /' <<<"$shown")"
 
 assert_not_contains "a sidebar pane is never listed as a tab" "$shown" "agent-sidebar"
@@ -355,7 +372,7 @@ assert_not_contains "and moves no focus" "$(cat "$work/wez.log")" "activate-pane
 # enough for every row and the gap after each (--gap): the cases below look for
 # rows at both ends of the list, and a scrolled list would hide one of them.
 : >"$work/wez.log"
-tmux new-session -d -s side -x 60 -y 60 \
+tmux new-session -d -s side -x 60 -y 80 \
   "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=10 AGENT_SIDEBAR_REFRESH=60 agent-sidebar"
 tmux set-option -t side remain-on-exit on
 # shellcheck disable=SC2329 # invoked by name through wait_until
@@ -430,15 +447,15 @@ assert_status "the next esc leaves the sidebar" 0 wait_until 5 logged "activate-
 assert_eq "and only that second esc left it" "1" "$(grep -c 'activate-pane-direction' "$work/wez.log")"
 
 # After esc closed the filter, the navigation keys are bound again: G to the
-# bottom (gamma, no tab), k three times past the "no tab" heading and the
-# blank row to the remote agent, whose row goes to tab 3.
+# bottom (gamma, no tab), k four times past the "no tab" heading and the two
+# blank rows to the remote agent, whose row goes to tab 3.
 : >"$work/wez.log"
-tmux send-keys -t side G k k k Enter
+tmux send-keys -t side G k k k k Enter
 assert_status "after esc, G and k move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 3"
 
 # A filter typed after the filter above closed: the letters must reach the
 # query. Then, after enter left this filter, g and j move again: tab 1 at the
-# top, then its two agents, then delta (tab 5).
+# top, then its two agents and the blank row, then delta (tab 5).
 : >"$work/wez.log"
 tmux send-keys -t side / r e m o t e
 # The query as typed, not just what it matches: matching is fuzzy, so a query
@@ -449,7 +466,7 @@ tmux send-keys -t side Enter
 assert_status "fixture: enter went to the match" 0 wait_until 5 logged "activate-tab --tab-id 3"
 : >"$work/wez.log"
 assert_status "fixture: the list is whole again" 0 wait_until 5 showing "alpha-title"
-tmux send-keys -t side g j j j Enter
+tmux send-keys -t side g j j j j Enter
 assert_status "after enter, g and j move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 5"
 
 # ctrl-c inside a filter: closes it and hands focus back, never ending fzf

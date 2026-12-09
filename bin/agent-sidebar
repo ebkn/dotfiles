@@ -156,14 +156,18 @@ build_rows() {
     # The list is groups of rows: one per WezTerm window, one per remote host,
     # one for agents no tab shows. Nothing is indented, because 40 cells are
     # too few to spend on it: a tab row is a bare title and an agent row starts
-    # with its glyph, which tells them apart, and the groups are told apart by
-    # the blank row between them.
+    # with its glyph, which tells them apart. Space does the grouping: one
+    # blank row between the tabs of a window, two between groups, so a window
+    # ends with a wider gap than a tab does.
+    "H|||||||\t" as $blank
+    | def spaced($n): reduce .[] as $b ([]; if length == 0 then $b else . + [range($n) | $blank] + $b end);
     ($tabs | map(.window_id) | uniq) as $windows
     | [ $windows[] as $w
         | [ $tabs | map(select(.window_id == $w)) | sort_by(rank(ranked_agents(.)))[] as $tab
-            | ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
-                 "", "", "", "" ] | join("|")) + "\t" + ($tab.title | tab_text),
-              ( local_agents($tab) | by_recency[] | agent(.; $tab; .[5]; .[9]) ) ] ]
+            | [ ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
+                   "", "", "", "" ] | join("|")) + "\t" + ($tab.title | tab_text),
+                ( local_agents($tab) | by_recency[] | agent(.; $tab; .[5]; .[9]) ) ] ]
+        | spaced(1) ]
     # Agents on another machine, under their host: which ssh tab shows which
     # remote session is not known here, so a jump goes to the first local pane
     # connected to that host. (No apostrophes in this
@@ -179,8 +183,8 @@ build_rows() {
         | if ($loose | length) > 0
           then [ "H|||||||\t" + dim("no tab") ] + [ $loose | by_recency[] | agent(.; {}; .[5]; .[9]) ]
           else empty end ]
-    # A blank row between groups, never before the first.
-    | to_entries[] | (if .key > 0 then "H|||||||\t" else empty end), .value[]
+    # Two blank rows between groups, never before the first.
+    | spaced(2)[]
   ' <<<"$panes"
 }
 
