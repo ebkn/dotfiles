@@ -150,6 +150,9 @@ agent gamma:g-main busy 10
 # newest, not the input order showing through.
 tmux new-window -d -t gamma -n g-old -c "$dirs/g-main" "$IDLE"
 agent gamma:g-old busy 200
+# And a third, so the count is counted: +2, not a flag that there are more.
+tmux new-window -d -t gamma -n g-older -c "$dirs/g-main" "$IDLE"
+agent gamma:g-older stalled 400
 
 a_other_win=$(tmux display-message -p -t alpha:a-other '#{window_id}')
 a_other_pane=$(pane_of alpha:a-other)
@@ -282,7 +285,7 @@ plain-title
 
 
 no tab
-▶ N g-main +1"
+▶ N g-main +2"
 assert_eq "every row as drawn: no indent, a blank row between tabs, two between groups" \
   "$want_shown" "$(sed -E 's/ *[0-9]+[smh] / N /' <<<"$shown")"
 
