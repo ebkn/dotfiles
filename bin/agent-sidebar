@@ -6,8 +6,11 @@
 # and out).
 #
 # Usage:
-#   agent-sidebar                 the sidebar itself (fzf, never exits on its own)
-#   agent-sidebar --rows          fzf reload: the list, marked for this tab
+#   agent-sidebar                 the sidebar itself (fzf, never exits on its own;
+#                                 replaces itself when this script changes)
+#   agent-sidebar --tick          fzf every REFRESH: reload, or end fzf once the
+#                                 script changed
+#   agent-sidebar --rows          what --tick reloads with: the list, marked for this tab
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
 #   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
 #   agent-sidebar --focus-main    ctrl-c: back to this tab's pane
@@ -456,9 +459,10 @@ unset FZF_DEFAULT_OPTS_FILE
 AGENT_SIDEBAR_STAMP=$(stamp)
 export AGENT_SIDEBAR_STAMP
 
-# fzf exits on nothing bound below, but if it ever does (a crash, a signal) the
-# pane would close and wezterm.lua would split a new one a second later. Looping
-# here keeps the same pane; the sleep keeps a broken fzf from spinning.
+# fzf exits on nothing bound below but a tick that finds the script changed,
+# which the exec after it handles. If it exits otherwise (a crash, a signal)
+# the pane would close and wezterm.lua would split a new one a second later.
+# Looping here keeps the same pane; the sleep keeps a broken fzf from spinning.
 while :; do
   refresh_snapshot
   pos=$(render pos)

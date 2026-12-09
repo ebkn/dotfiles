@@ -182,8 +182,9 @@ the first list, so `pos()` lands on this tab's row. CI pins fzf 0.74.3.
 
 **It never exits on its own.** enter, click, esc, ctrl-c and ctrl-q are all
 bound to actions that keep fzf running; a sidebar that closed on enter would be
-a picker.
-If fzf exits anyway the script loops (with a 1s pause, so a broken fzf cannot
+a picker. The one deliberate exit is a changed script, after which the sidebar
+replaces itself in the same pane ([below](#a-changed-script-restarts-every-sidebar)).
+If fzf exits otherwise the script loops (with a 1s pause, so a broken fzf cannot
 spin) rather than let the pane close, which wezterm.lua would only replace a
 second later.
 
@@ -276,10 +277,19 @@ The WezTerm fixture lists tab 1's **sidebar pane first**, so a version that took
 "the first pane of the tab" as the tab's own picks the sidebar; removing the
 sidebar filter fails three cases. The snapshot cases count `wezterm cli list`
 calls, because a second sidebar rebuilding within a tick shows up nowhere else.
-The last section runs the sidebar in a pane, presses enter and esc, and asserts
+The pane section runs the sidebar in a pane, presses enter and esc, and asserts
 **the same fzf pid** is still running: that it does not exit is the feature, and
 a live pane cannot show it, since the script restarts fzf in a loop. Confirmed
 by binding enter to `accept`: the pane survives, the pid changes, the case fails.
+
+The last section runs a second sidebar and puts a newer file behind the same
+symlink. That copy's hint is edited, so what comes up can be told to be the new
+script: a mere new fzf would also come from the old loop restarting it, which
+is what dropping the `exec` does (confirmed: two cases fail). It checks the pane
+is not dead and that the new fzf then stays. Its refresh of 1, against the first
+sidebar's 60, is what `fzf_pid` tells their fzf processes apart by: change either
+and it matches both. The section must stay last, since it leaves the symlink on
+the copy.
 
 The lock cases age the lock past ten ticks while the snapshot is not, which is
 the case a lock judged by the snapshot's age never reaped.
