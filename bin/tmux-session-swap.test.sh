@@ -243,6 +243,22 @@ assert_eq "crowded target: every incumbent was moved off" "lonely lonely" \
 # without the branch, which is the kind of assertion this file has one of too
 # many already.
 
+# --- open: arm, then the chooser ---------------------------------------------
+#
+# `open` is what w runs. Not part of the x workaround below: it stays when
+# that goes.
+mode_of() { tmux display-message -p -t "$1" '#{pane_mode}'; }
+is_tree() { [ "$(mode_of "$1")" = tree-mode ]; }
+not_tree() { [ "$(mode_of "$1")" != tree-mode ]; }
+place "$ttyA" alpha
+paneA=$(tmux display-message -p -t "$ttyA" '#{pane_id}')
+"$SCRIPT" open "$ttyA" "$paneA"
+assert_status "open: the chooser comes up on the pane" 0 wait_until 5 is_tree "$paneA"
+assert_eq "open: armed for the client that asked" "$ttyA" \
+  "$(cat "$XDG_STATE_HOME/tmux-session-swap/armed" 2>/dev/null)"
+tmux send-keys -t "$paneA" q
+wait_until 5 not_tree "$paneA"
+
 # --- x in the chooser: leave choose-tree first, then kill (pick-kill) ---------
 #
 # tmux 3.8's own x frees the chooser's pane while its key handler still reads
@@ -256,9 +272,6 @@ assert_eq "crowded target: every incumbent was moved off" "lonely lonely" \
 # not the crash itself. Rows are chosen by filtering the tree down to one
 # session, whose row then comes first, and moving Down from it.
 TEMPLATE="run-shell '$SCRIPT go \"%%\"'"
-mode_of() { tmux display-message -p -t "$1" '#{pane_mode}'; }
-is_tree() { [ "$(mode_of "$1")" = tree-mode ]; }
-not_tree() { [ "$(mode_of "$1")" != tree-mode ]; }
 # open_tree <pane> <session> [<template>] -- choose-tree on <pane>, showing only
 # <session>, expanded: session row, window row, pane rows.
 open_tree() {
@@ -293,16 +306,6 @@ answer_until() {
   }
   wait_until 5 press_then "$@"
 }
-
-# `open` is what w runs: the arm for the picking client, then the chooser.
-place "$ttyA" alpha
-paneA=$(tmux display-message -p -t "$ttyA" '#{pane_id}')
-"$SCRIPT" open "$ttyA" "$paneA"
-assert_status "open: the chooser comes up on the pane" 0 wait_until 5 is_tree "$paneA"
-assert_eq "open: armed for the client that asked" "$ttyA" \
-  "$(cat "$XDG_STATE_HOME/tmux-session-swap/armed" 2>/dev/null)"
-tmux send-keys -t "$paneA" q
-wait_until 5 not_tree "$paneA"
 
 place "$ttyA" alpha
 place "$ttyB" bravo
