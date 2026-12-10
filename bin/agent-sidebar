@@ -11,7 +11,8 @@
 #   agent-sidebar --tick          fzf every REFRESH: reload, or end fzf once the
 #                                 script changed
 #   agent-sidebar --rows          what --tick reloads with: the list, marked for this tab
-#   agent-sidebar --view          fzf on every move: the "more above / below" labels
+#   agent-sidebar --view [±1]     fzf on every move: the "more above / below" labels;
+#                                 ±1: the shift a wheel notch already made
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
 #   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
 #   agent-sidebar --focus-main    ctrl-c: back to this tab's pane
@@ -20,8 +21,9 @@
 # Every tab has a sidebar of its own, because WezTerm splits panes inside a tab
 # and has no window-level one. So the expensive half — reading WezTerm, tmux and
 # every agent — is done once per REFRESH for all of them, into a snapshot file
-# the others only read; each sidebar adds just its own "you are here" mark. See
-# bin/agent-sidebar.md.
+# the others only read. Nothing in it depends on which tab asks; each sidebar,
+# reading it, puts its own window's group first, adds the blank rows between
+# groups and marks its tab. See bin/agent-sidebar.md.
 
 set -eo pipefail
 
@@ -62,6 +64,9 @@ readonly LEAVE_FILTER="hide-input+search()+rebind($NAV_KEYS)"
 # counting it made every label one row off; the short-pane cases catch that).
 readonly SCROLL_OFF=3
 readonly CHROME_LINES=2
+# And what the open filter takes from the list besides: the input line and the
+# separator fzf draws under it (measured on 0.74.3; the short-pane cases check it).
+readonly INPUT_LINES=2
 
 self=$0
 case $self in
@@ -447,11 +452,8 @@ view() {
   case $shift in -1 | 1) ;; *) shift=0 ;; esac
   count=${FZF_MATCH_COUNT:-0}
   cy=$((${FZF_POS:-1} - 1))
-  # The list is what CHROME_LINES leaves of FZF_LINES, and while the filter is
-  # open, two lines fewer: the input and the separator fzf draws under it
-  # (measured on 0.74.3).
   height=$((${FZF_LINES:-0} - CHROME_LINES))
-  [ "${FZF_INPUT_STATE:-hidden}" = hidden ] || height=$((height - 2))
+  [ "${FZF_INPUT_STATE:-hidden}" = hidden ] || height=$((height - INPUT_LINES))
   [ "$height" -ge 1 ] || height=1
   # A wheel notch: fzf has already moved the view by one row (no further than
   # the list allows) and pushed the cursor along if it would have left it, so
@@ -539,7 +541,7 @@ case ${1:-} in
     ;;
   '') ;;
   *)
-    echo "usage: ${0##*/} [--rows | --tick | --view | --go <key> | --esc | --focus-main | --prefix]" >&2
+    echo "usage: ${0##*/} [--rows | --tick | --view [±1] | --go <key> | --esc | --focus-main | --prefix]" >&2
     exit 2
     ;;
 esac
@@ -567,16 +569,16 @@ unset FZF_DEFAULT_OPTS_FILE
 AGENT_SIDEBAR_STAMP=$(stamp)
 export AGENT_SIDEBAR_STAMP
 
-# fzf exits on nothing bound below but a tick that finds the script changed,
-# which the exec after it handles. If it exits otherwise (a crash, a signal)
-# the pane would close and wezterm.lua would split a new one a second later.
-# Looping here keeps the same pane; the sleep keeps a broken fzf from spinning.
 # Where view keeps the scroll offset between calls: one file per pane, so a
 # sidebar restarted in the same pane starts it again rather than adding one.
 mkdir -p "$cache_dir"
 AGENT_SIDEBAR_VIEW="$cache_dir/view-${WEZTERM_PANE:-$$}"
 export AGENT_SIDEBAR_VIEW
 
+# fzf exits on nothing bound below but a tick that finds the script changed,
+# which the exec after it handles. If it exits otherwise (a crash, a signal)
+# the pane would close and wezterm.lua would split a new one a second later.
+# Looping here keeps the same pane; the sleep keeps a broken fzf from spinning.
 while :; do
   refresh_snapshot
   pos=$(render pos)

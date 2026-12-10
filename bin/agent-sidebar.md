@@ -12,6 +12,7 @@ raised, in whichever window owns it, with the keyboard in it.
 | `SUPER+e` | anywhere | keyboard into the sidebar, or back out of it |
 | `j` / `k`, `g` / `G` | sidebar | down / up, top / bottom (arrows too) |
 | click, `enter` | sidebar | go to that tab; on an agent row, its tmux window too |
+| wheel | sidebar | scroll the list a row per notch; the cursor moves only to stay in view |
 | `/` | sidebar | filter the rows; typing goes into the filter until `esc` |
 | `esc` | sidebar | close the filter; with none open, back to this tab's pane |
 | `ctrl-q` | sidebar | the tmux prefix: focus moves to this tab's pane and the next key reaches its tmux |
@@ -152,10 +153,11 @@ to keep the cursor `SCROLL_OFF` rows from either edge. The one scroll that is
 not a cursor move is the mouse wheel: it is bound to `offset-up`/`offset-down`
 so the screen scrolls a row per notch and the cursor is pushed only when it
 would leave the view (binding it to `up`/`down`, which walks the cursor, was
-tried and felt clumsy), and it calls `--view ±1` with the shift. If the
-`focus` of a pushed cursor reaches `--view` first, the constraint already
-holds the view where fzf put it, and the shifted call is pulled back to the same
-place. No other `offset-*` action may be bound without passing its shift too.
+tried and felt clumsy), and it calls `--view ±1` with the shift. A pushed
+cursor also fires `focus`, so `--view` runs twice; in either order the two
+calls end at fzf's offset, because the pushed cursor sits where the constraint
+holds only that offset. No other `offset-*` action may be bound without passing
+its shift too.
 `/` calls `--view` itself: showing the input shortens the list by two lines
 (the input and the separator under it) but fires no event. It models one-line
 rows only, which is one more reason the list has no `--gap`.
@@ -213,8 +215,10 @@ it was built at:
   default `REFRESH` of 2 — not forever. The ten seconds are a floor for a
   sub-second `REFRESH`, whose whole-second part is 0.
 
-Nothing in the snapshot depends on which tab asks; each sidebar adds only its
-own `▸` while reading it.
+Nothing in the snapshot depends on which tab asks. Each sidebar, reading it,
+puts its own window's group first, adds the two blank rows between groups and
+marks its tab with `▸` (`render`); anything per-reader belongs there, never in
+`build_rows`.
 
 **The rows are not corrected against `claude agents --json`** here
 (`tmux-agents.md`, "The rows are corrected"): that call is ~140ms of node per
