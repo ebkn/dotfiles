@@ -697,6 +697,9 @@ tmux -L "$socket" new-session -d -s tree_ssh
 ssh_win=$(tmux -L "$socket" display-message -p -t tree_ssh: '#{window_id}')
 ssh_pane=$(tmux -L "$socket" display-message -p -t tree_ssh: '#{pane_id}')
 tmux -L "$socket" set-option -p -t "$ssh_pane" @ssh_host box
+# What the remote tmux sets as the ssh pane's title; the window row shows it in
+# place of the local window name.
+tmux -L "$socket" select-pane -t "$ssh_pane" -T "remote-title"
 local_pane=$(tmux -L "$socket" split-window -d -P -F '#{pane_id}' -t "$ssh_pane")
 tmux -L "$socket" select-pane -t "$local_pane"
 local_win=$(tmux -L "$socket" new-window -P -F '#{window_id}' -t tree_ssh:)
@@ -714,12 +717,12 @@ plain session=[$(row view_plain: @tree_session)]"
 host_mark='#[fg=#d699b6]box'
 if [ "$(grep -cF "$host_mark" <<<"$tree_got")" = 3 ] &&
   grep -q '^pane=\[ *#\[fg=#d699b6\]box#\[default\] .' <<<"$tree_got" &&
-  grep -qF "window=[$host_mark " <<<"$tree_got" &&
+  grep -qF "window=[$host_mark #[default]remote-title " <<<"$tree_got" &&
   grep -qF "session=[$host_mark " <<<"$tree_got" &&
   ! grep -q '≫' <<<"$tree_got"; then
-  pass "prefix + w leads an ssh pane, the window and the session holding it with the host, and nothing else"
+  pass "prefix + w leads an ssh pane, the window and the session holding it with the host, names the window by its remote title, and marks nothing else"
 else
-  fail "prefix + w leads an ssh pane, the window and the session holding it with the host, and nothing else" \
+  fail "prefix + w leads an ssh pane, the window and the session holding it with the host, names the window by its remote title, and marks nothing else" \
     "$tree_got"
 fi
 # Only what the tree does not show is written: no counts, an attached session

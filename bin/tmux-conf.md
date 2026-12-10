@@ -103,7 +103,9 @@ cannot be captured (tree-mode has no screen `capture-pane` reads).
 **ssh rows are led by the host, in the ssh purple**: the ssh pane (after its
 glyph, before its title), its window (before its name) and its session (right
 after the name tmux draws, before `●`/`○ no tab`). No `≫`: the colour and the
-host name already say it. Its title is the remote's (`🟢notes`),
+host name already say it. An ssh window is named by the remote's title (its
+ssh pane's `pane_title`) in place of its local name, which is only the `≫`
+set-titles marker. Its title is the remote's (`🟢notes`),
 which on its own reads like a local pane, so a tab that is an ssh connection
 could not be told apart. The window and session rows find it with `#{P:…}` and
 `#{W:#{P:…}}` loops over `@ssh_host`. An ssh pane row drops the directory,
