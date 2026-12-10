@@ -279,10 +279,12 @@ poller is the only thing that could clear the glyph.
 
 **Those rows carry `sessionId` and nothing about tmux; `$TMUX_PANE` is known
 only inside a hook.** `@claude_session_id` is that join, published when a
-session starts and refreshed at each compaction, and it is the whole reason this hook touches `SessionStart` payloads at
-all. It is deliberately not cleared by `clear_opts` — that runs whenever the
-last actor goes — so the binding outlives every state the session passes
-through, and only `SessionEnd` unbinds it.
+session starts and refreshed at each compaction, and it is the whole reason
+this hook touches `SessionStart` payloads at all. It is deliberately not
+cleared by `clear_opts` — that runs whenever the last actor goes — so the
+binding outlives every state the session passes through. Only the session
+ending (`SessionEnd`) or a new session starting in the pane unbinds it; a new
+session whose payload names no id leaves the pane unbound.
 
 A session that was already running when this landed has no binding, because
 `SessionStart` has come and gone for it — its settings were read at launch and
@@ -378,8 +380,8 @@ never corrected. So the sidebar's age is always `@claude_since`.
 ## Registration
 
 Registered on `SessionStart` (`start`: a new session clears and binds, a
-resumed one opens `stalled`, a compaction keeps the pane — see below), `SessionEnd` (`clear`), `UserPromptSubmit` /
-`PostToolBatch` (busy), `PreToolUse` with matcher `AskUserQuestion` (asking),
+resumed one opens `stalled`, a compaction keeps the pane — see below),
+`SessionEnd` (`clear`), `UserPromptSubmit` / `PostToolBatch` (busy), `PreToolUse` with matcher `AskUserQuestion` (asking),
 `PermissionRequest` (attribution only, publishes nothing), `Notification`
 (waiting / needs_input), `Stop` (stalled), and `SubagentStart`/`SubagentStop`
 (register / forget an actor).
