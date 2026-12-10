@@ -136,8 +136,9 @@ Two tmux details, verified on 3.7c by rendering the tree in a nested client and
 running `capture-pane`:
 
 - `#{pN:…}` pads on the **right** (left-aligned text), and `#{p-N:…}` pads on the
-  left. The window name and its flags are padded as one unit so the flag stays
-  attached to the name.
+  left. A window row shows its name alone, with no window flags: the `*` of
+  the active window was on nearly every row (one window per session), so it
+  said nothing.
 - `#[…]` styles in the format are rendered in tree rows (seen with
   `capture-pane -e`).
 
