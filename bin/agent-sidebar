@@ -158,7 +158,8 @@ build_rows() {
     # agent goes last. sort_by is stable, so ties keep the tab bar order.
     | def since: (.[11] // "") | tonumber? // 0;
       def blocked: (.[12] // "") == "1";
-      def by_recency: sort_by([(if blocked then 0 else 1 end), -since]);
+      def recency: [(if blocked then 0 else 1 end), -since];
+      def by_recency: sort_by(recency);
       def rank($as):
         if ($as | length) == 0 then [2, 0]
         else [(if any($as[]; blocked) then 0 else 1 end), -([$as[] | since] | max)] end;
@@ -216,8 +217,8 @@ build_rows() {
           + $name
           + (if $more > 0 then " +" + ($more | tostring) else "" end)
           + (if $a[8] != "" then "  " + dim($a[8]) else "" end);
-      def agent($b; $tab; $twin; $tpane):
-        agent_row("A"; $b; $tab; $twin; $tpane; ($b[0] | if .[7] != "" then .[7] else .[6] end));
+      def agent_name($b): $b[0] | if .[7] != "" then .[7] else .[6] end;
+      def agent($b; $tab; $twin; $tpane): agent_row("A"; $b; $tab; $twin; $tpane; agent_name($b));
 
     # The list is groups of rows: one per WezTerm window, one per remote host,
     # one for agents no tab shows. Nothing is indented, because 40 cells are
@@ -238,18 +239,30 @@ build_rows() {
             # Each agent row of the tab, with the tmux window and pane a click
             # brings forward. A remote agent jumps to the ssh pane, the local
             # pane a jump can focus; the remote tmux is left as it is.
-            | ( [ local_agents($tab) | bundles[] | {b: ., win: .[0][5], pane: .[0][9]} ]
-                + [ remote_session($tab) as $r | select($r != null)
-                    | remote_agents($tab) | bundles[] | {b: ., win: $r.win, pane: $r.pane} ] ) as $rows
+            | [ local_agents($tab) | bundles[] | {b: ., win: .[0][5], pane: .[0][9]} ] as $local
+            | [ remote_session($tab) as $r | select($r != null)
+                | remote_agents($tab) | bundles[] | {b: ., win: $r.win, pane: $r.pane, ssh: true} ] as $remote
+            # One list, in the order agents have within a group, so a blocked
+            # remote agent is not left below a busy local one.
+            | ($local + $remote | sort_by(.b[0] | recency)) as $rows
+            # A tab holding both local and ssh agents is neither: the tag goes
+            # on each remote agent row instead, so it marks what is typed
+            # elsewhere and nothing else. The tab title would carry it only
+            # because the pane in view happens to be the ssh one.
+            | (($local | length) > 0 and ($remote | length) > 0) as $mixed
+            | (if $mixed then $tab.title | bare_title else $tab.title | tab_text end) as $title
             # A tab with one agent row is that row, under the tab title: a
             # line of its own for the tab said nothing the agent row did not.
             # It stays a T row, so it is marked and banded as the tab, and it
             # carries the agent tmux window and pane, so a click goes there.
             | if ($rows | length) == 1
-              then [ $rows[0] | agent_row("T"; .b; $tab; .win; .pane; ($tab.title | tab_text)) ]
+              then [ $rows[0] | agent_row("T"; .b; $tab; .win; .pane; $title) ]
               else [ ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
-                        "", "", "", "" ] | join("|")) + "\t" + ($tab.title | tab_text) ]
-                   + [ $rows[] | agent(.b; $tab; .win; .pane) ]
+                        "", "", "", "" ] | join("|")) + "\t" + $title ]
+                   + [ $rows[]
+                       | if $mixed and .ssh
+                         then agent_row("A"; .b; $tab; .win; .pane; ssh_tag + agent_name(.b))
+                         else agent(.b; $tab; .win; .pane) end ]
               end ]
         | spaced(1) ]
     # Remote agents no ssh tab is matched to, under their host: a jump goes to
