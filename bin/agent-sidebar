@@ -2,23 +2,17 @@
 # agent-sidebar: an always-on, clickable list of every WezTerm tab in every
 # window, with the Claude Code agents each tab's tmux session holds nested under
 # it. Runs in a narrow pane wezterm.lua splits off the left of every tab
-# (C-q b opens it and moves into it; SUPER+b toggles it, SUPER+e moves focus in
-# and out).
+# (SUPER+b shows or hides it). Mouse only: a click goes to the row, the wheel
+# scrolls; no key does anything, and no cursor is drawn.
 #
 # Usage:
 #   agent-sidebar                 the sidebar itself (fzf, never exits on its own;
 #                                 replaces itself when this script changes)
 #   agent-sidebar --tick          fzf every REFRESH: reload, or end fzf once the
 #                                 script changed
-#   agent-sidebar --rows [key]    what --tick reloads with: the list, marked for this
-#                                 tab, its block on grey but for the key's row
-#   agent-sidebar --band [key]    --rows on the rows this sidebar shows, no rebuild
-#   agent-sidebar --focus <key>   fzf on every cursor move: redraw when the move touches this tab's block
-#   agent-sidebar --unband        `/`: draw with no band while the filter is open
-#   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
-#   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
-#   agent-sidebar --focus-main    ctrl-c: back to this tab's pane
-#   agent-sidebar --prefix        ctrl-q: hand C-q to the tmux in this tab
+#   agent-sidebar --rows          what --tick reloads with: the list, marked for
+#                                 this tab, its block on grey
+#   agent-sidebar --go <key>      click: raise that tab (and agent)
 #
 # Every tab has a sidebar of its own, because WezTerm splits panes inside a tab
 # and has no window-level one. So the expensive half — reading WezTerm, tmux and
@@ -37,7 +31,7 @@ readonly TITLE='agent-sidebar'
 # The two lookups every jq program here makes on `wezterm cli list`, written
 # once: which panes are a tab's own (not a sidebar), and which tab a pane is in.
 # A copy that missed a change to how a sidebar is recognised would resolve the
-# sidebar's own pane, and ctrl-q would hand C-q to the sidebar instead of the tab.
+# sidebar's own pane as a tab's.
 # shellcheck disable=SC2016 # jq variables, expanded by jq, not the shell
 readonly JQ_PANES='
   def own_panes($sidebar): map(select(.title != $sidebar));
@@ -45,18 +39,13 @@ readonly JQ_PANES='
 '
 # Seconds between refreshes. Overridable for the test (bin/testing.md rule 2).
 readonly REFRESH=${AGENT_SIDEBAR_REFRESH:-2}
-readonly HINT='j/k ⏎ go  / filter  esc'
-# Navigation is vim-like: the input is hidden and these keys move and act. `/`
-# shows the input and unbinds them, so they type into the filter; leaving the
-# filter (esc, or going somewhere) hides it and binds them again. Typing that
-# filters at once would make j/k impossible, and a list you mostly walk is
-# walked more than it is searched.
-readonly NAV_KEYS='j,k,g,G,/'
 # This tab's block (its row and its agents) is drawn on this grey (render),
-# always; the cursor's row on CURSOR_BG (fzf's bg+), a blue-grey, so the two
-# read as different things: where you are, and where j/k is.
+# always: it says where you are.
 readonly BAND_SGR=$'\033[48;2;79;88;94m' # #4f585e
-readonly CURSOR_BG='#3a515d'
+# Keys fzf would act on by default, each bound to nothing: a click into the
+# sidebar leaves the keyboard there, and a stray enter (accept) or esc
+# (abort) would otherwise end fzf.
+readonly DEAD_KEYS='enter,esc,ctrl-c,ctrl-g,ctrl-q,ctrl-d,ctrl-z,tab,btab,double-click'
 
 self=$0
 case $self in
@@ -67,32 +56,9 @@ self="$(cd "$(dirname "$self")" && pwd)/$(basename "$self")"
 bindir=$(dirname "$self")
 agents="$bindir/tmux-agents"
 
-# Leaving the filter (esc, or going somewhere). It does not clear the query,
-# because it cannot: measured on fzf 0.74, neither clear-query nor
-# change-query() took effect from here, before or after hide-input, and the
-# old query reappeared on the next `/`. So search() shows the whole list again
-# with the stale query left hidden, and `/` clears it AFTER show-input (cleared
-# before, it is ignored too). The pane cases that filter twice are what found
-# both halves. It ends by redrawing the band, which on_focus skips while the
-# filter is open.
-readonly LEAVE_FILTER="hide-input+search()+rebind($NAV_KEYS)+transform($self --focus {1})"
-
 cache_dir="${TMPDIR:-/tmp}"
 cache_dir="${cache_dir%/}/agent-sidebar-$UID"
 snapshot="$cache_dir/snapshot"
-# The rows this sidebar's fzf shows, a copy of the snapshot taken whenever it
-# loads a rebuild (render, take_shown). Set per pane by the sidebar itself;
-# unset (the tests, a bare --rows), render reads the snapshot.
-shown=${AGENT_SIDEBAR_SHOWN:-}
-
-# take_shown — copy the snapshot to `shown`, for the reload about to show it.
-# Through a temp file and mv, so a band redraw reading it meanwhile sees the
-# old rows or the new, never half.
-take_shown() {
-  [ -n "$shown" ] || return 0
-  cp "$snapshot" "$shown.tmp"
-  mv -f "$shown.tmp" "$shown"
-}
 
 # --no-auto-start: without it the CLI tries to START a mux server before giving
 # up, 3.0-3.4s against 0.00s on a host with no WezTerm (bin/agent-sidebar.md).
@@ -338,69 +304,30 @@ refresh_snapshot() {
   fi
 }
 
-# filter_open — whether fzf's input (the filter) shows, which esc, the band
-# and its redraw each decide by. fzf exports the input state to the commands
-# it runs; hidden means navigating. An fzf too old to export FZF_INPUT_STATE
-# reads as hidden, so esc in a filter would leave the sidebar instead of the
-# filter and the band would stay on while filtering; --no-input needs a newer
-# fzf than that anyway, and CI pins 0.74, which has both.
-filter_open() { [ "${FZF_INPUT_STATE:-hidden}" != hidden ]; }
-
-# load_rows [key] — what fzf loads from a rebuild: the snapshot brought up to
-# date, taken as this sidebar's shown rows (take_shown), drawn for the key.
-# Every rebuild fzf loads goes through here (the tick) or does the same two
-# steps (the main loop, which needs the cursor's start position between them),
-# which is what lets --band trust `shown` to be the rows on screen.
-load_rows() {
-  refresh_snapshot
-  take_shown
-  render "" "${1:-}"
-}
-
-# band_block — the block id drawn on the band grey: this sidebar's own tab
-# (`t<tab>`), or nothing when it has none. render draws it and on_focus
-# decides by it which moves need a redraw: that skip holds only while the
-# band is fixed per sidebar and the cursor's row is the one part of the
-# drawing that depends on the cursor. Change what is banded here, and check
-# on_focus still redraws for every move that changes it.
-band_block() { [ -z "${AGENT_SIDEBAR_TAB:-}" ] || printf 't%s' "$AGENT_SIDEBAR_TAB"; }
-
-# render [pos] [cursor key] — the rows (`shown`, else the snapshot) as this
-# sidebar shows them: the group
-# (WezTerm window) it is in first, then the rest in their own order, two blank
-# rows between groups; and this tab's row marked. With `pos`, prints only the
-# 1-based index of that row instead, for the cursor's start position.
+# render [pos] — the snapshot as this sidebar shows it: the group (WezTerm
+# window) it is in first, then the rest in their own order, two blank rows
+# between groups; this tab's row marked, and its block on the band grey. With
+# `pos`, prints only the 1-based index of this tab's row instead, where fzf
+# puts its (undrawn) cursor at start.
 #
-# Every row's key gains the id of its block — `t<tab>` for a tab and the
-# agents under it, `h<host>` for a heading and the rows under it, nothing for a
-# blank row — and this tab's block (the session the sidebar sits beside) is
-# drawn on the band grey across the whole width, wherever the cursor is: it
-# says "you are here", and the cursor has a look of its own (fzf's bg+). The
-# cursor's row, given by its key, is left out of the band so that bg+ shows on
-# it. fzf can only colour the cursor's own row, so the band is in the text:
-# every reset inside the row re-opens it, and the row is padded with spaces
-# that fzf cuts at the pane's edge (--ellipsis=''); 200 is wider than any
-# sidebar pane (40 cells).
-# The ids are stable across rebuilds, unlike positions, so the tick's
-# track-current still finds the cursor's row by its key after one.
+# This tab's block is its row and the agents under it: the session the sidebar
+# sits beside, drawn on grey across the whole width so it reads as "you are
+# here". fzf colours only its cursor's row, so the band is in the text: every
+# reset inside a row re-opens it, and the row is padded with spaces that fzf
+# cuts at the pane's edge (--ellipsis=''); 200 is wider than any sidebar pane
+# (40 cells).
 #
-# No band while the filter shows (fzf exports its input state to the reload
-# command): the tick reloads then too, and the band came back within one
-# REFRESH of `/` clearing it.
-#
-# It reads the rows this sidebar shows (`shown`), not the shared snapshot:
-# another sidebar may have rebuilt that already, and a band redraw, which
-# fzf does not track, would then put the cursor's index on a reordered list.
+# Every row's key gains the id of its block (`t<tab>` for a tab and its
+# agents, `h<host>` for a heading and its rows, nothing for a blank row), which
+# is how the band finds its rows.
 #
 # Only the tab row is marked. A bar in front of every row of this session was
 # tried, and read as a stray line down the left edge more than as "here".
 render() {
-  local cur=${2:-} band src=$snapshot
-  band=$(band_block)
-  ! filter_open || band=""
-  if [ -n "$shown" ] && [ -f "$shown" ]; then src=$shown; fi
+  local band=""
+  [ -z "${AGENT_SIDEBAR_TAB:-}" ] || band="t$AGENT_SIDEBAR_TAB"
   awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" -v band="$band" \
-    -v cur="$cur" -v bg="$BAND_SGR" '
+    -v bg="$BAND_SGR" '
     NR == 1 { next }
     {
       # Prefixed so the id is never numeric: "0" against an unset mine
@@ -426,11 +353,7 @@ render() {
         if (mode == "pos") { print n; exit }
         d = "\033[1m▸ " d "\033[0m"
       }
-      # The cursor row itself is left plain, for fzf to light in bg+: a band
-      # in its text would cover that. Should a key ever repeat in a block,
-      # only its first row is left out.
-      if (key == cur && !skipped) { skipped = 1 }
-      else if (band != "" && block == band) {
+      if (band != "" && block == band) {
         gsub(/\033\[0m/, "\033[0m" bg, d)
         d = bg d pad "\033[0m"
       }
@@ -445,50 +368,14 @@ render() {
       if (mine != "") group(mine)
       for (i = 1; i <= groups; i++) if (order[i] != mine) group(order[i])
     }
-  ' "$src"
+  ' "$snapshot"
 }
 
 # --- actions ------------------------------------------------------------------
 
-# This tab's real pane: wezterm.lua splits the sidebar off as the leftmost
-# top-level pane, so the one to its right is it.
-focus_main() {
-  wez activate-pane-direction --pane-id "${WEZTERM_PANE:-}" Right >/dev/null 2>&1 || true
-}
-
-# own_main — the pane id of this tab's own (non-sidebar) pane, or nothing.
-own_main() {
-  wez list --format json 2>/dev/null |
-    jq -r --arg me "${WEZTERM_PANE:-}" --arg t "$TITLE" "$JQ_PANES"'
-      tab_of($me) as $tab
-      | own_panes($t) | map(select(.tab_id == $tab)) | .[0]
-      | .pane_id // empty' || true
-}
-
-# esc — leave the filter when one is open, otherwise hand focus back.
-on_esc() {
-  if filter_open; then
-    printf '%s\n' "$LEAVE_FILTER"
-    return 0
-  fi
-  focus_main
-}
-
-# prefix — ctrl-q in the sidebar. fzf cannot read a two-key chord, so the
-# chord is handed over whole: focus moves to this tab's pane and C-q is sent
-# there, so the next key reaches tmux as the second half. Every C-q binding
-# then works from the sidebar too, C-q b included (it lands back here).
-send_prefix() {
-  local main
-  main=$(own_main)
-  [ -n "$main" ] || return 0
-  wez activate-pane --pane-id "$main" >/dev/null 2>&1 || true
-  printf '\021' | wez send-text --no-paste --pane-id "$main" >/dev/null 2>&1 || true
-}
-
-# go <key> — raise the row's tab, focus its pane, and for an agent bring its
-# tmux pane forward. Prints fzf actions: a refusal goes in the header, where it
-# is seen; success puts the hint back.
+# go <key> — a click: raise the row's tab, focus its pane, and for an agent
+# bring its tmux pane forward. Prints fzf actions: a refusal goes in the
+# header, where it is seen; success clears it.
 go() {
   local kind tab wpane tty twin tpane
   IFS='|' read -r kind tab wpane tty _ twin tpane _ <<<"$1"
@@ -515,58 +402,7 @@ go() {
   if [ -n "$tty" ] && [ -w "$tty" ]; then
     printf '\033]1337;SetUserVar=focus_window=MQ==\007' >"$tty" 2>/dev/null || true
   fi
-  printf 'change-header(%s)+%s\n' "$HINT" "$LEAVE_FILTER"
-}
-
-# on_focus <key> — fzf, whenever the cursor lands on a row: redraw the list for
-# it, when that changes anything. The band is this tab's block and the cursor's
-# row is left out of it, so only a cursor entering, leaving or moving inside
-# this tab's block needs a redraw; elsewhere the key is only noted. A list
-# drawn for no key (start, or after `/`) is redrawn whatever the row. A reload
-# keeps the cursor on the same key and fzf then reports focus again; comparing
-# with the key last focused (the file holds it, redrawn for or not) is what
-# ends that, rather than looping on reloads.
-#
-# From the rows this sidebar shows (--band, no rebuild), and untracked: fzf
-# blocks the cursor while a tracked reload searches, and `jjjj` moved one row.
-# A band redraw moves no row, so the index fzf keeps is right. reload-sync,
-# not reload: an async reload empties the list while it streams, and an enter
-# in that moment found no row. A tick's rebuild cannot slip in between: it
-# replaces `shown` before fzf loads it, but its reload is tracked, so no cursor
-# move, and no focus, comes until fzf has.
-#
-# Not while the filter is open: every letter typed moves the focus, and a
-# redraw then made fzf match the query again, so an enter typed right after
-# the query could land on a row of the half-matched list. `/` clears the band
-# as it opens (--unband) and leaving the filter redraws it (LEAVE_FILTER).
-on_focus() {
-  local last="" mine
-  mine=$(band_block)
-  ! filter_open || return 0
-  if [ -n "${AGENT_SIDEBAR_FOCUS:-}" ]; then
-    IFS= read -r last <"$AGENT_SIDEBAR_FOCUS" 2>/dev/null || true
-    [ "$1" != "$last" ] || return 0
-    printf '%s\n' "$1" >"$AGENT_SIDEBAR_FOCUS"
-    # No band (no tab of its own): nothing a move could change. Otherwise
-    # only moves touching the band's block. An empty `mine` must not be
-    # compared: blank rows have an empty block id too.
-    if [ -n "$last" ] && { [ -z "$mine" ] ||
-      { [ "${1##*|}" != "$mine" ] && [ "${last##*|}" != "$mine" ]; }; }; then
-      return 0
-    fi
-  fi
-  printf 'reload-sync(%s --band {1})\n' "$self"
-}
-
-# unband — `/`: draw the list with no band, and forget the key last focused,
-# so the first focus after the filter closes draws it again. `/` runs it
-# after show-input, so that render, which leaves the band out while the input
-# shows, sees it shown whenever fzf starts the reload. (Run before show-input
-# it did not draw the band back in the filter case either, on fzf 0.74.3: the
-# order is a guard, not a measured fix.)
-unband() {
-  [ -z "${AGENT_SIDEBAR_FOCUS:-}" ] || : >"$AGENT_SIDEBAR_FOCUS"
-  printf 'reload-sync(%s --band)\n' "$self"
+  printf 'change-header()\n'
 }
 
 # stamp — when this script last changed on disk. A running sidebar keeps the
@@ -581,52 +417,27 @@ tick() {
   if [ -n "${AGENT_SIDEBAR_STAMP:-}" ] && [ "$(stamp)" != "$AGENT_SIDEBAR_STAMP" ]; then
     echo 'become(true)'
   else
-    printf 'track-current+reload-sync(%s --rows {1})\n' "$self"
+    printf 'track-current+reload-sync(%s --rows)\n' "$self"
   fi
 }
 
 case ${1:-} in
   --rows)
-    load_rows "${2:-}"
+    refresh_snapshot
+    render
     exit 0
     ;;
   --tick)
     tick
     exit 0
     ;;
-  --band)
-    # The rows fzf shows, as they are (`shown`): the loop took them before
-    # starting fzf, and every rebuild fzf loads goes through --rows.
-    render "" "${2:-}"
-    exit 0
-    ;;
-  --unband)
-    unband
-    exit 0
-    ;;
-  --focus)
-    on_focus "${2:-}"
-    exit 0
-    ;;
   --go)
     go "${2:-}"
     exit 0
     ;;
-  --focus-main)
-    focus_main
-    exit 0
-    ;;
-  --esc)
-    on_esc
-    exit 0
-    ;;
-  --prefix)
-    send_prefix
-    exit 0
-    ;;
   '') ;;
   *)
-    echo "usage: ${0##*/} [--rows [key] | --band [key] | --tick | --focus <key> | --unband | --go <key> | --esc | --focus-main | --prefix]" >&2
+    echo "usage: ${0##*/} [--rows | --tick | --go <key>]" >&2
     exit 2
     ;;
 esac
@@ -654,69 +465,41 @@ unset FZF_DEFAULT_OPTS_FILE
 AGENT_SIDEBAR_STAMP=$(stamp)
 export AGENT_SIDEBAR_STAMP
 
-# The key last focused (on_focus), redrawn for or not: one file per pane, so a
-# sidebar restarted in the same pane reuses it rather than adding one.
-mkdir -p "$cache_dir"
-AGENT_SIDEBAR_FOCUS="$cache_dir/focus-${WEZTERM_PANE:-$$}"
-export AGENT_SIDEBAR_FOCUS
-# And the rows it shows (render, take_shown), likewise one per pane.
-AGENT_SIDEBAR_SHOWN="$cache_dir/shown-${WEZTERM_PANE:-$$}"
-export AGENT_SIDEBAR_SHOWN
-shown=$AGENT_SIDEBAR_SHOWN
-
 # fzf exits on nothing bound below but a tick that finds the script changed,
 # which the exec after it handles. If it exits otherwise (a crash, a signal)
 # the pane would close and wezterm.lua would split a new one a second later.
 # Looping here keeps the same pane; the sleep keeps a broken fzf from spinning.
 while :; do
   refresh_snapshot
-  take_shown
   pos=$(render pos)
-  # A new fzf starts drawn for no key, so its first focus draws the band.
-  : >"$AGENT_SIDEBAR_FOCUS"
-  # The tick's track-current (with --id-nth 1) keeps the cursor on the same
-  # row, by its key, across a rebuild, however rows come and go above it.
-  # Only the tick tracks, not --track for every reload: fzf blocks cursor
-  # movement while a tracked reload searches, and the band redraw on a cursor
-  # move then put the cursor back, so `jjjj` moved one row. The band
-  # redraw changes no row's place, so the index fzf keeps is the right one.
-  # --sync makes `start` wait for the first list, so pos() lands on this
-  # tab's row.
+  # fzf always has a cursor; here it is never drawn (no pointer, no bg+, no
+  # bold), because nothing but a click acts on a row. A drawn cursor was
+  # dragged along by the wheel (fzf keeps it on screen and has no setting
+  # against that), which read as the selection scrolling; undrawn, the wheel
+  # reads as the screen scrolling. It starts on this tab's row (--sync makes
+  # `start` wait for the first list, so pos() lands there), and the tick's
+  # track-current (with --id-nth 1) keeps it on that row by its key across a
+  # rebuild, so the view stays where it was however rows come and go above.
   # /bin/bash for the bindings: fzf runs them through $SHELL otherwise, and
   # `zsh -c` rebuilds PATH, which hides anything placed on it (bin/agent-sidebar.md).
-  # --no-input starts in navigation (see NAV_KEYS); `/` shows the input.
   # No --gap: an empty line after every row turned the blank row between tabs
   # into three, and a tab and its agents read as apart. The blank heading rows
   # (build_rows) are the only spacing, so it falls only between groups.
-  # The cursor's row is lit across its whole width (--highlight-line, bg+);
-  # render leaves it out of this tab's band (focus). The gutter is a space:
-  # fzf draws it as a column of ▌ down every row by default, which read as a
-  # stray white line. --ellipsis='' because the band rows are padded past the
-  # edge, and the cut would otherwise end each in "··".
-  # The mouse wheel and the scroll margin are fzf's defaults. Both were bound
-  # for a time (the wheel to `up`/`down`, then to offset-up/down with
-  # --scroll-off=0); neither felt as good as the default, and fzf keeps the
-  # cursor on screen whatever the wheel is bound to (bin/agent-sidebar.md).
+  # The gutter is a space: fzf draws it as a column of ▌ down every row by
+  # default, which read as a stray white line. --ellipsis='' because the band
+  # rows are padded past the edge, and the cut would otherwise end each in "··".
+  # The mouse wheel is fzf's own.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
     --id-nth=1 --sync \
     --no-sort --layout=reverse --no-multi --no-input \
-    --info=hidden --no-scrollbar --prompt='/ ' --pointer='▌' --gutter=' ' \
+    --info=hidden --no-scrollbar --pointer=' ' --gutter=' ' \
     --ellipsis='' \
-    --highlight-line --color="bg+:$CURSOR_BG,gutter:-1,pointer:#e69875" \
-    --header="$HINT" \
+    --color='bg+:-1,fg+:-1:regular,gutter:-1,pointer:-1' \
     --with-shell='/bin/bash -c' \
     --bind="start:pos(${pos:-1})" \
     --bind="every($REFRESH):transform($self --tick)" \
-    --bind="focus:transform($self --focus {1})" \
-    --bind="j:down,k:up,g:first,G:last" \
-    --bind="/:show-input+transform($self --unband)+clear-query+unbind($NAV_KEYS)" \
-    --bind="enter:transform($self --go {1})" \
     --bind="left-click:transform($self --go {1})" \
-    --bind="double-click:ignore" \
-    --bind="esc:transform($self --esc)" \
-    --bind="ctrl-c:$LEAVE_FILTER+execute-silent($self --focus-main)" \
-    --bind="ctrl-g:$LEAVE_FILTER+execute-silent($self --focus-main)" \
-    --bind="ctrl-q:execute-silent($self --prefix)" \
+    --bind="$DEAD_KEYS:ignore" \
     >/dev/null || true
   # The script changed (tick ended fzf for it): start over from the new one,
   # in this same pane. exec, because this loop is the old script still.

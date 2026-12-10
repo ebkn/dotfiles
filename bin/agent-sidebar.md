@@ -2,48 +2,34 @@
 
 An always-on list of every WezTerm tab in every window, with the Claude Code
 agents each tab's tmux session holds nested under it — the "open editors" pane of
-an IDE, for agents. Click a row (or move to it and press enter) and that tab is
-raised, in whichever window owns it, with the keyboard in it.
+an IDE, for agents. Click a row and that tab is raised, in whichever window
+owns it, with the keyboard in it.
 
-| Key | Where | Does |
-| --- | --- | --- |
-| `C-q b` | tmux | open the sidebar if it is not, and move the keyboard into it |
-| `SUPER+b` | anywhere | show / hide the sidebar in every tab |
-| `SUPER+e` | anywhere | keyboard into the sidebar, or back out of it |
-| `j` / `k`, `g` / `G` | sidebar | down / up, top / bottom (arrows too) |
-| click, `enter` | sidebar | go to that tab; on an agent row, its tmux window too |
-| `/` | sidebar | filter the rows; typing goes into the filter until `esc` |
-| `esc` | sidebar | close the filter; with none open, back to this tab's pane |
-| `ctrl-q` | sidebar | the tmux prefix: focus moves to this tab's pane and the next key reaches its tmux |
+| Input | Does |
+| --- | --- |
+| `SUPER+b` | show / hide the sidebar in every tab |
+| click | go to that tab; on an agent row, its tmux window too |
+| wheel | scroll the list |
 
-## `C-q b`, and C-q from inside the sidebar
+## Mouse only
 
-The sidebar is a WezTerm pane and tmux cannot reach one, so `C-q b` writes the
-`agent_sidebar_focus` user var to its client's own tty and wezterm.lua's
-`user-var-changed` handler opens and focuses the sidebar — the same door `--go`
-uses to raise a window. It always acts on the local WezTerm, in a
-`myssh` pane too. It is **not a toggle**: closing is `SUPER+b`.
+The sidebar is looked at and clicked, never typed into: no key does
+anything in it, and no cursor is drawn. It once had a keyboard of its own
+(`j`/`k`, enter, `/` to filter, esc, `ctrl-q` to hand the tmux prefix over,
+and `C-q b` / `SUPER+e` to move the keyboard into it), and with it a cursor
+drawn to show where `j`/`k` was. That cursor is what made the wheel feel wrong:
+fzf keeps its cursor on screen and carries it along when the view scrolls past
+it, and no setting stops that, so a drawn cursor scrolled with the wheel. With
+the cursor undrawn, the wheel reads as the screen scrolling.
 
-Inside the sidebar fzf has the keyboard, and fzf cannot read a two-key chord.
-So `ctrl-q` hands the chord over whole: focus moves to this tab's pane and a
-`C-q` is sent there with `wezterm cli send-text`, so the next key reaches tmux.
-Every `C-q` binding therefore works from the sidebar, and `C-q b` lands back in
-the sidebar — which is why it cannot be a toggle: from inside, a toggle would
-bounce you out.
-
-## Navigation first, filtering on `/`
-
-The list is walked more than it is searched, and typing-to-filter makes `j`/`k`
-impossible. So fzf starts with `--no-input`, `j k g G /` bound, and `/` shows
-the input and unbinds them so they type. Leaving the filter (`esc`, or going to
-a row) hides it and binds them again. Two fzf 0.74 behaviours shaped this, both
-found by the pane cases that filter twice:
-
-- **With the input hidden, the list is not re-searched when the query
-  changes**; leaving therefore runs `search()` to show every row again.
-- **Neither `clear-query` nor `change-query()` took effect** in the actions
-  that leave the filter, nor in `/` before `show-input`: the old query came back
-  on the next `/`. `/` clears it after `show-input`, where it works.
+fzf still has a cursor; it is drawn as nothing (`--pointer=' '`, `bg+` and
+`fg+` the plain colours, a blank gutter). A click moves it to the clicked row
+and goes there (`left-click` runs `--go {1}`). Every key fzf would act on by
+default is bound to nothing (`DEAD_KEYS`): a click into the sidebar leaves the
+keyboard there, and a stray enter (accept) or esc (abort) would otherwise end
+fzf. `--no-input` keeps letters and `/` from filtering. A click on a blank row
+or a heading goes nowhere, and leaves the keyboard in the sidebar until you
+click elsewhere.
 
 ```
 ▸ dotfiles                ← the tab this sidebar is in; its window comes first
@@ -68,8 +54,8 @@ tab's title has no glyph in front (below), an agent row always starts with one.
 Space does the grouping, instead of a `── window N ──` heading, which cost a
 row and said only a number: one blank row between the tabs of a window, two
 between groups (a WezTerm window, a remote host, agents no tab shows), so a
-window ends with a wider gap than a tab does. A blank row is a heading row to
-the keys: `j`/`k` stop on it and `enter` there does nothing.
+window ends with a wider gap than a tab does. A blank row is a heading row: a
+click on it does nothing.
 
 **No gap between rows, and the age is dim.** fzf's `--gap` (an empty line
 after every row) was tried and dropped: it turned the one blank row between
@@ -104,76 +90,39 @@ you are not in are the ones you scroll for; your own neighbours should not be.
 The snapshot is shared by every sidebar, so it does not choose: each row is
 written behind the index of its group, and `render` puts the reader's group
 first and adds the two blank rows between groups. A sidebar never changes
-window, so its own order is stable and the cursor does not jump.
+window, so its own order is stable and the view does not jump.
 
-**Only this tab's row is marked** (`▸`, bold). A bar in front of every row of
-its session was tried, and read as a stray line down the left edge more than as
-"here"; with this window at the top and the cursor lit, the tab row is enough.
+**Only this tab's row is marked** (`▸`, bold), **and its block is on grey.**
+The block is the tab and the agents under it, the session the sidebar sits
+beside, on the band grey (`BAND_SGR`) across the whole width: it says where you
+are. A bar in front of every row of the session was tried first, and read as a
+stray line down the left edge more than as "here". The gutter is a space: fzf
+draws `▌` down every row there by default, which read as a stray white line
+too.
 
-**This tab's block is on grey, fixed; the cursor is blue-grey.** Two
-looks for two things: where you are, and where `j`/`k` is. This sidebar's own
-tab and the agents under it are on the band grey (`BAND_SGR`) wherever the
-cursor goes. The cursor's row is lit across the whole width in `bg+`
-(`CURSOR_BG`, a blue-grey, `--highlight-line`) with an orange pointer. The band
-once followed the cursor's block instead, which left nothing saying where you
-are. The gutter is a space: fzf draws `▌` down every row there by default,
-which read as a stray white line.
-
-fzf colours only the cursor's row, so the band is drawn into the rows' text:
-every key carries its block id at the end (`t<tab>`, `h<host>`), `render`
-paints this tab's block (re-opening the grey after each reset inside a row),
-pads it past the edge for fzf to cut (`--ellipsis=''`), and leaves the cursor's
-own row plain so `bg+` shows there. So a cursor entering, leaving or moving
-inside this tab's block redraws the list; elsewhere nothing changes and
-nothing is redrawn. `focus` runs `--focus {1}`, which answers
-`reload-sync(--band {1})` in those cases (and for a list drawn for no key yet,
-on start or after `/`); the reload's own `focus` stops there. The
-redraw **is not tracked**: fzf blocks cursor movement while a tracked reload
-searches, and with `--track` on every reload `jjjj` moved one row. It keeps
-the cursor's index, which is right only because it redraws **the rows this
-sidebar already shows** (`shown-<pane>`, copied from the snapshot whenever its
-fzf loads a rebuild), never the shared snapshot: another sidebar may have
-rebuilt that, reordered, and the index would then land on another row. Only
-the tick, which rebuilds, tracks the key (`track-current`). The redraw is
-`reload-sync`, not `reload`: an async reload empties the list while it
-streams, and an enter in that moment found no row.
-
-**No band while the filter is open.** Each letter typed moves the focus, and a
-redraw there made fzf match the query again, so an enter typed right after the
-query could act on a row of the half-matched list. `render` draws no band
-while fzf reports the input showing (that covers the tick's reload too, which
-brought it back within one `REFRESH`), `/` redraws at once with no band
-(`--unband`, which also forgets the key last focused), `--focus` does nothing
-while the input shows, and leaving the filter ends in `--focus {1}`.
-
+fzf colours only its cursor's row, so the band is drawn into the rows' text:
+`render` gives every key its block id at the end (`t<tab>`, `h<host>`, and
+`h~` for "no tab"), paints this tab's block, re-opens the grey after each reset
+inside a row, and pads it past the edge for fzf to cut (`--ellipsis=''`).
 **`--ellipsis=''` holds for every row**, not only banded ones: a long note is
 cut at the pane's edge with no sign that it goes on. fzf has one ellipsis for
 all rows, and the band's padding would otherwise end each grey row in `··`.
 
 **The key's last field is who the row is, not its state**: the agent's
-directory (what the row bundles), or its own pane when it has none. Tracking
-compares whole keys, and with the state in it the agent under the cursor
-changing state (the commonest rebuild) lost the row. Two limits remain: the
-key also holds the bundle's lead window and pane, which `--go` needs, so a
-different agent of the directory becoming the lead still changes it; and two
-rows of one block can share a key (in practice, no longer), in which case only
-the first is left plain and the cursor on the second shows the band, not `bg+`.
+directory (what the row bundles), or its own pane when it has none. The tick
+tracks the undrawn cursor by its whole key, which keeps the view where it was
+across a rebuild; with the state in the key, the agent under the cursor
+changing state (the commonest rebuild) lost the row. The key also holds the
+bundle's lead window and pane, which `--go` needs, so a different agent of the
+directory becoming the lead still changes it.
 
-**The mouse wheel and the scroll margin are fzf's defaults.** Three other
-settings were tried and dropped:
-
-- the wheel bound to `up`/`down`: walked the cursor a row per notch and felt
-  clumsy;
-- the wheel bound to `offset-up`/`offset-down` (first for "N more above /
-  below" labels on rules over and under the list, since dropped, then with
-  `--scroll-off=0` to move the screen and not the selection): the cursor still
-  followed. fzf keeps the cursor on screen whatever the wheel is bound to and
-  carries it along at the edge, and the sidebar starts with the cursor on this
-  tab near the top, so scrolling down carried it from the first notch.
-
-A wheel that leaves the selection alone is not possible in fzf; it would take a
-list of our own instead of fzf, which is not worth it. The default felt
-better than either binding.
+**The mouse wheel is fzf's own.** Binding it differently was tried twice: to
+`up`/`down` (the cursor walked a row per notch), and to `offset-up`/
+`offset-down` with `--scroll-off=0`, first for "N more above / below" labels on
+rules over and under the list (since dropped), then to move the screen and not
+the selection. Neither helped while the cursor was drawn, since fzf carries it
+along at the edge whatever the wheel does; the fix was to stop drawing it
+(above).
 
 **Agents working in one directory are one row** (`bundles`), keyed by the `dir`
 field (`pane_current_path`). Several panes on one worktree are one piece of
@@ -252,21 +201,21 @@ tick, forever. The launchd `tmux-agents --sync` writes the correction back onto
 the pane options every 5s, and the sidebar reads those, so it lags the live
 state by at most one sync.
 
-## Keeping the cursor still
+## Keeping the view still
 
 fzf ≥ 0.73's `every(N)` event drives the refresh (`reload-sync`, so the list is
 replaced only when complete), and its `track-current` with `--id-nth 1` keeps
-the cursor on the same row **by its key** across that rebuild, however rows come
-and go above it. Index-based tracking would slide the cursor onto a neighbour
-every time an agent appeared. Only the tick tracks: the band redraw on a
-cursor move does not (see "This tab's block is on grey" above). `--sync` makes
-`start` wait for the first list, so `pos()` lands on this tab's row. CI pins
-fzf 0.74.3.
+the (undrawn) cursor on the same row **by its key** across that rebuild,
+however rows come and go above it; fzf keeps the cursor on screen, so the view
+stays where it was. Index-based tracking would slide it onto a neighbour, and
+the view with it, every time an agent appeared. `--sync` makes `start` wait
+for the first list, so `pos()` puts the cursor on this tab's row. CI pins fzf
+0.74.3.
 
-**It never exits on its own.** enter, click, esc, ctrl-c and ctrl-q are all
-bound to actions that keep fzf running; a sidebar that closed on enter would be
-a picker. The one deliberate exit is a changed script, after which the sidebar
-replaces itself in the same pane ([below](#a-changed-script-restarts-every-sidebar)).
+**It never exits on its own.** A click goes somewhere and every key does
+nothing (`DEAD_KEYS`); a sidebar that closed on enter would be a picker. The
+one deliberate exit is a changed script, after which the sidebar replaces
+itself in the same pane ([below](#a-changed-script-restarts-every-sidebar)).
 If fzf exits otherwise the script loops (with a 1s pause, so a broken fzf cannot
 spin) rather than let the pane close, which wezterm.lua would only replace a
 second later.
@@ -361,42 +310,21 @@ The WezTerm fixture lists tab 1's **sidebar pane first**, so a version that took
 "the first pane of the tab" as the tab's own picks the sidebar; removing the
 sidebar filter fails three cases. The snapshot cases count `wezterm cli list`
 calls, because a second sidebar rebuilding within a tick shows up nowhere else.
-The pane section runs the sidebar in a pane, presses enter and esc, and asserts
-**the same fzf pid** is still running: that it does not exit is the feature, and
-a live pane cannot show it, since the script restarts fzf in a loop. Confirmed
-by binding enter to `accept`: the pane survives, the pid changes, the case fails.
+The pane section runs the sidebar in a pane and sends it every key fzf would
+act on by default (enter, esc, the ctrl keys), and letters and `/`, then
+asserts **the same fzf pid** is still running, that nothing was raised, and
+that the list is neither filtered nor prompted for: that no key does anything
+is the feature, and a live pane cannot show the first part, since the script
+restarts fzf in a loop. The same screen must have no background but this
+tab's band (its three rows) and the ssh tags', and no `▌` anywhere: no cursor,
+no pointer, no gutter.
 
-The band is checked twice. Headless, `--rows <key>` must put exactly this
-tab's block on grey wherever the key is, but for the key's own row when it is
-in that block, padded past the edge and re-opened after the dimmed age; an
-ssh tab's sidebar greys its own block. `--focus` must answer a reload for a
-move into, out of or inside this tab's block, and nothing for a move between
-other rows or for the key just drawn, which is what keeps a reload from
-triggering the next. In a pane, with a real fzf: on start the cursor is on
-this tab's row in `bg+` and its agents are grey; after `j j j j` sent at once
-the cursor is on the next tab and this tab's whole block is grey — the case
-that caught the tracked reload swallowing keys. The same pane checks the
-cursor's row as the one line in `bg+`, reaching the right edge
-(`capture-pane -N`; that is what `--highlight-line` adds), and that `▌` appears
-on that line only, not down a gutter. Two tick cases in that pane pin the
-tracking: an agent appearing in the block above the cursor (dropping
-`track-current` from the tick fails it,
-confirmed by mutation), and the agent under the cursor changing state, whose
-key must not change with it. Headless, `--band` runs on a crafted, stale
-snapshot: it must rebuild nothing, and with a repeated key leave only the
-first row plain; with `AGENT_SIDEBAR_SHOWN` pointing at crafted rows, it must
-draw those rather than the snapshot, and `--rows` must make them the
-snapshot's (the multi-sidebar case, which one pane cannot stage); and with the
-filter open, `--rows` must put no row on grey. In a pane of its own (`filt`),
-`/` must take the grey off the screen and esc bring it back: that return runs
-through a transform nested in the one esc is bound to, which only a running
-fzf shows it executes. Its refresh (57) is far past the waits, because in the
-band pane a 2-second tick took the grey off anyway and hid a `/` that left it
-on; and it sends `/` alone, because a typed letter could filter this tab's
-rows away and hide a band left on. The filter's no-redraw rule is also checked
-headless (`--focus` with the input shown, `--unband`, and `--esc` ending in
-`--focus {1}`). The mouse wheel is fzf's default and not driven: a wheel
-report written into a pane with `send-keys -l` reached fzf as nothing.
+The band is checked headless: `--rows` must put exactly this tab's block on
+grey, padded past the edge and re-opened after the dimmed age; an ssh tab's
+sidebar greys its own block, and one with no tab of its own, or with a tab not
+listed, greys nothing. The click is checked headless too (`--go` with each kind
+of key); tmux cannot deliver a click or a wheel report to fzf (one written into
+a pane with `send-keys -l` reached fzf as nothing), so neither is driven.
 
 The sections run one sidebar at a time, each killing its session before the
 next starts. `fzf_pid` finds a sidebar's fzf by its refresh, and each section
@@ -404,8 +332,8 @@ still gives its sidebar a refresh of its own (named in the section), as a guard
 should an fzf outlive its session.
 
 The last section runs another sidebar and puts a newer file behind the same
-symlink. That copy's hint is edited, so what comes up can be told to be the new
-script: a mere new fzf would also come from the old loop restarting it, which
+symlink. That copy's mark on this tab's row is edited (`NEW▸`), so what comes
+up can be told to be the new script: a mere new fzf would also come from the old loop restarting it, which
 is what dropping the `exec` does (confirmed: two cases fail). It checks the pane
 is not dead and that the new fzf then stays. The section must stay last, since
 it leaves the symlink on the copy.
