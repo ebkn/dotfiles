@@ -99,8 +99,9 @@ the same way when the tagged rows include the chooser's own pane.
 
 A kill pending from a chooser that never reached `go` is dropped by `arm`, which
 every `prefix + w` runs first. A stale one would otherwise turn the next
-ordinary pick into a kill prompt. The target waits for the `y` in
-`$STATE_DIR/kill-target` rather than being spliced into the prompt's command.
+ordinary pick into a kill prompt. The target waits for the prompt's answer,
+`y` or not, in `$STATE_DIR/kill-target`, with the asking client's tty that the
+chooser is reopened for, rather than being spliced into the prompt's command.
 That command is parsed by tmux, which expands `$` and formats inside double
 quotes, and then by a shell, and a session name may hold anything either one
 acts on. That makes `kill` safe for any name `go` receives, but not every name
@@ -118,7 +119,7 @@ fails loudly when it is left half-removed. The rest stays green and dead:
 
 - the root `x` block in `.tmux.conf`;
 - in `bin/tmux-session-swap`: `pick-kill`, `kill`, `confirm_kill`, `pane_mode`,
-  `KILL_FILE`/`KILL_TARGET_FILE`, the `rm` of the kill in `arm`, the kill
+  `client_pane` (only `kill` reads it), `KILL_FILE`/`KILL_TARGET_FILE`, the `rm` of the kill in `arm`, the kill
   branch of `go`, and their lines in the header and the usage message;
 - the "again after a kill" reasons given for `open`: in `.tmux.conf` above the
   `w` binding, in `open_chooser`'s comment, and under "Why it is two commands"

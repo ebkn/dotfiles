@@ -41,7 +41,8 @@ ARM_FILE="$STATE_DIR/armed"
 # Holds the tty of the client that pressed x; present means "the Enter in
 # flight is a kill, not a pick".
 KILL_FILE="$STATE_DIR/kill"
-# The target the open kill prompt names, for `kill` to read on its y.
+# The target the open kill prompt names, and the asking client's tty, for `kill`
+# to read on the prompt's answer, y or not: the tty reopens the chooser.
 KILL_TARGET_FILE="$STATE_DIR/kill-target"
 
 # Session name of a tmux target ("%%" from choose-tree is a window or session

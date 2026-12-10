@@ -112,8 +112,10 @@ green `●` when attached, which most are, and `○ no tab` (grey) when not, so 
 one that stands out is the one in words. Under the one-tab-one-session rule,
 "detached" means no WezTerm tab shows the session, so it is labelled that way;
 a symbol accompanies the colour so the difference survives a theme where green
-and grey look alike. No window or pane counts: the rows under a session or
-window are the count.
+and grey look alike. No window or pane counts: a session's window rows are its
+window count, and a window's pane rows are its pane count, though those show
+only once the window is expanded (`-w` opens with windows collapsed), so a
+collapsed window row no longer says how many panes it has.
 
 A pane row shows `@claude_glyph`, then the pane title, then the directory. **It
 shows the title rather than `pane_current_command`, because Claude Code reports
