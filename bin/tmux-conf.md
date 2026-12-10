@@ -297,6 +297,9 @@ What it asserts:
 - The focus and resize keys `h j k l H J K L` arrive in a window of one `myssh`
   pane as `^Q<key>` and the window keeps its single pane. With a second local
   pane `j` moves focus locally and sends nothing down.
+- `h`/`j`/`k`/`l` at the window's edge stay put: in a 2x2 grid each edge key is
+  followed by a probe key along the other axis, which lands elsewhere if the
+  first one wrapped, so a guard lost from any one key fails its own case.
 - `p`/`t`/`o` send the chord on as the **true** branch of `@ssh_my_machine`,
   matched in place; `A`'s else block runs `tmux-agents --answer-first` through
   `run-shell` by absolute path with `#{client_name}`.
