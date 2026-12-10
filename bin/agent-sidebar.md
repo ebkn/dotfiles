@@ -69,7 +69,8 @@ less. It is not a `── window N ──` heading either, which said only a num
 A blank row and the rule are heading rows: a click on them does nothing.
 
 **A tab with one agent row is that row**, under the tab's title: glyph, age,
-title, `+N`, note. A separate tab row above it said nothing the agent row did
+title, `+N`, note. (Except a remote agent in a tab that mixes ssh and local:
+see the ssh tag below.) A separate tab row above it said nothing the agent row did
 not, and cost a line per tab. The merged row is still a tab row (`T`), so it is
 bold and banded as the tab is, and its key carries the agent's tmux window
 and pane, so a click goes to the agent, as a click on the agent row did. One
