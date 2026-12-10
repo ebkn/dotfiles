@@ -526,6 +526,25 @@ dup-b" "$(agent-sidebar --band 'A|9|9|/dev/x||@1|%1|busy|t9' | grey_rows)"
 assert_eq "and --band rebuilt nothing, stale as the snapshot is" "$before" "$(lists)"
 mv "$snap.real" "$snap"
 
+# A sidebar redraws the band on the rows it shows, not on the shared snapshot:
+# another sidebar may have rebuilt that, and the untracked redraw keeps the
+# cursor's index, which on reordered rows is another row. The crafted rows
+# stand for what this sidebar loaded before that rebuild.
+shown_file="$work/shown"
+printf '%s\n' 0 \
+  "0${TAB}T|9|9|/dev/x|||||${TAB}nine" \
+  "0${TAB}A|9|9|/dev/x||@1|%1|/w|${TAB}shown-a" >"$shown_file"
+assert_eq "a band redraw draws the rows this sidebar shows" "nine
+shown-a" "$(AGENT_SIDEBAR_SHOWN=$shown_file agent-sidebar --band | strip | cut -f2)"
+AGENT_SIDEBAR_SHOWN=$shown_file agent-sidebar --rows >/dev/null
+assert_eq "and loading a rebuild (--rows) makes those the snapshot's" \
+  "$(tail -n +2 "$snap")" "$(tail -n +2 "$shown_file")"
+
+# The tick reloads while the filter is open too; no band then, or `/` taking
+# it off lasts only until the next tick.
+assert_eq "with the filter open, no row is drawn on grey" "" \
+  "$(FZF_INPUT_STATE=enabled agent-sidebar --rows "$d_new_key" | grey_rows)"
+
 # Every cursor move asks for a redraw; the reload that brings keeps the cursor
 # on its key and fzf reports focus again, which must not reload again.
 export AGENT_SIDEBAR_FOCUS="$work/focus"

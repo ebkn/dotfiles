@@ -112,9 +112,9 @@ its session was tried, and read as a stray line down the left edge more than as
 
 **The cursor's block is on grey, and its row lighter still.** The block is a
 tab and the agents under it, or a heading and the rows under it; the band
-(`#4f585e`) shows which session the cursor is in at a glance, and the cursor's
-row is lit across the whole width in `bg+` (`#68737a`, `--highlight-line`) with
-an orange pointer. The gutter is a space: fzf draws `▌` down every row there by
+(`BAND_SGR`) shows which session the cursor is in at a glance, and the cursor's
+row is lit across the whole width in `bg+` (`CURSOR_BG`, `--highlight-line`)
+with an orange pointer. The gutter is a space: fzf draws `▌` down every row there by
 default, which read as a stray white line.
 
 fzf colours only the cursor's row, so the band is drawn into the rows' text:
@@ -124,18 +124,27 @@ pads it past the edge for fzf to cut (`--ellipsis=''`), and leaves the cursor's
 own row plain so `bg+` shows there. So every cursor move redraws the list:
 `focus` runs `--focus {1}`, which answers `reload-sync(--band {1})` unless the
 list was already drawn for that key; the reload's own `focus` stops there. The
-redraw renders the snapshot as it is, with no rebuild, and **is not tracked**:
-fzf blocks cursor movement while a tracked reload searches, and with `--track`
-on every reload `jjjj` moved one row. A band redraw moves no row, so the
-index fzf keeps is right; only the tick, which rebuilds, tracks the key
-(`track-current`). It is `reload-sync`, not `reload`: an async reload empties
-the list while it streams, and an enter in that moment found no row.
+redraw **is not tracked**: fzf blocks cursor movement while a tracked reload
+searches, and with `--track` on every reload `jjjj` moved one row. It keeps
+the cursor's index, which is right only because it redraws **the rows this
+sidebar already shows** (`shown-<pane>`, copied from the snapshot whenever its
+fzf loads a rebuild), never the shared snapshot: another sidebar may have
+rebuilt that, reordered, and the index would then land on another row. Only
+the tick, which rebuilds, tracks the key (`track-current`). The redraw is
+`reload-sync`, not `reload`: an async reload empties the list while it
+streams, and an enter in that moment found no row.
 
 **No band while the filter is open.** Each letter typed moves the focus, and a
 redraw there made fzf match the query again, so an enter typed right after the
-query could act on a row of the half-matched list. `/` draws the list with no
-band (`--unband`, which also forgets the key drawn for), `--focus` does nothing
+query could act on a row of the half-matched list. `render` draws no band
+while fzf reports the input showing (that covers the tick's reload too, which
+brought it back within one `REFRESH`), `/` redraws at once with no band
+(`--unband`, which also forgets the key drawn for), `--focus` does nothing
 while the input shows, and leaving the filter ends in `--focus {1}`.
+
+**`--ellipsis=''` holds for every row**, not only banded ones: a long note is
+cut at the pane's edge with no sign that it goes on. fzf has one ellipsis for
+all rows, and the band's padding would otherwise end each grey row in `··`.
 
 **The key's last field is who the row is, not its state**: the agent's
 directory (what the row bundles), or its own pane when it has none. Tracking
@@ -355,7 +364,10 @@ the block above the cursor (dropping `track-current` from the tick fails it,
 confirmed by mutation), and the agent under the cursor changing state, whose
 key must not change with it. Headless, `--band` runs on a crafted, stale
 snapshot: it must rebuild nothing, and with a repeated key leave only the
-first row plain. The filter's no-redraw rule is checked headless (`--focus`
+first row plain. In the band pane, `/` must take the grey off the screen and
+esc bring it back: that return runs through a transform nested in the one esc
+is bound to, which only a running fzf shows it executes. The filter's
+no-redraw rule is also checked headless (`--focus`
 with the input shown, `--unband`, and `--esc` ending in `--focus {1}`). The
 mouse wheel is fzf's default and not driven: a wheel report written into a
 pane with `send-keys -l` reached fzf as nothing.

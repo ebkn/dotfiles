@@ -52,13 +52,6 @@ readonly HINT='j/k ⏎ go  / filter  esc'
 # filters at once would make j/k impossible, and a list you mostly walk is
 # walked more than it is searched.
 readonly NAV_KEYS='j,k,g,G,/'
-# Leaving does not clear the query, because it cannot: measured on fzf 0.74,
-# neither clear-query nor change-query() took effect from here, before or after
-# hide-input, and the old query reappeared on the next `/`. So search() shows
-# the whole list again with the stale query left hidden, and `/` clears it
-# AFTER show-input (cleared before, it is ignored too). The pane cases that
-# filter twice are what found both halves.
-LEAVE_FILTER="hide-input+search()+rebind($NAV_KEYS)"
 # The block the cursor is in (a tab and its agents, or a heading and its rows)
 # is drawn on this grey (render), and the cursor's own row on CURSOR_BG,
 # lighter still (fzf's bg+).
@@ -73,14 +66,33 @@ esac
 self="$(cd "$(dirname "$self")" && pwd)/$(basename "$self")"
 bindir=$(dirname "$self")
 agents="$bindir/tmux-agents"
-# Leaving the filter also redraws the band, which on_focus skips while it is
-# open; appended here because it needs $self.
-LEAVE_FILTER="$LEAVE_FILTER+transform($self --focus {1})"
-readonly LEAVE_FILTER
+
+# Leaving the filter (esc, or going somewhere). It does not clear the query,
+# because it cannot: measured on fzf 0.74, neither clear-query nor
+# change-query() took effect from here, before or after hide-input, and the
+# old query reappeared on the next `/`. So search() shows the whole list again
+# with the stale query left hidden, and `/` clears it AFTER show-input (cleared
+# before, it is ignored too). The pane cases that filter twice are what found
+# both halves. It ends by redrawing the band, which on_focus skips while the
+# filter is open.
+readonly LEAVE_FILTER="hide-input+search()+rebind($NAV_KEYS)+transform($self --focus {1})"
 
 cache_dir="${TMPDIR:-/tmp}"
 cache_dir="${cache_dir%/}/agent-sidebar-$UID"
 snapshot="$cache_dir/snapshot"
+# The rows this sidebar's fzf shows, a copy of the snapshot taken whenever it
+# loads a rebuild (render, take_shown). Set per pane by the sidebar itself;
+# unset (the tests, a bare --rows), render reads the snapshot.
+shown=${AGENT_SIDEBAR_SHOWN:-}
+
+# take_shown — copy the snapshot to `shown`, for the reload about to show it.
+# Through a temp file and mv, so a band redraw reading it meanwhile sees the
+# old rows or the new, never half.
+take_shown() {
+  [ -n "$shown" ] || return 0
+  cp "$snapshot" "$shown.tmp"
+  mv -f "$shown.tmp" "$shown"
+}
 
 # --no-auto-start: without it the CLI tries to START a mux server before giving
 # up, 3.0-3.4s against 0.00s on a host with no WezTerm (bin/agent-sidebar.md).
@@ -261,6 +273,9 @@ build_rows() {
     # though there is nowhere to jump (C-q w attaches a tab to it).
     + [ [ $actors[] | select(.[3] == "" and ($tab_of_session[.[4]] == null)) ] as $loose
         | if ($loose | length) > 0
+          # "~" stands in for a host: render names a heading block by its
+          # host field, and an empty one would leave this block no id (never
+          # banded). No ssh host is spelled "~".
           then [ "H||||~|||\t" + dim("no tab") ] + [ $loose | bundles[] | agent(.; {}; .[0][5]; .[0][9]) ]
           else empty end ]
     | to_entries[] | (.key | tostring) as $g | .value[] | $g + "\t" + .
@@ -331,17 +346,28 @@ refresh_snapshot() {
 # Every row's key gains the id of its block — `t<tab>` for a tab and the
 # agents under it, `h<host>` for a heading and the rows under it, nothing for a
 # blank row — and the block of the cursor's key (from fzf) is drawn on the
-# band grey across the whole width, but for the cursor's row. fzf can only colour the cursor's own row,
-# so the band is in the text: every reset inside the row re-opens it, and the
-# row is padded with spaces that fzf cuts at the pane's edge (--ellipsis='').
+# band grey across the whole width, but for the cursor's row. fzf can only
+# colour the cursor's own row, so the band is in the text: every reset inside
+# the row re-opens it, and the row is padded with spaces that fzf cuts at the
+# pane's edge (--ellipsis=''); 200 is wider than any sidebar pane (40 cells).
 # The ids are stable across rebuilds, unlike positions, so the tick's
 # track-current still finds the cursor's row by its key after one.
+#
+# No band while the filter shows (fzf exports its input state to the reload
+# command): the tick reloads then too, and the band came back within one
+# REFRESH of `/` clearing it.
+#
+# It reads the rows this sidebar shows (`shown`), not the shared snapshot:
+# another sidebar may have rebuilt that already, and a band redraw, which
+# fzf does not track, would then put the cursor's index on a reordered list.
 #
 # Only the tab row is marked. A bar in front of every row of this session was
 # tried, and read as a stray line down the left edge more than as "here".
 render() {
-  local cur=${2:-} band=""
+  local cur=${2:-} band="" src=$snapshot
+  [ "${FZF_INPUT_STATE:-hidden}" = hidden ] || cur=""
   case $cur in *'|'*) band=${cur##*|} ;; esac
+  if [ -n "$shown" ] && [ -f "$shown" ]; then src=$shown; fi
   awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" -v band="$band" \
     -v cur="$cur" -v bg="$BAND_SGR" '
     NR == 1 { next }
@@ -388,7 +414,7 @@ render() {
       if (mine != "") group(mine)
       for (i = 1; i <= groups; i++) if (order[i] != mine) group(order[i])
     }
-  ' "$snapshot"
+  ' "$src"
 }
 
 # --- actions ------------------------------------------------------------------
@@ -517,6 +543,7 @@ tick() {
 case ${1:-} in
   --rows)
     refresh_snapshot
+    take_shown
     render "" "${2:-}"
     exit 0
     ;;
@@ -525,7 +552,8 @@ case ${1:-} in
     exit 0
     ;;
   --band)
-    # The snapshot exists once fzf runs: the loop built it before starting it.
+    # The rows fzf shows, as they are (`shown`): the loop took them before
+    # starting fzf, and every rebuild fzf loads goes through --rows.
     render "" "${2:-}"
     exit 0
     ;;
@@ -588,6 +616,10 @@ export AGENT_SIDEBAR_STAMP
 mkdir -p "$cache_dir"
 AGENT_SIDEBAR_FOCUS="$cache_dir/focus-${WEZTERM_PANE:-$$}"
 export AGENT_SIDEBAR_FOCUS
+# And the rows it shows (render, take_shown), likewise one per pane.
+AGENT_SIDEBAR_SHOWN="$cache_dir/shown-${WEZTERM_PANE:-$$}"
+export AGENT_SIDEBAR_SHOWN
+shown=$AGENT_SIDEBAR_SHOWN
 
 # fzf exits on nothing bound below but a tick that finds the script changed,
 # which the exec after it handles. If it exits otherwise (a crash, a signal)
@@ -595,6 +627,7 @@ export AGENT_SIDEBAR_FOCUS
 # Looping here keeps the same pane; the sleep keeps a broken fzf from spinning.
 while :; do
   refresh_snapshot
+  take_shown
   pos=$(render pos)
   # A new fzf starts drawn for no key, so its first focus draws the band.
   : >"$AGENT_SIDEBAR_FOCUS"
