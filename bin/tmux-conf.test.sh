@@ -388,18 +388,17 @@ fi
 
 # Every focus and resize key still acts outside a popup. Each now sits inside
 # the popup guard's else block, so a brace or quote lost in one of them would
-# only show as a key that does nothing. In the tiled layout below the corner
-# pane is top-left, with a neighbour right and below; h and k start from a pane
-# that has one on their side instead, since focus stops at the window's edge.
-corner=$(tmux -L "$socket" new-session -d -P -F '#{pane_id}' -s local_panes -x 100 -y 30 "$probe_cmd")
-tmux -L "$socket" split-window -h -t "$corner" "$probe_cmd"
-tmux -L "$socket" split-window -v -t "$corner" "$probe_cmd"
+# only show as a key that does nothing. Four panes tiled make a 2x2 grid, so
+# every pane has a neighbour on two sides and an edge on the other two.
+tl=$(tmux -L "$socket" new-session -d -P -F '#{pane_id}' -s local_panes -x 100 -y 30 "$probe_cmd")
+for _ in 1 2 3; do tmux -L "$socket" split-window -t "$tl" "$probe_cmd"; done
 tmux -L "$socket" switch-client -t '=local_panes'
 local_state() { tmux -L "$socket" display-message -p -t local_panes: '#{pane_id} #{window_layout}'; }
 active_pane() { tmux -L "$socket" display-message -p -t local_panes: '#{pane_id}'; }
-# The first pane with a neighbour on the given side (left/top).
-pane_off_edge() {
-  tmux -L "$socket" list-panes -t local_panes: -F "#{pane_at_$1} #{pane_id}" | awk '$1 == 0 { print $2; exit }'
+# The pane in the given corner of the grid, as "<top|bottom> <left|right>".
+grid_pane() {
+  tmux -L "$socket" list-panes -t local_panes: -F "#{pane_at_$1}#{pane_at_$2} #{pane_id}" |
+    awk '$1 == "11" { print $2; exit }'
 }
 state_moves() {
   local _
@@ -418,35 +417,34 @@ active_is() {
   return 1
 }
 tmux -L "$socket" select-layout -t local_panes: tiled >/dev/null
-top_right=$(tmux -L "$socket" list-panes -t local_panes: -F '#{pane_at_top}#{pane_at_right} #{pane_id}' | awk '$1 == "11" { print $2 }')
-bottom=$(tmux -L "$socket" list-panes -t local_panes: -F '#{pane_at_bottom}#{pane_at_left} #{pane_id}' | awk '$1 == "11" { print $2 }')
+tl=$(grid_pane top left)
+tr=$(grid_pane top right)
+bl=$(grid_pane bottom left)
+br=$(grid_pane bottom right)
 
 # Focus does not wrap: at the window's edge the key does nothing, rather than
-# jumping to the far side. Read through a second, moving key, because "nothing
-# happened" cannot be waited for. From the top-left corner: h then l lands
-# top-right (a wrapping h would have gone there first, and l would wrap back to
-# the corner); k then j lands at the bottom (a wrapping k would have gone there,
-# and j would wrap back up).
-tmux -L "$socket" select-pane -t "$corner"
-$outer send-keys C-q h C-q l
-if [ -n "$top_right" ] && active_is "$top_right"; then
-  pass "prefix + h at the left edge does not wrap"
-else
-  fail "prefix + h at the left edge does not wrap" "active: $(active_pane), want $top_right"
-fi
-tmux -L "$socket" select-pane -t "$corner"
-$outer send-keys C-q k C-q j
-if [ -n "$bottom" ] && active_is "$bottom"; then
-  pass "prefix + k at the top edge does not wrap"
-else
-  fail "prefix + k at the top edge does not wrap" "active: $(active_pane), want $bottom"
-fi
+# jumping to the far side. "Nothing happened" cannot be waited for, so each
+# edge key is followed by a key along the other axis, from a side that has a
+# neighbour: it moves either way, and where it lands tells whether the first
+# key wrapped. E.g. from top-left, h then j lands bottom-left; had h wrapped to
+# top-right, j would land bottom-right.
+for c in "h $tl j $bl" "k $tl l $tr" "j $br h $bl" "l $br k $tr"; do
+  read -r edge_key start probe_key want <<<"$c"
+  tmux -L "$socket" select-pane -t "$start"
+  $outer send-keys C-q "$edge_key" C-q "$probe_key"
+  if [ -n "$want" ] && active_is "$want"; then
+    pass "prefix + $edge_key at the window's edge stays put"
+  else
+    fail "prefix + $edge_key at the window's edge stays put" "active: $(active_pane), want $want"
+  fi
+done
 
+# h and k start bottom-right, the rest top-left: each from a pane with a
+# neighbour on its side.
 for k in h j k l H J K L; do
   case $k in
-    h) tmux -L "$socket" select-pane -t "$(pane_off_edge left)" ;;
-    k) tmux -L "$socket" select-pane -t "$(pane_off_edge top)" ;;
-    *) tmux -L "$socket" select-pane -t "$corner" ;;
+    h | k) tmux -L "$socket" select-pane -t "$br" ;;
+    *) tmux -L "$socket" select-pane -t "$tl" ;;
   esac
   tmux -L "$socket" select-layout -t local_panes: tiled >/dev/null
   before=$(local_state)
