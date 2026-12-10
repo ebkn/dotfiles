@@ -8,7 +8,7 @@ owns it, with the keyboard in it.
 | Input | Does |
 | --- | --- |
 | `SUPER+b` | show / hide the sidebar in every tab |
-| click | go to that tab; on an agent row, its tmux window too |
+| click | go to that tab; on a row with an agent, its tmux window too |
 | wheel | scroll the list |
 
 ## Mouse only
@@ -84,8 +84,9 @@ cursor is on. The suite covers rows added above, not this.
 **No gap between rows, and the age is dim.** fzf's `--gap` (an empty line
 after every row) was tried and dropped: it turned the one blank row between
 tabs into three and set each tab apart from its own agents, so the list read
-as broken in odd places and showed half as many rows. The blank heading rows
-are the only spacing, as the diagram above draws it. The age is dimmed like the note: it sets the order, and once the
+as broken in odd places and showed half as many rows. The heading rows (a blank
+one between tabs, the rule between groups) are the only spacing, as the
+diagram above draws it. The age is dimmed like the note: it sets the order, and once the
 rows are ordered it is the least read thing on them. "Dim" is a fixed grey
 (256-colour 244), not the faint attribute `ESC[2m`, which left the text
 looking undimmed in the sidebar.

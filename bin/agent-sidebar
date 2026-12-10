@@ -18,8 +18,8 @@
 # and has no window-level one. So the expensive half — reading WezTerm, tmux and
 # every agent — is done once per REFRESH for all of them, into a snapshot file
 # the others only read. Nothing in it depends on which tab asks; each sidebar,
-# reading it, puts its own window's group first, adds the blank rows between
-# groups and marks its tab. See bin/agent-sidebar.md.
+# reading it, puts its own window's group first, adds the rule between groups
+# and marks its tab. See bin/agent-sidebar.md.
 
 set -eo pipefail
 
@@ -48,11 +48,15 @@ readonly BAND_SGR=$'\033[48;2;79;88;94m' # #4f585e
 # key would move the undrawn cursor, and the view with it, since fzf keeps the
 # cursor on screen. Letters and line-editing keys do nothing under --no-input.
 # The plain wheel stays fzf's own: it is the one way to scroll.
-# The keys the sidebar leads with (fzf's header), then a blank line. The
-# sidebar itself takes no key, so these are where to go from it: SUPER+b
-# (wezterm.lua) and prefix + w (.tmux.conf, prefix C-q).
-readonly HEADER=$'⌘b hide · C-q w switch session\n '
 readonly DEAD_KEYS='enter,double-click,esc,ctrl-c,ctrl-g,ctrl-q,ctrl-d,ctrl-z,up,down,ctrl-j,ctrl-k,ctrl-n,ctrl-p,alt-up,alt-down,pgup,pgdn,tab,btab,ctrl-l,ctrl-/,alt-/,right-click,shift-left-click,shift-right-click,shift-scroll-up,shift-scroll-down'
+# The keys the sidebar leads with (fzf's --header), then a blank line. The
+# sidebar takes no key itself, so these are where to go from it: SUPER+b
+# (wezterm.lua) and prefix + w (.tmux.conf, prefix C-q); a change to either
+# is not picked up here. A header, not a row: never clicked, it stays put
+# while the list scrolls and leaves pos() counting rows only. The line under
+# it is a space, not empty, as fzf may drop an empty last line. Fixed, so a
+# refusal goes in the footer (go).
+readonly HEADER=$'⌘b hide · C-q w switch session\n '
 
 self=$0
 case $self in
@@ -74,15 +78,18 @@ wez() { wezterm cli --no-auto-start "$@"; }
 # --- build the snapshot -------------------------------------------------------
 
 # build_rows — every tab and its agents (those sharing a directory as one), one
-# fzf row each: a hidden key, a tab, then what is shown. Shared by every
-# sidebar, so nothing here may depend on which tab is asking.
+# fzf row each, except that a tab with one agent row is that one row: a hidden
+# key, a tab, then what is shown. Shared by every sidebar, so nothing here may
+# depend on which tab is asking.
 #
 # Key: kind|tab|wezterm pane|tty|host|tmux window|tmux pane|who, and render
 # adds |block. `who` is the agent's directory, or its pane when it has none.
-#   H  a heading, which does nothing
-#   T  a tab
-#   A  an agent; for a remote one, the tmux window/pane are the LOCAL pane
-#      holding its ssh connection, since that is what a jump can focus
+#   H  a heading or blank row, which does nothing
+#   T  a tab; when it stands for its one agent, the host, tmux window, tmux
+#      pane and who are that agent's, as on an A row, and a click goes there
+#   A  an agent
+# On any row naming a tmux pane, a remote agent's tmux window/pane are the
+# LOCAL pane holding its ssh connection, since that is what a jump can focus.
 build_rows() {
   local panes clients ssh actors
   panes=$(wez list --format json 2>/dev/null) || panes='[]'
@@ -338,7 +345,7 @@ refresh_snapshot() {
 # (40 cells).
 #
 # Every row's key gains the id of its block (`t<tab>` for a tab and its
-# agents, `h<host>` for a heading and its rows, nothing for a blank row), which
+# agents, `h<host>` for a heading and its rows, nothing for a blank row or the rule), which
 # is how the band finds its rows.
 #
 # Only the tab row is marked. A bar in front of every row of this session was
@@ -512,16 +519,12 @@ while :; do
   # /bin/bash for the bindings: fzf runs them through $SHELL otherwise, and
   # `zsh -c` rebuilds PATH, which hides anything placed on it (bin/agent-sidebar.md).
   # No --gap: an empty line after every row turned the blank row between tabs
-  # into three, and a tab and its agents read as apart. The blank heading rows
-  # (build_rows) are the only spacing, so it falls only between groups.
+  # into three, and a tab and its agents read as apart. The only spacing is
+  # rows: a blank one between tabs (build_rows), a rule between groups (render).
   # The gutter is a space: fzf draws it as a column of ▌ down every row by
   # default, which read as a stray white line. --ellipsis='' because the band
   # rows are padded past the edge, and the cut would otherwise end each in "··".
-  # The mouse wheel is fzf's own.
-  # The header is the keys that act on agents from anywhere, since nothing
-  # typed here does: a header, not a row, so it is never clicked, stays put
-  # while the list scrolls, and leaves pos() counting rows only. The line
-  # under it is a space, as fzf may drop an empty last line.
+  # The mouse wheel is fzf's own. The header: see HEADER.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
     --id-nth=1 --sync \
     --no-sort --layout=reverse --no-multi --no-input \
