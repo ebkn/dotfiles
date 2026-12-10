@@ -319,8 +319,11 @@ render() {
   awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" '
     NR == 1 { next }
     {
-      g = $1
-      row = substr($0, length(g) + 2)
+      # Prefixed so the id is never numeric: "0" against an unset mine
+      # compares equal as numbers, and window 0 was dropped from a sidebar
+      # whose tab is not listed.
+      g = "g" $1
+      row = substr($0, length($1) + 2)
       if (!(g in size)) order[++groups] = g
       rows[g, ++size[g]] = row
       split($2, k, "|")
@@ -429,24 +432,33 @@ go() {
 # fzf exports the cursor (FZF_POS), the row count and its own height, but not
 # how far it has scrolled. So the offset is worked out here the way fzf works
 # it out (terminal.go, constrain): from the last offset, move it just enough to
-# keep the cursor SCROLL_OFF rows from either edge. That holds because every
-# move of the view is a move of the cursor, which fires `focus`, or a change of
-# the list, which fires `result`: the mouse wheel is bound to up/down for this.
+# keep the cursor SCROLL_OFF rows from either edge. A move of the cursor fires
+# `focus` and a change of the list `result`; the mouse wheel moves the view
+# itself (offset-up/down, so the screen scrolls rather than the cursor walking
+# a row per notch, which read as clumsy), and passes the shift here as $1.
 # Only one-line rows are modelled, which is what this list has (no --gap, no
 # --wrap). The offset is kept in a file per sidebar between calls.
 view() {
-  local off="" count cy height so prev above below
+  local off="" count cy height so prev above below shift=${1:-0}
   if [ -n "${AGENT_SIDEBAR_VIEW:-}" ]; then
     IFS= read -r off <"$AGENT_SIDEBAR_VIEW" 2>/dev/null || true
   fi
   case $off in '' | *[!0-9]*) off=0 ;; esac
+  case $shift in -1 | 1) ;; *) shift=0 ;; esac
   count=${FZF_MATCH_COUNT:-0}
   cy=$((${FZF_POS:-1} - 1))
-  # The list is what CHROME_LINES and, while the filter is open, the input
-  # line leave of FZF_LINES.
+  # The list is what CHROME_LINES leaves of FZF_LINES, and while the filter is
+  # open, two lines fewer: the input and the separator fzf draws under it
+  # (measured on 0.74.3).
   height=$((${FZF_LINES:-0} - CHROME_LINES))
-  [ "${FZF_INPUT_STATE:-hidden}" = hidden ] || height=$((height - 1))
+  [ "${FZF_INPUT_STATE:-hidden}" = hidden ] || height=$((height - 2))
   [ "$height" -ge 1 ] || height=1
+  # A wheel notch: fzf has already moved the view by one row (no further than
+  # the list allows) and pushed the cursor along if it would have left it, so
+  # FZF_POS is past that push and the constraint below leaves the view be.
+  off=$((off + shift))
+  [ "$off" -le $((count - height)) ] || off=$((count - height))
+  [ "$off" -ge 0 ] || off=0
 
   [ "$cy" -lt "$count" ] || cy=$((count - 1))
   [ "$cy" -ge 0 ] || cy=0
@@ -506,7 +518,7 @@ case ${1:-} in
     exit 0
     ;;
   --view)
-    view
+    view "${2:-0}"
     exit 0
     ;;
   --go)
@@ -584,7 +596,8 @@ while :; do
   # The rule over the list (--header-border=line, between the header and the
   # list, where a label touches the first row) and the one under it
   # (--border=bottom) are always drawn, so the list's height never changes;
-  # view only writes on them.
+  # view only writes on them. `/` calls view itself: showing the input
+  # shortens the list but fires no event, and the labels stayed stale.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
     --id-nth=1 --track --sync \
     --no-sort --layout=reverse --no-multi --no-input \
@@ -599,9 +612,10 @@ while :; do
     --bind="focus:transform($self --view)" \
     --bind="result:transform($self --view)" \
     --bind="resize:transform($self --view)" \
-    --bind="scroll-up:up,scroll-down:down" \
+    --bind="scroll-up:offset-up+transform($self --view -1)" \
+    --bind="scroll-down:offset-down+transform($self --view 1)" \
     --bind="j:down,k:up,g:first,G:last" \
-    --bind="/:show-input+clear-query+unbind($NAV_KEYS)" \
+    --bind="/:show-input+clear-query+unbind($NAV_KEYS)+transform($self --view)" \
     --bind="enter:transform($self --go {1})" \
     --bind="left-click:transform($self --go {1})" \
     --bind="double-click:ignore" \

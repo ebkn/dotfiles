@@ -352,6 +352,18 @@ H|||||||
 H|||||||
 T|1|1|$alpha_tty||||" \
   "$(AGENT_SIDEBAR_TAB=4 agent-sidebar --rows | strip | cut -f1 | grep -A3 '^T|4|')"
+# A sidebar whose tab is not in the list (its tab could not be read) has no
+# window to put first: every group keeps the shared order, nothing is marked.
+assert_eq "a sidebar whose tab is not listed keeps the shared order" \
+  "alpha-title
+delta-title
+echo-title
+beta-title
+foxtrot-title
+ ssh  remote-title
+plain-title
+ ssh  box
+no tab" "$(tabs_from 99)"
 
 # --- one build per tick, shared ----------------------------------------------
 
@@ -463,6 +475,32 @@ assert_contains "a tick reloads the list while the script is the one the sidebar
   "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)" "reload-sync("
 assert_eq "and ends fzf once the script has changed since" \
   "become(true)" "$(AGENT_SIDEBAR_STAMP=$((started - 1)) agent-sidebar --tick)"
+
+# --- a wheel notch, headless ---------------------------------------------------
+
+# The wheel moves the view (offset-down) and fzf pushes the cursor along when
+# it would leave it; view is told the shift. A terminal's wheel report could
+# not be delivered to fzf through tmux, so this is checked here, with the
+# environment fzf would export: a view of 9 rows (FZF_LINES 11) over 31.
+# From the top, one notch down puts the view at 1 and pushes the cursor to
+# SCROLL_OFF rows below that (index 4, FZF_POS 5).
+vstate="$work/view"
+view_at() { # <offset before> <FZF_POS> <shift>: the labels, then the offset kept
+  echo "$1" >"$vstate"
+  AGENT_SIDEBAR_VIEW=$vstate FZF_LINES=11 FZF_MATCH_COUNT=31 FZF_POS=$2 \
+    FZF_INPUT_STATE=hidden agent-sidebar --view "$3"
+  cat "$vstate"
+}
+assert_eq "a notch down from the top scrolls the view one row" \
+  "change-header-label( ⋯ 1 more above ⋯ )+change-border-label( ⋯ 21 more below ⋯ )
+1" "$(view_at 0 5 1)"
+# The focus event of that push can reach view before the shifted call does:
+# then the shift must not be applied on top of a move already made.
+assert_eq "the cursor push seen first does not move the view by itself" \
+  "0" "$(view_at 0 5 0 | tail -1)"
+assert_eq "a notch up from there scrolls it back" "0" "$(view_at 1 5 -1 | tail -1)"
+assert_eq "a notch down at the bottom moves nothing" "22" "$(view_at 22 31 1 | tail -1)"
+assert_eq "a notch up at the top moves nothing" "0" "$(view_at 0 1 -1 | tail -1)"
 
 # --- enter -------------------------------------------------------------------
 
@@ -668,9 +706,9 @@ list=$(agent-sidebar --rows | strip | cut -f2 | norm)
 total=$(wc -l <<<"$list" | tr -d ' ')
 height=$((12 - 3)) # the pane, less the header and the rules over and under the list
 # shellcheck disable=SC2329 # invoked by name through wait_until
-labels_say() { # <above> <below>: both labels, as the screen shows them
+labels_say() { # <above> <below> [pane]: both labels, as the screen shows them
   local s top bottom
-  s=$(short)
+  s=$(tmux capture-pane -p -t "${3:-short}")
   top=$(sed -n 2p <<<"$s")
   bottom=$(tail -1 <<<"$s")
   if [ "$1" -gt 0 ]; then
@@ -685,10 +723,32 @@ labels_say() { # <above> <below>: both labels, as the screen shows them
   fi
 }
 first_shown() { short | sed -n 3p | norm; }
+# The short pane finds its tab from WEZTERM_PANE=10 (tab 1), the same tab the
+# exported AGENT_SIDEBAR_TAB names for `list` above: the two must agree for
+# first_shown to be compared against the right order.
+
+assert_status "a list that fits has no label on either rule" 0 wait_until 5 labels_say 0 0 side
 
 assert_status "fixture: the short sidebar draws the list" 0 wait_until 10 short_showing "alpha-title"
 assert_status "at the top, nothing is above and the rest is counted below" \
   0 wait_until 5 labels_say 0 $((total - height))
+# The open filter takes two lines from the list (the input and the separator
+# under it): two more rows are below. `/` alone matches every row, so only the
+# height changes.
+tmux send-keys -t short /
+assert_status "with the filter open, the list is two rows shorter and the count follows" \
+  0 wait_until 5 labels_say 0 $((total - height + 2))
+tmux send-keys -t short Escape
+assert_status "and closing it gives the row back" \
+  0 wait_until 5 labels_say 0 $((total - height))
+# The lit cursor: exactly one screen line carries the bg+ colour, and it is
+# the one with the pointer. fzf colours the text of the cursor row even
+# without --highlight-line; what that option adds is the colour running on to
+# the pane's right edge (60 cells), which is what makes the row easy to find.
+lit=$(tmux capture-pane -p -e -N -t short | grep -F $'\033[48;2;71;82;88m' | strip)
+assert_eq "the cursor row, and only it, is lit" "1" "$(grep -c . <<<"$lit")"
+assert_contains "and it is the pointer row" "$lit" "▌"
+assert_eq "lit to the right edge of the pane, not just under its text" "60" "${#lit}"
 tmux send-keys -t short G
 assert_status "at the bottom, the rest is counted above and nothing below" \
   0 wait_until 5 labels_say $((total - height)) 0
@@ -701,6 +761,15 @@ assert_status "after moving back up, the labels follow the view" \
   0 wait_until 5 labels_say "$above" 3
 assert_eq "and the first row on screen is the one after those counted above" \
   "$(sed -n "$((above + 1))p" <<<"$list")" "$(first_shown)"
+# Taller by four: the view (offset total-12, cursor nine rows from the end)
+# can no longer reach past the last row, so fzf pulls it back to total-13 and
+# nothing is left below. Only the resize event can tell view of the new height.
+tmux resize-window -t short -y 16
+tall=$((16 - 3))
+assert_status "after the pane grows, the labels follow the new height" \
+  0 wait_until 5 labels_say $((total - tall)) 0
+assert_eq "and the first row on screen is still the one after those counted above" \
+  "$(sed -n "$((total - tall + 1))p" <<<"$list")" "$(first_shown)"
 tmux kill-session -t short
 
 # --- a changed script restarts a running sidebar -----------------------------

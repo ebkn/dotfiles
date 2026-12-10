@@ -148,10 +148,17 @@ fzf exports the cursor (`FZF_POS`), the row count and its own height to a
 binding, but **not how far it has scrolled**. So `--view`, bound to `focus`,
 `result` and `resize`, works the offset out as fzf does (`constrain` in
 terminal.go): from the last one, kept in a file per pane, it moves just enough
-to keep the cursor `SCROLL_OFF` rows from either edge. That holds while every
-scroll is a cursor move; the mouse wheel is bound to `up`/`down` for that, and
-`offset-up`/`offset-down` must stay unbound. It models one-line rows only, which
-is one more reason the list has no `--gap`.
+to keep the cursor `SCROLL_OFF` rows from either edge. The one scroll that is
+not a cursor move is the mouse wheel: it is bound to `offset-up`/`offset-down`
+so the screen scrolls a row per notch and the cursor is pushed only when it
+would leave the view (binding it to `up`/`down`, which walks the cursor, was
+tried and felt clumsy), and it calls `--view ±1` with the shift. If the
+`focus` of a pushed cursor reaches `--view` first, the constraint already
+holds the view where fzf put it, and the shifted call is pulled back to the same
+place. No other `offset-*` action may be bound without passing its shift too.
+`/` calls `--view` itself: showing the input shortens the list by two lines
+(the input and the separator under it) but fires no event. It models one-line
+rows only, which is one more reason the list has no `--gap`.
 
 Both rules are always drawn, so the list's height never changes with the
 labels. The one over the list is `--header-border=line`, which sits right on
@@ -331,7 +338,16 @@ list: at the top, at the bottom, and after moving back up from the bottom, the
 labels must count exactly the rows the screen leaves out, and the first row
 shown must be the one after those counted above. A wrong `CHROME_LINES` shifts
 every count (this is how `FZF_LINES` leaving out the bottom rule was found);
-only the last position exercises the scroll-off model.
+moving back up exercises the scroll-off model; opening the filter and growing
+the pane check the two heights only `/` and `resize` tell `--view` about. A list
+that fits (the tall pane) must carry no label. The lit cursor is checked as one
+screen line in `bg+` reaching the pane's right edge (`capture-pane -N`), which
+is what `--highlight-line` adds: fzf colours the text of the cursor row anyway.
+
+The wheel is checked headless, `--view ±1` with the environment fzf would
+export: an SGR wheel report written into the pane with `send-keys -l` reached
+a pane with mouse reporting on and changed nothing, so a real notch is not
+driven by the suite.
 
 The last section runs a second sidebar and puts a newer file behind the same
 symlink. That copy's hint is edited, so what comes up can be told to be the new
