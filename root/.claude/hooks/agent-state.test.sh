@@ -493,13 +493,16 @@ section "start: a resumed session opens stalled, the others open blank"
 start_json() { jq -cn --arg s "$1" '{hook_event_name:"SessionStart", source:$s}'; }
 
 run notify "$(notify_json permission_prompt 'something')"
+run subagent-start "$(agent_json GHOST GhostActor)"
 run start "$(start_json resume)"
 assert_exit_zero "start resume" $?
 assert_opt @claude_state stalled
 assert_opt @claude_glyph '🟢'
 # The records from the previous session are still wiped first: what is
 # published is one fresh `stalled` on main, not whatever the pane was left
-# holding. Pinned through @claude_agents, where a surviving actor would show.
+# holding. Pinned through @claude_agents, where the ghost subagent would show
+# as a second record; main's own record is overwritten either way, so it alone
+# could not tell.
 agents=$(get_opt @claude_agents)
 if [[ "$(grep -c . <<<"${agents//$'\036'/$'\n'}")" -eq 1 ]]; then
   ok "resume publishes exactly one record"
@@ -534,6 +537,16 @@ for payload in "$(start_json startup)" "$(start_json clear)" "$(start_json fork)
   fi
 done
 run clear
+
+# A clearing start also drops the previous session's binding when its own
+# payload names no id. Since compact keeps the binding, the unbind sits behind
+# that check; the pane must not report the old id to `tmux-agents --sync`, which
+# would correct it from a session that is gone.
+for payload in "$(start_json startup)" 'not json at all'; do
+  run start "$(jq -cn '{session_id:"old-1", source:"startup"}')"
+  run start "$payload"
+  assert_opt @claude_session_id ''
+done
 
 # SessionEnd carries the literal string "resume" too -- as `reason`, when the
 # session ends because one was resumed elsewhere. Reading `.source` with jq is
