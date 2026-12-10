@@ -208,6 +208,16 @@ rc=$?
 assert_eq "unknown subcommand: exits non-zero" "1" "$rc"
 assert_eq "unknown subcommand: says how to call it" "usage" "$(case "$out" in *Usage*) echo usage ;; *) echo "silent: $out" ;; esac)"
 
+# --- run through a link, as from ~/.local/bin --------------------------------
+# The x workaround is a file beside the script, found through the link
+# bin/init/links.sh makes. Called by its real path, as everywhere else here,
+# a lookup that ignored the link would still pass.
+mkdir -p "$DIR/linked"
+ln -s "$SCRIPT" "$DIR/linked/tmux-session-swap"
+out=$("$DIR/linked/tmux-session-swap" wobble 2>&1)
+assert_eq "through a link: the workaround file is found, and usage shows" "usage" \
+  "$(case "$out" in Usage*) echo usage ;; *) echo "broken: $out" ;; esac)"
+
 # --- more than one client on the chosen session ------------------------------
 #
 # The loop over clients_on() exists for this, and every case above exercises it

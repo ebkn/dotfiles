@@ -48,6 +48,10 @@ unnoticed.
 
 ## `x` in the chooser is routed through Enter (`pick-kill`)
 
+The code is `bin/tmux-session-swap-kill.sh`, sourced by the script and found
+beside the real file through the `~/.local/bin` link (one `readlink`, since
+bash 3.2 has no `readlink -f`).
+
 **On tmux 3.8, choose-tree's own `x` kills the whole server** when the row is
 the session, window or pane the chooser is drawn in, which is what "close this
 tab" from `prefix + w` is. 3.8 moved the y/n prompt into the pane. Its `y` is
@@ -114,20 +118,26 @@ and while it waits, the `run-shell` in choose-tree's template that started `go`
 holds the client's command queue.
 
 **Remove all of it once a release carries the fix** (3.8a or 3.9). It is a
-workaround for one version and costs the three things above. Only the binding
-fails loudly when it is left half-removed. The rest stays green and dead:
+workaround for one version and costs the three things above. **It lives in a
+file of its own, `bin/tmux-session-swap-kill.sh`**, sourced by the script, so
+that it leaves in one piece; the script touches it in four places only. Only
+the binding fails loudly when it is left half-removed. The rest stays green and
+dead:
 
-- the root `x` block in `.tmux.conf`;
-- in `bin/tmux-session-swap`: `pick-kill`, `kill`, `confirm_kill`, `pane_mode`,
-  `client_pane` (only `kill` reads it), `KILL_FILE`/`KILL_TARGET_FILE`, the `rm` of the kill in `arm`, the kill
-  branch of `go`, and their lines in the header and the usage message;
-- the "again after a kill" reasons given for `open`: in `.tmux.conf` above the
-  `w` binding, in `open_chooser`'s comment, and under "Why it is two commands"
-  here. `open` itself stays, with its own test section;
+- `bin/tmux-session-swap-kill.sh`, and its name in `bin/lint-shell`;
+- in `bin/tmux-session-swap`: the lines that source it, `kill_reset` in `arm`,
+  `kill_take` and the `confirm_kill` branch in `go`, the `pick-kill` and
+  `kill` subcommands with their header and usage lines, and the "again after
+  a kill" in `open_chooser`'s comment;
+- the root `x` block in `.tmux.conf`, and the "after a kill" above the `w`
+  binding;
 - the root `x` readback in `bin/tmux-conf.test.sh`, and its bullet in
   [tmux-conf.md](tmux-conf.md);
-- the `pick-kill` section of `bin/tmux-session-swap.test.sh`;
-- this section, and the `pick-kill` paragraph under Testing.
+- the `pick-kill` section and the "through a link" case of
+  `bin/tmux-session-swap.test.sh` (the link only matters for finding the file);
+- "Why it is two commands"' sentence on a kill reopening the chooser; this
+  section; and under Testing, the three paragraphs from "The `pick-kill`
+  cases" to "the case asserted nothing".
 
 ## The binding survives tmux's parser
 
