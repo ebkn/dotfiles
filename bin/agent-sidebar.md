@@ -389,16 +389,17 @@ must still be shown, which any margin above 0 would have scrolled away
 arguments, `scroll-up:offset-up` and `scroll-down:offset-down` one assertion
 each, so how the `--bind` is spelt does not matter.
 
-Each sidebar the suite runs has a refresh of its own (60, 2, 58, 1), which is
-what `fzf_pid` tells their fzf processes apart by.
+The sections run one sidebar at a time, each killing its session before the
+next starts. `fzf_pid` finds a sidebar's fzf by its refresh, and each section
+still gives its sidebar a refresh of its own (named in the section), as a guard
+should an fzf outlive its session.
 
 The last section runs another sidebar and puts a newer file behind the same
 symlink. That copy's hint is edited, so what comes up can be told to be the new
 script: a mere new fzf would also come from the old loop restarting it, which
 is what dropping the `exec` does (confirmed: two cases fail). It checks the pane
-is not dead and that the new fzf then stays; its refresh is 1, and a second
-sidebar with the same refresh would make `fzf_pid` match both. The section must
-stay last, since it leaves the symlink on the copy.
+is not dead and that the new fzf then stays. The section must stay last, since
+it leaves the symlink on the copy.
 
 The lock cases age the lock past ten ticks while the snapshot is not, which is
 the case a lock judged by the snapshot's age never reaped.

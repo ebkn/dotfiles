@@ -661,8 +661,9 @@ logged() {
 # before and after does.
 # Found by its arguments, which name this suite's linked script: the pane's
 # pid is tmux's shell, not the script's, and other suites run their own fzf in
-# the same container. Its refresh tells this suite's sidebars apart: each runs
-# with one of its own (60, 2, 58, 1).
+# the same container. The sections run one sidebar at a time, each killing
+# its session before the next starts; each still gets a refresh of its own,
+# as a guard should an fzf outlive its session.
 fzf_pid() { # [refresh]
   ps -A -o pid= -o args= | awk -v me="every(${1:-60}):transform($bin/agent-sidebar --tick)" '$2 == "fzf" && index($0, me) { print $1 }'
 }
@@ -754,8 +755,8 @@ assert_eq "and the same fzf is still running after all of it" "$before_pid" "$(f
 
 # The wiring the headless cases cannot show: fzf's focus event must reach
 # --focus, and its reload must bring the grey for the row the cursor is on.
-# Its refresh (2) keeps fzf_pid from matching the other sidebars, and is short
-# enough for the tick case at the end.
+# Its refresh (2) is its own (see fzf_pid), and short enough for the tick case
+# at the end.
 # The first sidebar goes first: run on the same WEZTERM_PANE, it shares the
 # file --focus keeps its last key in, and a focus of its own could make this
 # one think the list already drawn.
@@ -837,7 +838,7 @@ tmux kill-session -t band
 # --scroll-off=0 the cursor reaches the ninth row before the view moves, so
 # the first row stays on screen; fzf's default of 3 scrolled three rows early,
 # and it is the same margin at which a wheel scroll starts carrying the cursor.
-# Its refresh (58) keeps fzf_pid from matching the other sidebars.
+# Its refresh (58) is its own (see fzf_pid).
 tmux new-session -d -s edge -x 60 -y 10 \
   "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=11 AGENT_SIDEBAR_REFRESH=58 agent-sidebar"
 edge_screen() { tmux capture-pane -p -t edge; }
