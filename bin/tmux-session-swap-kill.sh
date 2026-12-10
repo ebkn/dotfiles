@@ -11,7 +11,10 @@
 # `kill` once no mode is left to read. Why each step, and how to remove all of
 # this once a release carries the fix: bin/tmux-session-swap.md.
 #
-# Uses STATE_DIR, client_format and open_chooser from bin/tmux-session-swap.
+# Uses from bin/tmux-session-swap: $0, the script itself, which the kill
+# prompt calls back with `kill`; STATE_DIR, which must be set before this file
+# is sourced, as the state paths below are derived from it at that point; and
+# client_format and open_chooser.
 
 # Holds the tty of the client that pressed x; present means "the Enter in
 # flight is a kill, not a pick".

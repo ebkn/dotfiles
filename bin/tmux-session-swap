@@ -32,9 +32,9 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-session-swap"
 ARM_FILE="$STATE_DIR/armed"
 
 # The x workaround lives beside the real file. ~/.local/bin holds only a link
-# to this script (bin/init/links.sh links by absolute path), and bash 3.2 has
-# no readlink -f, so the link is followed once, as bin/tmux-plugins-install
-# does.
+# to this script, made by absolute path (bin/init/links.sh), so following it
+# once reaches the file, as bin/tmux-plugins-install does. Sourced after
+# STATE_DIR is set: the file derives its state paths from it.
 self_file=$0
 [ -L "$self_file" ] && self_file=$(readlink "$self_file")
 # shellcheck source=bin/tmux-session-swap-kill.sh

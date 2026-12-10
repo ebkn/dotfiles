@@ -49,8 +49,8 @@ unnoticed.
 ## `x` in the chooser is routed through Enter (`pick-kill`)
 
 The code is `bin/tmux-session-swap-kill.sh`, sourced by the script and found
-beside the real file through the `~/.local/bin` link (one `readlink`, since
-bash 3.2 has no `readlink -f`).
+beside the real file through the `~/.local/bin` link. One `readlink` is
+enough: `bin/init/links.sh` makes that link by absolute path.
 
 **On tmux 3.8, choose-tree's own `x` kills the whole server** when the row is
 the session, window or pane the chooser is drawn in, which is what "close this
