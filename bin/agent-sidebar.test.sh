@@ -373,6 +373,15 @@ assert_eq "a second agent splits it back into a tab row and its agents" "india-t
 ▶ N i-two
 ▶ N i-main" "$(agent-sidebar --rows | strip | awk -F'\t' '$1 ~ /^[TA]\|8\|/ { print $2 }' | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
 tmux kill-window -t india:i-two
+# One row, not one agent: a second agent in the same directory is one bundle,
+# so the tab stays merged and says +1.
+tmux new-window -d -t india -n i-twin -c "$dirs/i-main" "$IDLE"
+agent india:i-twin busy 300
+rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
+assert_eq "two agents in one directory are one row, so the tab stays merged" "▶ N india-title +1" \
+  "$(agent-sidebar --rows | strip | awk -F'\t' '$1 ~ /^[TA]\|8\|/ { print $2 }' | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
+# The rest of the suite expects india with its one agent: put it back.
+tmux kill-window -t india:i-twin
 rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
 
 # --- the window this sidebar is in comes first -----------------------------------
@@ -516,6 +525,23 @@ assert_eq "a same-named window on another host does not unmatch the tab" \
 🟢 N remote-b" "$(under " ssh  remote-title" "$out")"
 assert_eq "and that host keeps its own agent" "▶ N remote-title" "$(under " ssh  yonder" "$out")"
 cp "$remote_rows.orig" "$remote_rows"
+
+# An ssh tab whose remote session has a single agent row merges like a local
+# one, and the row carries the LOCAL ssh pane, the only pane a click can focus.
+head -2 "$remote_rows.orig" >"$remote_rows"
+rm -f "$snap"
+merged_key=$(agent-sidebar --rows | strip | cut -f1 | grep '^T|3|')
+ssh_win=$(tmux display-message -p -t "$ssh_pane" '#{window_id}')
+assert_eq "an ssh tab with one remote agent is one row, keyed to its ssh pane" \
+  "T|3|3|$remote_tty|box|$ssh_win|$ssh_pane|/srv/work|t3" "$merged_key"
+assert_eq "drawn as the agent under the tab's tagged title" \
+  "🛑 N  ssh  remote-title  which one?" \
+  "$(agent-sidebar --rows | strip | grep '^T|3|' | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
+tmux select-window -t remote:r-other
+agent-sidebar --go "$merged_key" >/dev/null
+assert_eq "and a click brings the ssh pane's window forward" \
+  "$ssh_win" "$(tmux display-message -p -t remote: '#{window_id}')"
+cp "$remote_rows.orig" "$remote_rows"
 rm -f "$snap"
 
 # --- the tick: reload, or restart for a changed script ------------------------
@@ -601,7 +627,7 @@ assert_contains "in the tab showing that session" "$(cat "$work/wez.log")" "acti
 
 : >"$work/wez.log"
 out=$(agent-sidebar --go "$(grep "|h~$" <<<"$keys" | tail -1)")
-assert_contains "an agent no tab shows is refused, saying why" "$out" "no tab shows that session"
+assert_eq "an agent no tab shows is refused, saying why, in the footer (the header keeps the keys)" "change-footer(no tab shows that session — C-q w attaches one)" "$out"
 assert_eq "and nothing is raised" "" "$(cat "$work/wez.log")"
 
 out=$(agent-sidebar --go "$(grep "|hbox$" <<<"$keys" | head -1)")
