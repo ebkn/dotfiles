@@ -24,11 +24,14 @@ the cursor undrawn, the wheel reads as the screen scrolling.
 
 fzf still has a cursor; it is drawn as nothing (`--pointer=' '`, `bg+` and
 `fg+` the plain colours, a blank gutter). A click moves it to the clicked row
-and goes there (`left-click` runs `--go {1}`). Every key fzf would act on by
-default is bound to nothing (`DEAD_KEYS`): a click into the sidebar leaves the
-keyboard there, and a stray enter (accept) or esc (abort) would otherwise end
-fzf. `--no-input` keeps letters and `/` from filtering. A click on a blank row
-or a heading goes nowhere, and leaves the keyboard in the sidebar until you
+and goes there (`left-click` runs `--go {1}`). Every key and click fzf binds
+by default (its DEFAULT BINDINGS) that would end it or move the cursor is
+bound to nothing (`DEAD_KEYS`): a click into the sidebar leaves the keyboard
+there, a stray enter (accept) or esc (abort) would end fzf, and a stray arrow
+or page key would move the undrawn cursor and, since fzf keeps the cursor on
+screen, the view with it. `--no-input` leaves letters and the line-editing
+keys nothing to act on. The plain wheel stays fzf's own. A click on a blank
+row or a heading goes nowhere, and leaves the keyboard in the sidebar until you
 click elsewhere.
 
 ```
@@ -310,21 +313,33 @@ The WezTerm fixture lists tab 1's **sidebar pane first**, so a version that took
 "the first pane of the tab" as the tab's own picks the sidebar; removing the
 sidebar filter fails three cases. The snapshot cases count `wezterm cli list`
 calls, because a second sidebar rebuilding within a tick shows up nowhere else.
-The pane section runs the sidebar in a pane and sends it every key fzf would
-act on by default (enter, esc, the ctrl keys), and letters and `/`, then
-asserts **the same fzf pid** is still running, that nothing was raised, and
-that the list is neither filtered nor prompted for: that no key does anything
-is the feature, and a live pane cannot show the first part, since the script
-restarts fzf in a loop. The same screen must have no background but this
-tab's band (its three rows) and the ssh tags', and no `▌` anywhere: no cursor,
-no pointer, no gutter.
+The pane section runs the sidebar in a pane and sends it, one at a time with a
+pause after each, every key fzf ends on by default (enter, esc, ctrl-c, ctrl-g,
+ctrl-q, ctrl-d), and asserts after each that **the same fzf pid** is still
+running, and after all that nothing was raised: a live pane cannot show the
+first, since the script restarts fzf in a loop. One at a time because an esc
+with more bytes right behind it reaches fzf as one escape sequence; removing
+esc alone from `DEAD_KEYS` fails its case (confirmed). The same screen must
+have no background but this tab's band (its three rows) and the ssh tags', and
+no `▌` anywhere: no cursor, no pointer, no gutter.
+
+A second pane, six lines tall, as tab 7's sidebar (foxtrot, the fifteenth
+row): it must start with its own tab in view (`start:pos`; starting at row 1
+fails it), and every key that would move the cursor (arrows, page keys, their
+ctrl spellings, tab, ctrl-l) must leave the screen exactly as it was. Then
+four agents are added above; once a tick has rebuilt the list, its tab must
+still be in view, kept by the same fzf (dropping `--id-nth` fails it,
+confirmed: tracked by whole lines, the ages and the band change and lose the
+row).
 
 The band is checked headless: `--rows` must put exactly this tab's block on
 grey, padded past the edge and re-opened after the dimmed age; an ssh tab's
 sidebar greys its own block, and one with no tab of its own, or with a tab not
-listed, greys nothing. The click is checked headless too (`--go` with each kind
-of key); tmux cannot deliver a click or a wheel report to fzf (one written into
-a pane with `send-keys -l` reached fzf as nothing), so neither is driven.
+listed, greys nothing. The click is checked headless too (`--go` with the keys
+the list built); tmux cannot deliver a click or a wheel report to fzf (one
+written into a pane with `send-keys -l` reached fzf as nothing), so neither is
+driven: the running fzf's arguments must bind a click to `--go {1}`, a double
+click to nothing, and leave the wheel unbound.
 
 The sections run one sidebar at a time, each killing its session before the
 next starts. `fzf_pid` finds a sidebar's fzf by its refresh, and each section

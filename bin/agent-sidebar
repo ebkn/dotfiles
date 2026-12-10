@@ -42,10 +42,13 @@ readonly REFRESH=${AGENT_SIDEBAR_REFRESH:-2}
 # This tab's block (its row and its agents) is drawn on this grey (render),
 # always: it says where you are.
 readonly BAND_SGR=$'\033[48;2;79;88;94m' # #4f585e
-# Keys fzf would act on by default, each bound to nothing: a click into the
-# sidebar leaves the keyboard there, and a stray enter (accept) or esc
-# (abort) would otherwise end fzf.
-readonly DEAD_KEYS='enter,esc,ctrl-c,ctrl-g,ctrl-q,ctrl-d,ctrl-z,tab,btab,double-click'
+# Keys and clicks fzf would act on by default, each bound to nothing (fzf's
+# DEFAULT BINDINGS, 0.74): a click into the sidebar leaves the keyboard there.
+# A stray enter (accept) or esc (abort) would end fzf; a stray arrow or page
+# key would move the undrawn cursor, and the view with it, since fzf keeps the
+# cursor on screen. Letters and line-editing keys do nothing under --no-input.
+# The plain wheel stays fzf's own: it is the one way to scroll.
+readonly DEAD_KEYS='enter,double-click,esc,ctrl-c,ctrl-g,ctrl-q,ctrl-d,ctrl-z,up,down,ctrl-j,ctrl-k,ctrl-n,ctrl-p,alt-up,alt-down,pgup,pgdn,tab,btab,ctrl-l,ctrl-/,alt-/,right-click,shift-left-click,shift-right-click,shift-scroll-up,shift-scroll-down'
 
 self=$0
 case $self in

@@ -593,33 +593,27 @@ fzf_pid() { # [refresh]
   ps -A -o pid= -o args= | awk -v me="every(${1:-60}):transform($bin/agent-sidebar --tick)" '$2 == "fzf" && index($0, me) { print $1 }'
 }
 
-# Mouse only: a click into the sidebar leaves the keyboard there, so every key
-# must do nothing. Those fzf acts on by default (enter accepts, esc and the
-# ctrl keys abort) would end fzf: each is sent on its own and checked on its
-# own, with a pause after it, since an esc with more bytes right behind it
-# reaches fzf as one escape sequence (esc then ctrl-c read as ctrl-alt-c). The
-# rest (letters, `/`) must not filter or go anywhere either. The pauses are
-# not waits for a state: nothing is meant to happen, so there is none.
+# Mouse only: a click into the sidebar leaves the keyboard there, so no key
+# may end fzf. Those fzf ends on by default (enter accepts; esc, ctrl-c,
+# ctrl-g, ctrl-q abort; ctrl-d aborts on an empty query) are each sent on
+# their own and checked on their own, with a pause after each, since an esc
+# with more bytes right behind it reaches fzf as one escape sequence (esc
+# then ctrl-c read as ctrl-alt-c). The pauses are not waits for a state:
+# nothing is meant to happen, so there is none. The keys that would move the
+# cursor are checked below, in a pane short enough for a move to show.
 before_pid=$(fzf_pid)
 assert_status "fixture: fzf was found" 1 test -z "$before_pid"
 : >"$work/wez.log"
-for key in Enter Escape C-c C-g C-q C-d C-z Tab; do
+for key in Enter Escape C-c C-g C-q C-d; do
   tmux send-keys -t side "$key"
   sleep 0.4
   assert_eq "$key does not end the sidebar: the same fzf is still running" "$before_pid" "$(fzf_pid)"
 done
-for key in j k g G / x q; do
-  tmux send-keys -t side "$key"
-done
-sleep 0.5
-assert_eq "no key goes anywhere" "" "$(cat "$work/wez.log")"
-assert_status "nor filters the list" 0 showing "beta-title"
-assert_not_contains "nor opens a filter prompt" "$(tmux capture-pane -p -t side | head -1)" "/"
+assert_eq "nor does any go anywhere" "" "$(cat "$work/wez.log")"
 
 # No cursor is drawn: no pointer, no gutter, and no background but this tab's
 # band (exactly its three rows) and the ssh tags' purple.
 side_screen=$(tmux capture-pane -p -e -N -t side)
-band=$'\033[48;2;79;88;94m'
 assert_eq "this tab's band is drawn on its three rows" \
   "▸ alpha-title
 🛑 N a-other +1  needs permission
@@ -632,11 +626,18 @@ assert_not_contains "nor a pointer or gutter line" "$(strip <<<"$side_screen")" 
 # A click and a double click cannot be sent through tmux (a mouse report
 # written into the pane reached fzf as nothing), so their bindings are read
 # off the running fzf: a click goes to the row, and a double click, fzf's
-# default accept, is one of the keys bound to nothing.
+# default accept, is one of the keys bound to nothing. The wheel, which
+# cannot be sent either, must be left to fzf: rebinding it was tried twice
+# and dropped twice (bin/agent-sidebar.md).
 side_args=$(ps -o args= -p "$(fzf_pid)")
+dead_bind=$(tr ' ' '\n' <<<"$side_args" | grep -E ':ignore$')
+dead_bind=",${dead_bind#--bind=}"
+dead_bind="${dead_bind%:ignore},"
 assert_contains "a click goes to the clicked row (binding read, click not driven)" \
   "$side_args" "left-click:transform($bin/agent-sidebar --go {1})"
-assert_contains "and a double click does nothing (binding read)" "$side_args" ",double-click:ignore"
+assert_contains "and a double click does nothing (binding read)" "$dead_bind" ",double-click,"
+assert_not_contains "the wheel is not rebound (binding read, wheel not driven)" \
+  "$(tr -s ' ,=' '\n' <<<"$side_args")" $'\nscroll-up'
 tmux kill-session -t side
 
 # --- the start and the tick keep this tab in view ------------------------------
@@ -656,6 +657,17 @@ low_showing() { grep -qF "$1" <<<"$(tmux capture-pane -p -t low)"; }
 assert_status "a sidebar starts with its own tab in view, however far down" \
   0 wait_until 10 low_showing "▸ foxtrot-title"
 assert_status "fixture: the first rows are scrolled out of view" 1 low_showing "alpha-title"
+
+# The keys that would move fzf's cursor, and so the view, since fzf keeps the
+# cursor on screen: here any move shows, the list being longer than the pane.
+# Each must leave the screen as it was.
+low_before=$(tmux capture-pane -p -t low)
+for key in Down PgDn C-n C-j Tab Up PgUp C-p C-k BTab C-l; do
+  tmux send-keys -t low "$key"
+  sleep 0.3 # nothing is meant to happen, so there is no state to wait for
+  assert_eq "$key does not move the view" "$low_before" "$(tmux capture-pane -p -t low)"
+done
+
 # Four rows above (four agents, each in a directory of its own, so not one
 # bundle): more than the rows below foxtrot on screen, so a view that stayed
 # at its index would lose it.
@@ -668,9 +680,15 @@ done
 # nowhere here; the rebuilt snapshot is what can be waited for.
 # shellcheck disable=SC2329 # invoked by name through wait_until
 snapshot_has_new() { grep -qF 'a-new4' "$snap"; }
+low_pid=$(fzf_pid 2)
 assert_status "fixture: a tick rebuilt the list with the new agents" 0 wait_until 10 snapshot_has_new
-sleep 2.5 # past the next tick of this sidebar, which loads that rebuild
+# The tick that rebuilt the snapshot is the reload that loads it; the pause
+# only lets fzf draw what it has loaded.
+sleep 1
 assert_status "and rows added above it keep its own tab in view" 0 low_showing "▸ foxtrot-title"
+# A restarted fzf would put it back in view through start:pos, passing the
+# case above without the tracking; it must be the same fzf.
+assert_eq "kept by the same fzf, not a restarted one" "$low_pid" "$(fzf_pid 2)"
 for n in 1 2 3 4; do tmux kill-window -t "alpha:a-new$n"; done
 tmux kill-session -t low
 
