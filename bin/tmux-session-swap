@@ -26,9 +26,10 @@
 #                                 or, with a kill pending, ask to kill it
 #   pick-kill <pane> <client_tty> leave the chooser on <pane> through Enter
 #                                 with a kill pending, so `go` gets the row
-#   kill                          kill the choose-tree target the prompt named
-#                                 (session, window or pane, by its shape), then
-#                                 reopen the chooser, so rows can be killed in a row
+#   kill <1|0>                    the prompt's answer: on 1 (y), kill the
+#                                 choose-tree target it named (session, window
+#                                 or pane, by its shape); either way, reopen
+#                                 the chooser, so rows can be killed in a row
 #
 # Why two steps, why `go` clears the arm before anything else, and why x is
 # routed through Enter rather than left to choose-tree: see
@@ -53,6 +54,13 @@ session_of() {
 # The session a client is on; empty once it has detached.
 client_session() {
   tmux list-clients -f "#{==:#{client_tty},$1}" -F '#{client_session}' 2>/dev/null
+}
+
+# The pane a client shows. Not `display-message -c <tty> '#{pane_id}'`: -c
+# only says where to display, and the format is expanded against tmux's own
+# idea of the current pane -- found when a chooser reopened in another session.
+client_pane() {
+  tmux list-clients -f "#{==:#{client_tty},$1}" -F '#{pane_id}' 2>/dev/null
 }
 
 # tty of every client on a session, one per line.
@@ -102,13 +110,17 @@ confirm_kill() {
   esac
   # The tty too, for `kill` to reopen the chooser on the client that asked.
   printf '%s\n%s\n%s\n' "$verb" "$tgt" "$tty" >"$KILL_TARGET_FILE"
-  # confirm-before -b: the CLI returns once the prompt is open. Unblocked, it
-  # would wait for the answer, and so would the run-shell in choose-tree's
-  # template that started this script, holding the client's command queue.
+  # command-prompt -1, not confirm-before: confirm-before runs nothing on a
+  # no, and the chooser has to come back after any answer, not only y. The
+  # key is turned into 1 or 0 by a format before the shell sees it, so no
+  # key can reach the command as text; only a y kills.
+  # -b: the CLI returns once the prompt is open. Unblocked, it would wait for
+  # the answer, and so would the run-shell in choose-tree's template that
+  # started this script, holding the client's command queue.
   # run-shell -b: the kill must not run inside a key handler (see F12 in
-  # .tmux.conf), and the prompt's y is one.
-  tmux confirm-before -b -t "$tty" -p "Kill $name? (y/n)" \
-    "run-shell -b \"'$0' kill\"" 2>/dev/null
+  # .tmux.conf), and the prompt's key is one.
+  tmux command-prompt -1 -b -t "$tty" -p "Kill $name? (y/n)" \
+    "run-shell -b \"'$0' kill '#{==:%1,y}'\"" 2>/dev/null
 }
 
 case "${1:-}" in
@@ -141,9 +153,11 @@ case "${1:-}" in
     ;;
 
   kill)
-    # Consumed, so a y can kill only what its own prompt named. A prompt
-    # answered n leaves the file; the next confirm_kill overwrites it before
-    # asking.
+    # $2 is the prompt's answer: 1 for y, anything else for no. Consumed
+    # either way, so a y can kill only what its own prompt named. A prompt
+    # left with escape runs nothing and leaves the file; the next
+    # confirm_kill overwrites it before asking.
+    yes="${2:-}"
     verb="" tgt="" tty=""
     if [ -f "$KILL_TARGET_FILE" ]; then
       { IFS= read -r verb && IFS= read -r tgt && IFS= read -r tty; } <"$KILL_TARGET_FILE"
@@ -156,14 +170,14 @@ case "${1:-}" in
     esac
     before=""
     [ -n "$tty" ] && before=$(client_session "$tty")
-    tmux "$verb" -t "$tgt" 2>/dev/null
-    # Back into the chooser, so the next row can be killed without w again --
-    # but only for a client still on the session it asked from. One whose own
-    # session went with the kill is on its way out (detached, its tab closing),
-    # and for a moment tmux still answers with the pane it had before: a
-    # chooser opened there lands in another session, maybe another tab.
+    [ "$yes" = 1 ] && tmux "$verb" -t "$tgt" 2>/dev/null
+    # Back into the chooser after either answer, so the next row can be
+    # killed (or this one spared) without w again -- but only for a client
+    # still on the session it asked from. One whose own
+    # session went with the kill is on its way out (detached, its tab
+    # closing), and nothing it could be shown belongs to it.
     [ -n "$before" ] && [ "$(client_session "$tty")" = "$before" ] || exit 0
-    pane=$(tmux display-message -p -c "$tty" '#{pane_id}' 2>/dev/null)
+    pane=$(client_pane "$tty")
     [ -n "$pane" ] && open_chooser "$tty" "$pane"
     ;;
 
@@ -227,7 +241,7 @@ EOF
     ;;
 
   *)
-    echo "Usage: tmux-session-swap {open <client_tty> <pane>|arm <client_tty>|go <target>|pick-kill <pane> <client_tty>|kill}" >&2
+    echo "Usage: tmux-session-swap {open <client_tty> <pane>|arm <client_tty>|go <target>|pick-kill <pane> <client_tty>|kill <1|0>}" >&2
     exit 1
     ;;
 esac

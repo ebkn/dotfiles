@@ -64,7 +64,7 @@ table first. `.tmux.conf` binds a root `x` that, in `tree-mode`, runs
 kill pending (the pressing client's tty, in `$STATE_DIR/kill`) and sends Enter.
 The tree then exits through its own template into `go`, which is the only way
 to learn the selected row: tree-mode shows it to no format. `go` finds the kill
-pending and asks with `confirm-before` on that client. The kill itself runs
+pending and asks with a one-key `command-prompt` on that client. The kill itself runs
 through `run-shell -b`, by which time no mode is left to read freed memory.
 The target's shape says what to kill: `=name:` a session, `=name:idx.` a
 window, `=name:idx.%id` a pane. `go` decides that once and hands `kill` the verb
@@ -74,13 +74,17 @@ disagree.
 What this costs, compared with the native `x`:
 
 - **The tree closes on `x`**, before the question, where the native one stayed
-  open around it. After a `y`, `kill` reopens it (through `open`), so rows can
-  be killed one after another. A `n` still leaves you out of the chooser:
-  `confirm-before` runs nothing on a no. **Only a client still on the session
-  it asked from gets the chooser back.** Killing its own session detaches it
-  (its tab closes), and for a moment after the kill tmux still answers
-  `display-message -c` with the pane it had before, in another session: the
-  test caught a chooser opening there, which on a real setup is another tab.
+  open around it. After the answer, `y` or any other key, `kill` reopens it
+  (through `open`), so rows can be killed one after another, or spared without
+  leaving. That is why the question is `command-prompt -1`, not
+  `confirm-before`, which runs nothing on a no. The key reaches `kill` only as
+  `#{==:%1,y}`, a 1 or a 0, never as text the shell would read. Escape still
+  leaves: a cancelled prompt runs nothing. **Only a client still on the session
+  it asked from gets the chooser back**: killing its own session detaches it
+  (its tab closes). The client's pane is read with `list-clients`, never
+  `display-message -c <tty> '#{pane_id}'`, which expands against tmux's own
+  current pane rather than that client's: the suite caught a chooser opening
+  in another session that way, which on a real setup is another tab.
 - **On 3.8, `x` cannot be typed into the tree's search or filter prompt.** 3.8
   draws those inside the pane too, so the root `x` catches the key, and nothing
   tells a format or `capture-pane -M` (tree-mode has no `get_screen`) that a
@@ -104,7 +108,7 @@ gets that far: the chooser's template, built by `open_chooser` as
 `run-shell '<script> go "%%"'`, already breaks on a `'` and expands a `$`. Such a session is reached neither by
 the swap nor by `x`. The tree closes and nothing happens.
 
-`go` asks with `confirm-before -b`. Without `-b` the CLI waits for the answer,
+`go` asks with `command-prompt -1 -b`. Without `-b` the CLI waits for the answer,
 and while it waits, the `run-shell` in choose-tree's template that started `go`
 holds the client's command queue.
 
@@ -152,12 +156,13 @@ holding two clients.
 
 The `pick-kill` cases pin the route, not the crash: the suite runs on the pinned
 3.7c, whose `x` never crashed. They check that the tree is gone before anything
-dies, that an `n` kills nothing, that the `y` kills the row's session, window or
+dies, that an `n` (or any key but `y`) kills nothing and brings the chooser
+back, that the `y` kills the row's session, window or
 pane and nothing else (names with `'` or `$` included), and that a stale
 pending kill does not survive `arm`. No format exposes a client's prompt, so
 they press `y` until the kill shows. That is harmless, because a `y` with no
 prompt open goes to the idle pane. The `n` instead waits for `go` to have
-exited, which `confirm-before -b` does only once the prompt is open.
+exited, which `command-prompt -b` does only once the prompt is open.
 
 The swallowed-Enter branch of `pick-kill` has no case: on 3.7c the search prompt
 is on the status line, so the root `x` never sees its keys.

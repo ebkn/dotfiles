@@ -270,7 +270,7 @@ assert_eq "open: and moves nobody on a pick of its own session" "alpha" "$(where
 # it when the row is the session, window or pane the chooser is drawn in, and
 # the whole server dies (tmux/tmux#5728). The root-table x in .tmux.conf sends
 # Enter instead, so choose-tree exits through its template into `go`, and the
-# kill runs from a confirm-before after the mode is gone.
+# kill runs from a command-prompt after the mode is gone.
 #
 # The container pins 3.7c, which never crashed: these cases pin the route --
 # the tree is left before anything dies, and the right thing dies after y --
@@ -298,7 +298,7 @@ gone() { ! tmux has-session -t "=$1" 2>/dev/null; }
 client_pane() { tmux display-message -p -t "$ttyA" '#{pane_id}'; }
 reopened() { is_tree "$(client_pane)" && [ -f "$XDG_STATE_HOME/tmux-session-swap/armed" ]; }
 # answer_until <tty> <key> <cmd...> -- press <key> on the client until <cmd>
-# holds. Nothing tells a test that confirm-before's prompt is up (no format
+# holds. Nothing tells a test that the kill prompt is up (no format
 # shows a client's prompt), and a y with no prompt open only reaches the idle
 # pane, so repeating it is harmless.
 answer_until() {
@@ -321,7 +321,7 @@ open_tree "$paneA" victim
 "$SCRIPT" pick-kill "$paneA" "$ttyA"
 assert_status "x on a session row: the chooser is gone before anything is killed" 0 \
   wait_until 5 not_tree "$paneA"
-# Once `go` has taken the pending kill and exited, its confirm-before is up:
+# Once `go` has taken the pending kill and exited, its prompt is up:
 # the CLI returns only after the server has opened the prompt. That is the
 # positive event the n below waits for, so it lands on the prompt.
 go_done() {
@@ -336,6 +336,15 @@ tmux send-keys -K -c "$ttyA" n
 assert_status "x on a session row: n kills nothing" 1 wait_until 1 gone victim
 assert_eq "x on a session row: n leaves no kill pending" "none" \
   "$([ -f "$XDG_STATE_HOME/tmux-session-swap/kill" ] && echo pending || echo none)"
+# A no is not the end of the chooser either: it comes back as after a y.
+assert_status "x on a session row: after n the chooser opens again" 0 wait_until 5 reopened
+# Any key but y is a no: the key is never the command, only compared.
+open_tree "$paneA" victim
+"$SCRIPT" pick-kill "$paneA" "$ttyA"
+wait_until 5 go_done
+tmux send-keys -K -c "$ttyA" q
+assert_status "x on a session row: a key other than y kills nothing" 1 wait_until 1 gone victim
+assert_status "and the chooser opens again" 0 wait_until 5 reopened
 
 "$SCRIPT" arm "$ttyA"
 open_tree "$paneA" victim
