@@ -301,7 +301,7 @@ beta-title
 
 foxtrot-title
 ───
- ssh  remote-title
+ssh remote-title
 🛑 N remote-title +1  which one?
 ▶ N remote-a
 🟢 N remote-b
@@ -310,7 +310,7 @@ foxtrot-title
 
 plain-title
 ───
- ssh  box
+ssh box
 ▶ N far-win
 ───
 no tab
@@ -327,10 +327,10 @@ assert_contains "this tab's row is bold" "$(grep -F 'alpha-title' <<<"$rows")" $
 assert_not_contains "another tab's row is not" "$(grep -F 'beta-title' <<<"$rows")" $'\033[1m'
 assert_eq "another tab is not marked" "beta-title" "$(grep -F 'beta-title' <<<"$shown")"
 assert_eq "an ssh tab drops them too, behind its tag (below)" \
-  " ssh  remote-title" "$(grep -m1 -F 'remote-title' <<<"$shown")"
+  "ssh remote-title" "$(grep -m1 -F 'remote-title' <<<"$shown")"
 # The tag alone is in the colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE:
 # fg, then bg); the title after it is drawn as any other title is.
-ssh_tag=$'\033[38;2;214;153;182;48;2;70;63;72m ssh \033[0m '
+ssh_tag=$'\033[38;2;214;153;182;48;2;70;63;72mssh\033[0m '
 assert_eq "an ssh tab is its title behind an ssh tag in the ssh tab's colours" \
   "${ssh_tag}remote-title" "$(grep -m1 -F 'remote-title' <<<"$rows" | cut -f2)"
 assert_eq "and so is the host its remote agents are listed under" \
@@ -395,7 +395,7 @@ tabs_from() { # <tab> — the tab and heading rows of the list, in order
     sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /'
 }
 assert_eq "the WezTerm window this sidebar is in is listed first" \
-  " ssh  remote-title
+  "ssh remote-title
 ▶ N india-title
 plain-title
 alpha-title
@@ -403,7 +403,7 @@ delta-title
 echo-title
 beta-title
 foxtrot-title
- ssh  box
+ssh box
 no tab" "$(tabs_from 4)"
 assert_eq "and is set off from the next by a rule, as any group is" \
   "T|4|4|$plain_tty|||||t4
@@ -418,10 +418,10 @@ delta-title
 echo-title
 beta-title
 foxtrot-title
- ssh  remote-title
+ssh remote-title
 ▶ N india-title
 plain-title
- ssh  box
+ssh box
 no tab" "$(tabs_from 99)"
 
 # --- one build per tick, shared ----------------------------------------------
@@ -487,8 +487,8 @@ box_all="🛑 N remote-title +1  which one?
 tmux select-pane -t "$ssh_pane" -T "🟢remote-idle"
 out=$(remote_shown)
 assert_eq "an ssh tab whose remote window has no agent lists no agents" \
-  "" "$(under " ssh  remote-title" "$out")"
-assert_eq "and its session's agents stay under the host" "$box_all" "$(under " ssh  box" "$out")"
+  "" "$(under "ssh remote-title" "$out")"
+assert_eq "and its session's agents stay under the host" "$box_all" "$(under "ssh box" "$out")"
 tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
 
 # Two sessions with an agent in a window of that name: either could be the one
@@ -496,12 +496,12 @@ tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
 printf 'box\ttwin-sess\t@14\t%%14\tremote-title\tbusy\t%s\t\t\t\t/srv/twin\n' "$((now - 50))" >>"$remote_rows"
 out=$(remote_shown)
 assert_eq "an ssh tab whose window name two remote sessions share lists no agents" \
-  "" "$(under " ssh  remote-title" "$out")"
+  "" "$(under "ssh remote-title" "$out")"
 assert_eq "and both sessions stay under the host" "🛑 N remote-title +1  which one?
 ▶ N far-win
 ▶ N remote-title
 ▶ N remote-a
-🟢 N remote-b" "$(under " ssh  box" "$out")"
+🟢 N remote-b" "$(under "ssh box" "$out")"
 cp "$remote_rows.orig" "$remote_rows"
 
 # Two agents behind the title, both in the tab's own session (a second pane in
@@ -512,7 +512,7 @@ assert_eq "two agents in the window the title names, in one session, still match
   "🛑 N remote-title +1  which one?
 ▶ N remote-title
 ▶ N remote-a
-🟢 N remote-b" "$(under " ssh  remote-title" "$out")"
+🟢 N remote-b" "$(under "ssh remote-title" "$out")"
 cp "$remote_rows.orig" "$remote_rows"
 
 # A window of that name on another host is not a rival: the tab is connected
@@ -522,8 +522,8 @@ out=$(remote_shown)
 assert_eq "a same-named window on another host does not unmatch the tab" \
   "🛑 N remote-title +1  which one?
 ▶ N remote-a
-🟢 N remote-b" "$(under " ssh  remote-title" "$out")"
-assert_eq "and that host keeps its own agent" "▶ N remote-title" "$(under " ssh  yonder" "$out")"
+🟢 N remote-b" "$(under "ssh remote-title" "$out")"
+assert_eq "and that host keeps its own agent" "▶ N remote-title" "$(under "ssh yonder" "$out")"
 cp "$remote_rows.orig" "$remote_rows"
 
 # An ssh tab whose remote session has a single agent row merges like a local
@@ -535,7 +535,7 @@ ssh_win=$(tmux display-message -p -t "$ssh_pane" '#{window_id}')
 assert_eq "an ssh tab with one remote agent is one row, keyed to its ssh pane" \
   "T|3|3|$remote_tty|box|$ssh_win|$ssh_pane|/srv/work|t3" "$merged_key"
 assert_eq "drawn as the agent under the tab's tagged title" \
-  "🛑 N  ssh  remote-title  which one?" \
+  "🛑 N ssh remote-title  which one?" \
   "$(agent-sidebar --rows | strip | grep '^T|3|' | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
 tmux select-window -t remote:r-other
 agent-sidebar --go "$merged_key" >/dev/null
@@ -571,7 +571,7 @@ assert_eq "the grey runs past the pane's edge, for fzf to cut" "1" \
 assert_contains "and survives the reset after the dimmed age" \
   "$(grep -F 'a-other' <<<"$rows" | head -1)" $'\033[0m'"$band a-other"
 assert_eq "an ssh tab's sidebar greys its own block: the tab and its remote agents" \
-  " ssh  remote-title
+  "ssh remote-title
 🛑 N remote-title +1  which one?
 ▶ N remote-a
 🟢 N remote-b" "$(AGENT_SIDEBAR_TAB=3 agent-sidebar --rows | grey_rows)"

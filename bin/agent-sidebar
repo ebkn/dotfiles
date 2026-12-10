@@ -125,7 +125,7 @@ build_rows() {
     # way. Only the tag: the whole title in that colour drew more eye than any
     # other row, which a reminder should not. The title itself is left as every
     # other tab title is. A red tag was tried and was louder still.
-    def ssh_tag: esc + "[38;2;214;153;182;48;2;70;63;72m ssh " + esc + "[0m ";
+    def ssh_tag: esc + "[38;2;214;153;182;48;2;70;63;72mssh" + esc + "[0m ";
     # The same test wezterm.lua makes: set-titles-string marks an ssh pane "≫".
     def tab_text: bare_title as $t | if contains("≫") then ssh_tag + $t else $t end;
 

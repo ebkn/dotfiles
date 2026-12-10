@@ -43,11 +43,11 @@ dotfiles                  ← the tab this sidebar is in; its window comes first
                           ← one blank row: the next tab
 🟢 12m api-server         ← a tab with one agent: one row, the tab's title
 ────────────────────────  ← a rule: the next WezTerm window
- ssh  notes               ← an ssh tab: a tag in the tab bar's ssh purple
+ssh notes                 ← an ssh tab: a tag in the tab bar's ssh purple
 ▶  40s notes              ← the agents of the remote session it shows
 ▶  2m  docs
 ────────────────────────
- ssh  devbox              ← remote agents no tab shows, same tag
+ssh devbox                ← remote agents no tab shows, same tag
 ▶   2h scratch
 ```
 
@@ -160,7 +160,7 @@ would cost a `git` process per pane per tick. A subagent shares its pane's
 directory, so it folds into its conversation's row. An agent with no `dir` (tmux
 could not tell) is a row of its own, never one bundle of "no directory".
 
-**An ssh tab is its title behind an ` ssh ` tag** in the tab bar's colours,
+**An ssh tab is its title behind an `ssh` tag**, unpadded so it costs three cells and one space, in the tab bar's colours,
 purple on purple (wezterm.lua's `SSH_TAB_ACTIVE`), with the `≫` dropped
 because the tag says it. Only the tag is coloured: the whole title in purple,
 as it once was, drew more eye than any other row, and a red tag, tried next,
