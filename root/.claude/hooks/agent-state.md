@@ -174,7 +174,7 @@ you. The residue is a subagent that dies without firing `SubagentStop` — the
 common case is one the user interrupts, since an interrupt fires no hook — whose
 `busy` record outranks main's `stalled`. The poller removes it once the CLI calls
 the session idle (`correct stalled`, below); without the poller it sticks until
-`SessionStart`/`SessionEnd` clears the pane.
+a new session or `SessionEnd` clears the pane (a compaction does not).
 
 ## A permission prompt belongs to nobody
 
@@ -397,11 +397,17 @@ typed — the wrong way round, since the sessions worth finding again are exactl
 the ones you left in the middle of something.
 
 It keys on `SessionStart`'s `.source`, and **only `resume`**. `startup` and
-`clear` are new conversations with nothing to have left unread. `compact` fires
-**mid-turn** after auto-compaction while the agent is still working, so
-publishing there would paint 🟢 over a busy session and the next `PostToolBatch`
-would take it straight back — a flicker and nothing more. `fork` is arguably the
-same case as `resume` and is left out only until it is wanted; it is one word.
+`clear` are new conversations with nothing to have left unread. `fork` is
+arguably the same case as `resume` and is left out only until it is wanted; it
+is one word.
+
+**`compact` neither clears nor publishes.** It fires after a manual `/compact`
+and **mid-turn** after auto-compaction, and either way the same session goes on
+in the same pane. `start` used to clear on it like on any other source, so the
+glyph vanished from a live session — after a `/compact`, until you next typed —
+and the sidebar dropped the row with it. Publishing `stalled` instead would
+paint 🟢 over a working session. So the records and options stay as they are,
+and only the session-id binding is refreshed from the payload.
 
 **The field is read with `jq`, not matched in the string, and that is not
 style.** `SessionEnd` also carries the literal `resume` — as its `reason`, when

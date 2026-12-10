@@ -631,12 +631,15 @@ case "$mode" in
     # Only `resume`. The other sources are not this:
     #   startup — a new conversation; there is nothing to have left unread.
     #   clear   — /clear, same thing.
-    #   compact — fires MID-TURN after auto-compaction, while the agent is
-    #             still working. Publishing here would paint 🟢 over a busy
-    #             session, and the next PostToolBatch would take it back, so
-    #             the only trace would be a flicker.
     #   fork    — arguably the same case as resume; left out until it is
     #             actually wanted, since it is one word to add here.
+    #
+    # And `compact` is not a new session at all, so it neither clears nor
+    # publishes. It fires after a manual /compact and MID-TURN after
+    # auto-compaction, with the same session going on in the same pane. Clearing
+    # made the glyph vanish from a live session until its next prompt -- for a
+    # /compact, until you typed again -- and publishing `stalled` would paint 🟢
+    # over a working one. The records stay, and the binding is only refreshed.
     #
     # Read with jq rather than matched in the string, and the reason outlives
     # the mode split: SessionEnd ALSO carries the literal "resume", as its
@@ -647,22 +650,29 @@ case "$mode" in
     #
     # One jq pass for both fields. A fork is free here: SessionStart runs once
     # per session, unlike the PostToolBatch path this file is shaped around.
-    rm -rf "$state_dir" 2>/dev/null || true
-    clear_opts
-    unset_opt @claude_session_id
+    # The payload is read before anything is cleared, because `compact` must
+    # keep what the pane holds.
+    session_id=
+    start_source=
     read_stdin
-    [ -n "$json" ] || exit 0
     # The id is sanitised rather than trusted: it is expanded in tmux formats
     # and compared against CLI output, so anything but its own alphabet is
     # dropped. A payload with no id must leave no binding at all — an empty or
     # "null" one would match a row that does not exist.
-    {
-      IFS= read -r session_id
-      IFS= read -r start_source
-    } < <(printf '%s' "$json" | jq -r '
-      (.session_id // "" | gsub("[^A-Za-z0-9_.-]"; "")),
-      (.source // "")
-    ' 2>/dev/null)
+    if [ -n "$json" ]; then
+      {
+        IFS= read -r session_id
+        IFS= read -r start_source
+      } < <(printf '%s' "$json" | jq -r '
+        (.session_id // "" | gsub("[^A-Za-z0-9_.-]"; "")),
+        (.source // "")
+      ' 2>/dev/null)
+    fi
+    if [ "$start_source" != compact ]; then
+      rm -rf "$state_dir" 2>/dev/null || true
+      clear_opts
+      unset_opt @claude_session_id
+    fi
     [ -n "$session_id" ] && set_opt @claude_session_id "$session_id"
     if [ "$start_source" = resume ]; then
       record stalled

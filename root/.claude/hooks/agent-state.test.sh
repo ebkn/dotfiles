@@ -507,15 +507,33 @@ else
   bad "resume left extra records: [${agents//$'\036'/ | }]"
 fi
 
-# compact is the one that would hurt: it fires MID-TURN after auto-compaction,
-# so publishing there would paint the finished-turn glyph over a working
-# session. startup and clear are simply new conversations with nothing to read.
-for src in startup clear compact fork; do
+# startup and clear are new conversations with nothing to read, so they open
+# blank.
+for src in startup clear fork; do
   run busy
   run start "$(start_json "$src")"
   got=$(get_opt @claude_state)
   if [[ -z "$got" ]]; then ok "source=$src opens blank"; else bad "source=$src -> [$got], want blank"; fi
 done
+
+# compact is not a new conversation: the same session goes on in the same pane,
+# after a manual /compact or MID-TURN after auto-compaction. Clearing here made
+# the glyph vanish from a live session until its next prompt, and publishing
+# `stalled` would paint the finished-turn glyph over a working one. So it keeps
+# what the pane holds: the state, the subagent records and the binding.
+run start "$(jq -cn '{hook_event_name:"SessionStart", session_id:"cmp-1", source:"startup"}')"
+run subagent-start "$(agent_json A Explore)"
+run busy
+run start "$(jq -cn '{hook_event_name:"SessionStart", session_id:"cmp-1", source:"compact"}')"
+assert_opt @claude_state busy
+assert_opt @claude_glyph '▶ '
+assert_opt @claude_session_id cmp-1
+if [[ "$(get_opt @claude_agents)" == *Explore* ]]; then
+  ok "compact keeps the subagent records"
+else
+  bad "compact dropped the subagent records: [$(get_opt @claude_agents)]"
+fi
+run subagent-stop "$(agent_json A Explore)"
 
 # SessionEnd carries the literal string "resume" too -- as `reason`, when the
 # session ends because one was resumed elsewhere. Reading `.source` with jq is
