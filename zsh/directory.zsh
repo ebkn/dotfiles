@@ -1,3 +1,15 @@
+# A tmux 3.8 server whose own cwd was deleted (a removed worktree) ignores -c:
+# spawn_pane() skips its chdir when getcwd() fails, so a new pane starts in the
+# dead directory and zsh sets PWD to '.'. Move to the directory tmux was asked
+# for. This repairs a server already in that state without restarting it;
+# .zshrc keeps new servers out of it. A healthy shell pays one string test.
+# See bin/tmux-popup.md ("Why the command cds itself").
+if [[ -n ${TMUX_PANE-} && $PWD != /* ]]; then
+  _start_path=$(tmux display-message -p -t "$TMUX_PANE" '#{pane_start_path}' 2>/dev/null)
+  [[ $_start_path == /* ]] && builtin cd -q -- "$_start_path" 2>/dev/null
+  unset _start_path
+fi
+
 setopt auto_cd
 setopt auto_pushd
 setopt pushd_ignore_dups

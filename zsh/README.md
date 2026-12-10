@@ -221,6 +221,7 @@ or gets the flag on its own line here, with the reason.
 | `ssh-keepalive.test.zsh` | the keepalive ping's lifetime, one per host |
 | `his.test.zsh` | `his()` and `gs()` — see [alias.md](alias.md) |
 | `rm.test.zsh`, `fd.test.zsh` | the two `alias.zsh` wrappers |
+| `directory.test.zsh` | that a tmux pane started in a deleted directory (`PWD=.`) moves to `#{pane_start_path}`, and that a live or non-tmux shell is left alone — see [bin/tmux-popup.md](../bin/tmux-popup.md#why-the-command-cds-itself-instead-of-trusting--c) |
 | `git-worktree.test.zsh` | `gw()` and `gdmerged()` — see [git.md](git.md) |
 | `update.test.zsh` | which releases and uptimes `update-all`'s warning speaks on, that `update-all` still ends with it, the order of its lazy.nvim and Go steps, the guard on its restore, the list of failed pin steps, that npm runs with install scripts off, and that the Go install leaves `tailscale.com` out on WSL only (`update-all::is_wsl`) |
 | `plugin.test.zsh` | that every plugin and zinit carry a commit pin, no ice has `depth`, and zinit is held at its pin; and that no ice makes zinit `cd` the shell (`atload`/`atinit` carry `nocd`, no `multisrc`) |

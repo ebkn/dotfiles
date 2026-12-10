@@ -65,11 +65,13 @@ on its own directory succeeds. The process gets `PWD=.` and stays in the dead
 directory. `t` then showed tig for the deleted worktree's repository, not for
 the one the tab was in. This was measured on a live server.
 
-`.zshrc` now starts the server from `~`, which closes this for plain splits and
-windows too. A server that is already running in a dead directory stays broken
-until it restarts, and a server started some other way (a script running
-`tmux` with no server up) can still land anywhere. So the popup keeps its own
-`cd`.
+Two other guards cover plain splits and windows. `.zshrc` starts the server
+from `~`, so a new server never sits in a directory that can go away. And
+`zsh/directory.zsh` repairs a shell that starts in a dead directory anyway: on a
+server already in that state, or one a script started from elsewhere. zsh sees
+`PWD=.` there and `cd`s to `#{pane_start_path}`, which holds the `-c` directory
+even though tmux never went there (`zsh/directory.test.zsh`). The popup keeps
+its own `cd` because its command is not always a zsh: tig runs without one.
 
 So the session's command is wrapped in `sh -c 'cd "$1" … exec "$@"'`. A
 process can `cd` to an absolute path from a dead directory, so the popup lands
