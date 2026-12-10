@@ -110,20 +110,24 @@ window, so its own order is stable and the cursor does not jump.
 its session was tried, and read as a stray line down the left edge more than as
 "here"; with this window at the top and the cursor lit, the tab row is enough.
 
-**The cursor's block is on grey, and its row lighter still.** The block is a
-tab and the agents under it, or a heading and the rows under it; the band
-(`BAND_SGR`) shows which session the cursor is in at a glance, and the cursor's
-row is lit across the whole width in `bg+` (`CURSOR_BG`, `--highlight-line`)
-with an orange pointer. The gutter is a space: fzf draws `▌` down every row there by
-default, which read as a stray white line.
+**This tab's block is on grey, fixed; the cursor is blue-grey.** Two
+looks for two things: where you are, and where `j`/`k` is. This sidebar's own
+tab and the agents under it are on the band grey (`BAND_SGR`) wherever the
+cursor goes. The cursor's row is lit across the whole width in `bg+`
+(`CURSOR_BG`, a blue-grey, `--highlight-line`) with an orange pointer. The band
+once followed the cursor's block instead, which left nothing saying where you
+are. The gutter is a space: fzf draws `▌` down every row there by default,
+which read as a stray white line.
 
 fzf colours only the cursor's row, so the band is drawn into the rows' text:
 every key carries its block id at the end (`t<tab>`, `h<host>`), `render`
-paints the cursor's block (re-opening the grey after each reset inside a row),
+paints this tab's block (re-opening the grey after each reset inside a row),
 pads it past the edge for fzf to cut (`--ellipsis=''`), and leaves the cursor's
-own row plain so `bg+` shows there. So every cursor move redraws the list:
-`focus` runs `--focus {1}`, which answers `reload-sync(--band {1})` unless the
-list was already drawn for that key; the reload's own `focus` stops there. The
+own row plain so `bg+` shows there. So a cursor entering, leaving or moving
+inside this tab's block redraws the list; elsewhere nothing changes and
+nothing is redrawn. `focus` runs `--focus {1}`, which answers
+`reload-sync(--band {1})` in those cases (and for a list drawn for no key yet,
+on start or after `/`); the reload's own `focus` stops there. The
 redraw **is not tracked**: fzf blocks cursor movement while a tracked reload
 searches, and with `--track` on every reload `jjjj` moved one row. It keeps
 the cursor's index, which is right only because it redraws **the rows this
@@ -158,8 +162,11 @@ the first is left plain and the cursor on the second shows the band, not `bg+`.
 **The mouse wheel scrolls the screen, `j`/`k` move the cursor.** fzf's
 default wheel walks the cursor a row per notch, so it is bound to
 `offset-up`/`offset-down`. fzf keeps the cursor on screen, so a view scrolled
-past it carries it along at the edge, and that carried move is a focus (a band
-redraw) like any other. `--scroll-off=0` makes it the very edge: with fzf's
+past it carries it along at the edge, and that carried move is a focus like
+any other. fzf has no setting that lets the cursor leave the screen, so a
+wheel that never moves the selection is not possible in fzf; the sidebar
+starts with the cursor on this tab, near the top, so scrolling down carries it
+from the first notch. `--scroll-off=0` makes it the very edge: with fzf's
 default of 3 the wheel moved the cursor three rows before it had to. That also
 lets `j`/`k` reach the edge row before the view moves. The same binding once
 carried "N more above / below" labels on rules over and under the list, since
@@ -249,7 +256,7 @@ replaced only when complete), and its `track-current` with `--id-nth 1` keeps
 the cursor on the same row **by its key** across that rebuild, however rows come
 and go above it. Index-based tracking would slide the cursor onto a neighbour
 every time an agent appeared. Only the tick tracks: the band redraw on every
-move does not (see "The cursor's block is on grey" above). `--sync` makes `start` wait for
+move does not (see "This tab's block is on grey" above). `--sync` makes `start` wait for
 the first list, so `pos()` lands on this tab's row. CI pins fzf 0.74.3.
 
 **It never exits on its own.** enter, click, esc, ctrl-c and ctrl-q are all
@@ -355,16 +362,19 @@ The pane section runs the sidebar in a pane, presses enter and esc, and asserts
 a live pane cannot show it, since the script restarts fzf in a loop. Confirmed
 by binding enter to `accept`: the pane survives, the pid changes, the case fails.
 
-The band is checked twice. Headless, `--rows <key>` must put exactly the rows
-of the key's block but the cursor's own on grey, padded past the edge and
-re-opened after the dimmed age; `--focus` must answer a reload for a new key
-and nothing for the key just drawn, which is what keeps a reload from
-triggering the next. In a pane, the grey must follow a real fzf: on start, and
-after `j j j j` sent at once into the next tab — the case that caught the
-tracked reload swallowing keys. The same pane checks the cursor's row as the
-one line in `bg+`, reaching the right edge (`capture-pane -N`; that is what
-`--highlight-line` adds), and that `▌` appears on that line only, not down a
-gutter. Two tick cases in that pane pin the tracking: an agent appearing in
+The band is checked twice. Headless, `--rows <key>` must put exactly this
+tab's block on grey wherever the key is, but for the key's own row when it is
+in that block, padded past the edge and re-opened after the dimmed age; an
+ssh tab's sidebar greys its own block. `--focus` must answer a reload for a
+move into, out of or inside this tab's block, and nothing for a move between
+other rows or for the key just drawn, which is what keeps a reload from
+triggering the next. In a pane, with a real fzf: on start the cursor is on
+this tab's row in `bg+` and its agents are grey; after `j j j j` sent at once
+the cursor is on the next tab and this tab's whole block is grey — the case
+that caught the tracked reload swallowing keys. The same pane checks the
+cursor's row as the one line in `bg+`, reaching the right edge
+(`capture-pane -N`; that is what `--highlight-line` adds), and that `▌` appears
+on that line only, not down a gutter. Two tick cases in that pane pin the tracking: an agent appearing in
 the block above the cursor (dropping `track-current` from the tick fails it,
 confirmed by mutation), and the agent under the cursor changing state, whose
 key must not change with it. Headless, `--band` runs on a crafted, stale

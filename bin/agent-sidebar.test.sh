@@ -229,7 +229,8 @@ strip() { sed $'s/\033\\[[0-9;]*m//g'; }
 rows=$(agent-sidebar --rows)
 plain=$(strip <<<"$rows")
 keys=$(cut -f1 <<<"$plain")
-shown=$(cut -f2 <<<"$plain")
+# Padding the band carries past the edge is not part of what is shown.
+shown=$(cut -f2 <<<"$plain" | sed -E 's/ +$//')
 
 # --- the list ----------------------------------------------------------------
 
@@ -323,7 +324,8 @@ assert_contains "an agent row shows glyph, age, window and how many more agents 
   "$shown" "🛑  5m a-other +1  needs permission"
 # The age is dimmed, as the note is; the window name, which says what the agent
 # is, is not.
-assert_contains "the age is dimmed" "$(grep -F 'a-other' <<<"$rows")" $'🛑 \033[38;5;244m 5m\033[0m a-other'
+# Read without a band (no tab of its own), which re-opens after each reset.
+assert_contains "the age is dimmed" "$(AGENT_SIDEBAR_TAB='' agent-sidebar --rows | grep -F 'a-other' | head -1)" $'🛑 \033[38;5;244m 5m\033[0m a-other'
 # Hours past a day become days, so the age keeps to three cells.
 assert_contains "an age of a day or more is shown in days" "$shown" " 3d remote-b"
 
@@ -334,7 +336,7 @@ assert_contains "an age of a day or more is shown in days" "$shown" " 3d remote-
 # own order. The hosts and "no tab" keep their place after the windows.
 # Shared snapshot, so this reads the same build as above.
 tabs_from() { # <tab> — the tab and heading rows of the list, in order
-  AGENT_SIDEBAR_TAB=$1 agent-sidebar --rows | strip | awk -F'\t' '$1 ~ /^T/ || ($1 ~ /^H/ && $2 != "")' | cut -f2
+  AGENT_SIDEBAR_TAB=$1 agent-sidebar --rows | strip | awk -F'\t' '$1 ~ /^T/ || ($1 ~ /^H/ && $2 != "")' | cut -f2 | sed -E 's/ +$//'
 }
 assert_eq "the WezTerm window this sidebar is in is listed first" \
   " ssh  remote-title
@@ -479,33 +481,41 @@ assert_eq "while the script is unchanged, a tick reloads, tracking the cursor's 
   "track-current+reload-sync($bin/agent-sidebar --rows {1})" \
   "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)"
 
-# --- the cursor's block on grey -------------------------------------------------
+# --- this tab's block on grey ----------------------------------------------------
 
-# The cursor on delta's newest agent: delta's tab row and its other agent are
-# drawn on the band grey, padded past the pane's edge so the grey runs to it;
-# the cursor's own row is left for fzf's bg+, and no row of another block is
-# grey. The band is re-opened after every reset in a row, or the dimmed age
-# would end it halfway.
+# This sidebar is tab 1's (AGENT_SIDEBAR_TAB): alpha's tab row and its agents
+# are on the band grey wherever the cursor is, padded past the pane's edge so
+# the grey runs to it, and no row of another block is grey. Only the cursor's
+# own row, when it is in that block, is left for fzf's bg+. The band is
+# re-opened after every reset in a row, or the dimmed age would end it halfway.
 band=$'\033[48;2;79;88;94m'
 d_new_key=$(grep -F "$(pane_of delta:d-new)|" <<<"$keys")
+a_other_key=$(grep -F "|$a_other_pane|" <<<"$keys")
+alpha_block="▸ alpha-title
+🛑 N a-other +1  needs permission
+▶ N a-main"
 banded=$(agent-sidebar --rows "$d_new_key")
 grey_rows() { grep -F "$band" | strip | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /'; }
-assert_eq "the cursor's block, but for the cursor's row, is on grey" \
-  "delta-title
-▶ N Explore +1" "$(grey_rows <<<"$banded")"
+assert_eq "with the cursor elsewhere, this tab's whole block is on grey" \
+  "$alpha_block" "$(grey_rows <<<"$banded")"
+assert_eq "wherever else: under a heading, the same rows" "$alpha_block" \
+  "$(agent-sidebar --rows "$(grep '|hbox$' <<<"$keys" | tail -1)" | grey_rows)"
+assert_eq "and with no cursor at all" "$alpha_block" "$(agent-sidebar --rows | grey_rows)"
 assert_eq "the grey runs past the pane's edge, for fzf to cut" "1" \
-  "$(grep -F 'delta-title' <<<"$banded" | strip | cut -f2 | awk '{ print (length($0) >= 200) }')"
+  "$(grep -F 'alpha-title' <<<"$banded" | strip | cut -f2 | awk '{ print (length($0) >= 200) }')"
 assert_contains "and survives the reset after the dimmed age" \
-  "$(grep -F 'Explore' <<<"$banded")" $'\033[0m'"$band Explore"
-assert_eq "with the cursor on a tab row, that tab's agents are grey" \
-  "🟢 N d-new
-▶ N Explore +1" "$(agent-sidebar --rows "$(grep '^T|5|' <<<"$keys")" | grey_rows)"
-assert_eq "under a heading, the heading and its rows are the block" \
-  " ssh  box" "$(agent-sidebar --rows "$(grep '|hbox$' <<<"$keys" | tail -1)" | grey_rows)"
-assert_eq "on a blank row, nothing is grey" "" "$(agent-sidebar --rows 'H||||||||' | grey_rows)"
-assert_eq "and with no cursor at all, nothing is" "" "$(agent-sidebar --rows | grey_rows)"
-assert_eq "the no-tab heading is a block too" \
-  "no tab" "$(agent-sidebar --rows "$(grep '|h~$' <<<"$keys" | tail -1)" | grey_rows)"
+  "$(grep -F 'a-other' <<<"$banded")" $'\033[0m'"$band a-other"
+assert_eq "with the cursor on this tab's row, only its agents are grey" \
+  "🛑 N a-other +1  needs permission
+▶ N a-main" "$(agent-sidebar --rows "$(grep '^T|1|' <<<"$keys")" | grey_rows)"
+assert_eq "with the cursor on one of its agents, the rest of the block is" \
+  "▸ alpha-title
+▶ N a-main" "$(agent-sidebar --rows "$a_other_key" | grey_rows)"
+assert_eq "an ssh tab's sidebar greys its own block: the tab and its remote agents" \
+  "▸  ssh  remote-title
+🛑 N remote-title +1  which one?
+▶ N remote-a
+🟢 N remote-b" "$(AGENT_SIDEBAR_TAB=3 agent-sidebar --rows "$d_new_key" | grey_rows)"
 
 # --band draws from the snapshot as it is: it runs on every cursor move, and a
 # rebuild there would cost a wezterm, tmux and agent read per keystroke. A
@@ -521,8 +531,8 @@ printf '%s\n' 0 \
   "0${TAB}A|9|9|/dev/x||@1|%1|busy${TAB}dup-b" >"$snap"
 before=$(lists)
 assert_eq "with a repeated key, only its first row is left plain" \
-  "nine
-dup-b" "$(agent-sidebar --band 'A|9|9|/dev/x||@1|%1|busy|t9' | grey_rows)"
+  "▸ nine
+dup-b" "$(AGENT_SIDEBAR_TAB=9 agent-sidebar --band 'A|9|9|/dev/x||@1|%1|busy|t9' | grey_rows)"
 assert_eq "and --band rebuilt nothing, stale as the snapshot is" "$before" "$(lists)"
 mv "$snap.real" "$snap"
 
@@ -545,15 +555,21 @@ assert_eq "and loading a rebuild (--rows) makes those the snapshot's" \
 assert_eq "with the filter open, no row is drawn on grey" "" \
   "$(FZF_INPUT_STATE=enabled agent-sidebar --rows "$d_new_key" | grey_rows)"
 
-# Every cursor move asks for a redraw; the reload that brings keeps the cursor
-# on its key and fzf reports focus again, which must not reload again.
+# A cursor move redraws only when it changes what is drawn: the cursor
+# entering, leaving or moving inside this tab's block (its row is left out of
+# the band). A list drawn for no key yet is drawn whatever the row. The reload
+# keeps the cursor on its key and fzf reports focus again, which must not
+# reload again.
 export AGENT_SIDEBAR_FOCUS="$work/focus"
+redraw="reload-sync($bin/agent-sidebar --band {1})"
 : >"$AGENT_SIDEBAR_FOCUS"
-assert_eq "a cursor on a new row redraws the list for it" \
-  "reload-sync($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$d_new_key")"
+assert_eq "the first focus redraws, wherever it is" "$redraw" "$(agent-sidebar --focus "$d_new_key")"
 assert_eq "and the focus its reload brings redraws nothing" "" "$(agent-sidebar --focus "$d_new_key")"
-assert_eq "the next row redraws again" \
-  "reload-sync($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$(grep '^T|5|' <<<"$keys")")"
+assert_eq "a move between rows of other blocks redraws nothing" "" \
+  "$(agent-sidebar --focus "$(grep '^T|5|' <<<"$keys")")"
+assert_eq "a move into this tab's block redraws" "$redraw" "$(agent-sidebar --focus "$a_other_key")"
+assert_eq "so does a move inside it" "$redraw" "$(agent-sidebar --focus "$(grep '^T|1|' <<<"$keys")")"
+assert_eq "and a move out of it" "$redraw" "$(agent-sidebar --focus "$d_new_key")"
 # While the filter is open, no redraw: each letter typed moves the focus, and
 # a redraw made fzf match the query again under an enter typed right after.
 # In the order a person goes: `/`, a move while typing, then leaving on that
@@ -751,10 +767,10 @@ assert_contains "and moves focus there" "$(cat "$work/wez.log")" "activate-pane 
 assert_status "fixture: fzf was found" 1 test -z "$before_pid"
 assert_eq "and the same fzf is still running after all of it" "$before_pid" "$(fzf_pid)"
 
-# --- the band follows the cursor, in a pane ------------------------------------
+# --- the band and the cursor, in a pane -------------------------------------------
 
 # The wiring the headless cases cannot show: fzf's focus event must reach
-# --focus, and its reload must bring the grey for the row the cursor is on.
+# --focus, and its reload must leave the cursor's row out of this tab's grey.
 # Its refresh (2) is its own (see fzf_pid), and short enough for the tick case
 # at the end.
 # The first sidebar goes first: run on the same WEZTERM_PANE, it shares the
@@ -768,16 +784,21 @@ band_screen() { tmux capture-pane -p -e -N -t band; }
 grey_shows() { # <rows>: exactly these rows are on the band grey
   [ "$(band_screen | grep -F "$band" | strip | sed -E 's/^ +//; s/ +$//; s/ *[0-9]+[smhd] / N /')" = "$1" ]
 }
-assert_status "on start, the cursor's tab has its agents on grey" 0 wait_until 10 grey_shows "🛑 N a-other +1  needs permission
+cursor_bg=$'\033[48;2;58;81;93m' # CURSOR_BG
+# shellcheck disable=SC2329 # invoked by name through wait_until
+cursor_on() { grep -qF "$1" <<<"$(grep -F "$cursor_bg" <<<"$(band_screen)" | strip)"; }
+assert_status "on start, the cursor is on this tab's row, its agents on grey" \
+  0 wait_until 10 grey_shows "🛑 N a-other +1  needs permission
 ▶ N a-main"
-cursor_row=$(band_screen | grep -F $'\033[48;2;104;115;122m' | strip)
-assert_eq "the cursor's own row is lit in the lighter grey, one row only" "1" "$(grep -c . <<<"$cursor_row")"
+cursor_row=$(band_screen | grep -F "$cursor_bg" | strip)
+assert_eq "the cursor's own row is lit in its blue-grey, one row only" "1" "$(grep -c . <<<"$cursor_row")"
+assert_contains "and it is this tab's row" "$cursor_row" "alpha-title"
 assert_eq "lit to the right edge of the pane" "60" "${#cursor_row}"
 assert_eq "and no gutter line runs down the other rows" "1" "$(band_screen | strip | grep -c '▌')"
 # Four rows down: alpha's two agents, the blank row, delta's tab.
 tmux send-keys -t band j j j j
-assert_status "moving into the next tab moves the grey to it" 0 wait_until 5 grey_shows "🟢 N d-new
-▶ N Explore +1"
+assert_status "j moves the cursor's blue-grey to the next tab" 0 wait_until 5 cursor_on "delta-title"
+assert_status "and this tab's whole block stays on grey, fixed" 0 wait_until 5 grey_shows "$alpha_block"
 
 # An agent appearing above the cursor: the tick's rebuild adds a row to
 # alpha's block, and track-current must keep the cursor on delta's tab, by its
@@ -791,8 +812,7 @@ mkdir -p "$dirs/a-new"
 tmux new-window -d -t alpha -n a-new -c "$dirs/a-new" "$IDLE"
 agent alpha:a-new busy 1
 assert_status "fixture: the tick shows the new agent" 0 wait_until 10 band_showing "a-new"
-assert_status "the cursor stays on delta's tab, its agents still grey" 0 wait_until 5 grey_shows "🟢 N d-new
-▶ N Explore +1"
+assert_status "the cursor stays on delta's tab" 0 wait_until 5 cursor_on "delta-title"
 : >"$work/wez.log"
 tmux send-keys -t band Enter
 assert_status "and enter goes to delta's tab" 0 wait_until 5 logged "activate-tab --tab-id 5"
@@ -800,17 +820,14 @@ tmux kill-window -t alpha:a-new
 
 # The agent under the cursor changing state, the commonest rebuild: its key
 # must not change with it (it once ended in the state), or the tick's tracking
-# loses the row and the band covers the cursor's row until the next move.
+# loses the row and the cursor lands on whatever row keeps its old index.
 tmux send-keys -t band j
-assert_status "fixture: the cursor on d-new" 0 wait_until 5 grey_shows "delta-title
-▶ N Explore +1"
+assert_status "fixture: the cursor on d-new" 0 wait_until 5 cursor_on "d-new"
 tmux set-option -p -t "$(pane_of delta:d-new)" @claude_state busy
 # shellcheck disable=SC2329 # invoked by name through wait_until
 d_new_busy() { grep -q '▶ .*d-new' <<<"$(band_screen | strip)"; }
 assert_status "fixture: the tick shows the new state" 0 wait_until 10 d_new_busy
-assert_status "the band stays on the rest of the block, the cursor's row plain" \
-  0 wait_until 5 grey_shows "delta-title
-▶ N Explore +1"
+assert_status "the cursor stays on d-new" 0 wait_until 5 cursor_on "d-new"
 tmux select-window -t delta:d-old
 : >"$work/wez.log"
 tmux send-keys -t band Enter
