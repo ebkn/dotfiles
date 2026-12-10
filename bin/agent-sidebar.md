@@ -154,9 +154,12 @@ not a cursor move is the mouse wheel: it is bound to `offset-up`/`offset-down`
 so the screen scrolls a row per notch and the cursor is pushed only when it
 would leave the view (binding it to `up`/`down`, which walks the cursor, was
 tried and felt clumsy), and it calls `--view ±1` with the shift. A pushed
-cursor also fires `focus`, so `--view` runs twice; in either order the two
-calls end at fzf's offset, because the pushed cursor sits where the constraint
-holds only that offset. No other `offset-*` action may be bound without passing
+cursor also fires `focus`, so `--view` runs twice, in either order. The
+pushed cursor sits `SCROLL_OFF` rows inside fzf's new offset, so the constraint
+lets no offset past it: the unshifted call keeps whatever offset it finds, and
+the shifted call either lands on fzf's offset or is pulled back to it. The
+shift is what moves the labels; the constraint alone would leave them a row
+behind each notch. No other `offset-*` action may be bound without passing
 its shift too.
 `/` calls `--view` itself: showing the input shortens the list by two lines
 (the input and the separator under it) but fires no event. It models one-line
