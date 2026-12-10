@@ -159,18 +159,21 @@ different agent of the directory becoming the lead still changes it; and two
 rows of one block can share a key (in practice, no longer), in which case only
 the first is left plain and the cursor on the second shows the band, not `bg+`.
 
-**The mouse wheel scrolls the screen, `j`/`k` move the cursor.** fzf's
-default wheel walks the cursor a row per notch, so it is bound to
-`offset-up`/`offset-down`. fzf keeps the cursor on screen, so a view scrolled
-past it carries it along at the edge, and that carried move is a focus like
-any other. fzf has no setting that lets the cursor leave the screen, so a
-wheel that never moves the selection is not possible in fzf; the sidebar
-starts with the cursor on this tab, near the top, so scrolling down carries it
-from the first notch. `--scroll-off=0` makes it the very edge: with fzf's
-default of 3 the wheel moved the cursor three rows before it had to. That also
-lets `j`/`k` reach the edge row before the view moves. The same binding once
-carried "N more above / below" labels on rules over and under the list, since
-dropped.
+**The mouse wheel and the scroll margin are fzf's defaults.** Three other
+settings were tried and dropped:
+
+- the wheel bound to `up`/`down`: walked the cursor a row per notch and felt
+  clumsy;
+- the wheel bound to `offset-up`/`offset-down` (first for "N more above /
+  below" labels on rules over and under the list, since dropped, then with
+  `--scroll-off=0` to move the screen and not the selection): the cursor still
+  followed. fzf keeps the cursor on screen whatever the wheel is bound to and
+  carries it along at the edge, and the sidebar starts with the cursor on this
+  tab near the top, so scrolling down carried it from the first notch.
+
+A wheel that leaves the selection alone is not possible in fzf; it would take a
+list of our own instead of fzf, which is not worth it. The default felt
+better than either binding.
 
 **Agents working in one directory are one row** (`bundles`), keyed by the `dir`
 field (`pane_current_path`). Several panes on one worktree are one piece of
@@ -392,17 +395,8 @@ band pane a 2-second tick took the grey off anyway and hid a `/` that left it
 on; and it sends `/` alone, because a typed letter could filter this tab's
 rows away and hide a band left on. The filter's no-redraw rule is also checked
 headless (`--focus` with the input shown, `--unband`, and `--esc` ending in
-`--focus {1}`). The
-mouse wheel is not driven: a wheel report written into a pane with
-`send-keys -l` reached fzf as nothing.
-
-The view's edge has a section of its own, in a pane too short for the list
-(`edge`, ten lines: the hint and nine rows). `--scroll-off=0` is checked by
-behaviour: `j` walks the cursor to the last row on screen and the first row
-must still be shown, which any margin above 0 would have scrolled away
-(confirmed with 3). The wheel binding alone is read off the running fzf's
-arguments, `scroll-up:offset-up` and `scroll-down:offset-down` one assertion
-each, so how the `--bind` is spelt does not matter.
+`--focus {1}`). The mouse wheel is fzf's default and not driven: a wheel
+report written into a pane with `send-keys -l` reached fzf as nothing.
 
 The sections run one sidebar at a time, each killing its session before the
 next starts. `fzf_pid` finds a sidebar's fzf by its refresh, and each section
