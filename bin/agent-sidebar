@@ -78,8 +78,9 @@ wez() { wezterm cli --no-auto-start "$@"; }
 # --- build the snapshot -------------------------------------------------------
 
 # build_rows — every tab and its agents (those sharing a directory as one), one
-# fzf row each, except that a tab with one agent row is that one row: a hidden
-# key, a tab, then what is shown. Shared by every sidebar, so nothing here may
+# fzf row each, except that a tab with one agent row is that one row (unless
+# the tab mixes ssh and local and that row is remote, which keeps its tag): a
+# hidden key, a tab, then what is shown. Shared by every sidebar, so nothing here may
 # depend on which tab is asking.
 #
 # Key: kind|tab|wezterm pane|tty|host|tmux window|tmux pane|who, and render
@@ -91,7 +92,7 @@ wez() { wezterm cli --no-auto-start "$@"; }
 # On any row naming a tmux pane, a remote agent's tmux window/pane are the
 # LOCAL pane holding its ssh connection, since that is what a jump can focus.
 build_rows() {
-  local panes clients ssh actors
+  local panes clients tmux_panes actors
   panes=$(wez list --format json 2>/dev/null) || panes='[]'
   # client_tty is the tty WezTerm reports for the tab's pane: the link between
   # a tab and the tmux session it shows.
@@ -100,10 +101,13 @@ build_rows() {
   # ties the tab to the remote session it shows (remote_session below).
   # Every pane, not only ssh ones: window_active and window_name also tell
   # whether the window a tab shows mixes ssh and local panes (window_in_view).
-  ssh=$(tmux -u list-panes -a -F $'#{@ssh_host}\t#{session_name}\t#{window_id}\t#{pane_id}\t#{window_active}\t#{window_name}\t#{pane_title}' 2>/dev/null) || true
+  # Fields: 0 ssh host, 1 session, 2 window, 3 pane, 4 window_active,
+  # 5 window_name, 6 pane_title. pane_title stays last: the remote sets it,
+  # and a tab in it would shift every field after it.
+  tmux_panes=$(tmux -u list-panes -a -F $'#{@ssh_host}\t#{session_name}\t#{window_id}\t#{pane_id}\t#{window_active}\t#{window_name}\t#{pane_title}' 2>/dev/null) || true
   actors=$("$agents" --actors 2>/dev/null) || true
 
-  jq -r --arg me "$TITLE" --arg clients "$clients" --arg ssh "$ssh" --arg actors "$actors" "$JQ_PANES"'
+  jq -r --arg me "$TITLE" --arg clients "$clients" --arg tmux_panes "$tmux_panes" --arg actors "$actors" "$JQ_PANES"'
     def lines($s): $s | split("\n") | map(select(length > 0) | split("\t"));
     def uniq: reduce .[] as $x ([]; if any(.[]; . == $x) then . else . + [$x] end);
     def lpad3: ("   " + tostring) | .[-3:];
@@ -140,7 +144,7 @@ build_rows() {
 
     (lines($clients) | map({(.[0]): .[1]}) | add // {}) as $session_of_tty
     | lines($actors) as $actors
-    | lines($ssh) as $all_panes
+    | lines($tmux_panes) as $all_panes
     | ($all_panes | map(select(.[0] != ""))) as $ssh_panes
 
     # One row per tab: the first pane in it that is not a sidebar.
