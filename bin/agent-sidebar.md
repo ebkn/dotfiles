@@ -12,7 +12,6 @@ raised, in whichever window owns it, with the keyboard in it.
 | `SUPER+e` | anywhere | keyboard into the sidebar, or back out of it |
 | `j` / `k`, `g` / `G` | sidebar | down / up, top / bottom (arrows too) |
 | click, `enter` | sidebar | go to that tab; on an agent row, its tmux window too |
-| wheel | sidebar | scroll the list a row per notch; the cursor moves only to stay in view |
 | `/` | sidebar | filter the rows; typing goes into the filter until `esc` |
 | `esc` | sidebar | close the filter; with none open, back to this tab's pane |
 | `ctrl-q` | sidebar | the tmux prefix: focus moves to this tab's pane and the next key reaches its tmux |
@@ -47,8 +46,6 @@ found by the pane cases that filter twice:
   on the next `/`. `/` clears it after `show-input`, where it works.
 
 ```
-j/k ⏎ go  / filter  esc
-────────────────────────  ← "⋯ N more above ⋯" here once scrolled
 ▸ dotfiles                ← the tab this sidebar is in; its window comes first
 🛑  3m dotfiles +1  Bash: rm -rf …  ← +1: one more agent in this directory
                           ← one blank row: the next tab
@@ -63,7 +60,6 @@ api-server
 
  ssh  devbox              ← remote agents no tab shows, same tag
 ▶   2h scratch
-── ⋯ 12 more below ⋯ ───  ← the rows past the bottom edge
 ```
 
 **Nothing is indented.** At 40 cells, four of them on every agent row was a
@@ -114,9 +110,32 @@ window, so its own order is stable and the cursor does not jump.
 its session was tried, and read as a stray line down the left edge more than as
 "here"; with this window at the top and the cursor lit, the tab row is enough.
 
-**The cursor's row is lit across its whole width** (`--highlight-line`, `bg+`)
-with an orange pointer: the default pointer, one cell in the gutter, was easy to
-lose among rows that already carry colour.
+**The cursor's block is on grey, and its row lighter still.** The block is a
+tab and the agents under it, or a heading and the rows under it; the band
+(`#4f585e`) shows which session the cursor is in at a glance, and the cursor's
+row is lit across the whole width in `bg+` (`#68737a`, `--highlight-line`) with
+an orange pointer. The gutter is a space: fzf draws `▌` down every row there by
+default, which read as a stray white line.
+
+fzf colours only the cursor's row, so the band is drawn into the rows' text:
+every key carries its block id at the end (`t<tab>`, `h<host>`), `render`
+paints the cursor's block (re-opening the grey after each reset inside a row),
+pads it past the edge for fzf to cut (`--ellipsis=''`), and leaves the cursor's
+own row plain so `bg+` shows there. So every cursor move redraws the list:
+`focus` runs `--focus {1}`, which answers `reload(--band {1})` unless the list
+was already drawn for that key; the reload's own `focus` stops there. The
+redraw renders the snapshot as it is, with no rebuild, and **is not tracked**:
+fzf blocks cursor movement while a tracked reload searches, and with `--track`
+on every reload `jjjj` moved one row. A band redraw moves no row, so the
+index fzf keeps is right; only the tick, which rebuilds, tracks the key
+(`track-current`). Keys can repeat (two remote agents in one state share
+one); only the first match is left plain, so the cursor on the second shows
+the band, not `bg+`.
+
+**The mouse wheel is fzf's own.** It was bound to `offset-up`/`offset-down`
+for a time, for "N more above / below" labels on rules over and under the list
+(fzf does not export its scroll offset, so a model of it kept the counts); the
+wheel then stopped scrolling at all, and the labels were dropped with it.
 
 **Agents working in one directory are one row** (`bundles`), keyed by the `dir`
 field (`pane_current_path`). Several panes on one worktree are one piece of
@@ -137,40 +156,6 @@ as it once was, drew more eye than any other row, and a red tag, tried next,
 louder still. The test is the tab bar's, a `≫` in the title. The `ssh host`
 heading over remote agents carries the same tag. The colours are written twice,
 in wezterm.lua and in `ssh_tag`, each naming the other.
-
-## The list continues past either edge
-
-A rule runs over the list (under the hint) and another under it, and when rows
-are scrolled off, the rule on that side says how many: `⋯ 4 more above ⋯`,
-`⋯ 12 more below ⋯`. fzf's scrollbar said only that the list was longer, in
-one cell at the right edge, and was off.
-
-fzf exports the cursor (`FZF_POS`), the row count and its own height to a
-binding, but **not how far it has scrolled**. So `--view`, bound to `focus`,
-`result` and `resize`, works the offset out as fzf does (`constrain` in
-terminal.go): from the last one, kept in a file per pane, it moves just enough
-to keep the cursor `SCROLL_OFF` rows from either edge. The one scroll that is
-not a cursor move is the mouse wheel: it is bound to `offset-up`/`offset-down`
-so the screen scrolls a row per notch and the cursor is pushed only when it
-would leave the view (binding it to `up`/`down`, which walks the cursor, was
-tried and felt clumsy), and it calls `--view ±1` with the shift. A pushed
-cursor also fires `focus`, so `--view` runs twice, in either order. The
-pushed cursor sits `SCROLL_OFF` rows inside fzf's new offset, so the constraint
-lets no offset past it: the unshifted call keeps whatever offset it finds, and
-the shifted call either lands on fzf's offset or is pulled back to it. The
-shift is what moves the labels; the constraint alone would leave them a row
-behind each notch. No other `offset-*` action may be bound without passing
-its shift too.
-`/` calls `--view` itself: showing the input shortens the list by two lines
-(the input and the separator under it) but fires no event. It models one-line
-rows only, which is one more reason the list has no `--gap`.
-
-Both rules are always drawn, so the list's height never changes with the
-labels. The one over the list is `--header-border=line`, which sits right on
-the first row; `--list-border=top` put its rule above the hint instead. The one
-under it is the outer `--border=bottom`, which **`FZF_LINES` leaves out**
-(measured on 0.74.3): `CHROME_LINES` is the hint and its rule only, and
-counting the bottom rule put every label one row off.
 
 ## One pane per tab, because WezTerm has no other kind
 
@@ -232,10 +217,11 @@ state by at most one sync.
 ## Keeping the cursor still
 
 fzf ≥ 0.73's `every(N)` event drives the refresh (`reload-sync`, so the list is
-replaced only when complete), and `--track --id-nth 1` keeps the cursor on the
-same row **by its key** across reloads, however rows come and go above it.
-Index-based tracking would slide the cursor onto a neighbour every time an agent
-appeared. `--sync` makes `start` wait for
+replaced only when complete), and its `track-current` with `--id-nth 1` keeps
+the cursor on the same row **by its key** across that rebuild, however rows come
+and go above it. Index-based tracking would slide the cursor onto a neighbour
+every time an agent appeared. Only the tick tracks: the band redraw on every
+move does not (see "The cursor's block is on grey" above). `--sync` makes `start` wait for
 the first list, so `pos()` lands on this tab's row. CI pins fzf 0.74.3.
 
 **It never exits on its own.** enter, click, esc, ctrl-c and ctrl-q are all
@@ -340,21 +326,17 @@ The pane section runs the sidebar in a pane, presses enter and esc, and asserts
 a live pane cannot show it, since the script restarts fzf in a loop. Confirmed
 by binding enter to `accept`: the pane survives, the pid changes, the case fails.
 
-The scroll labels are checked against a real fzf in a pane too short for the
-list: at the top, at the bottom, and after moving back up from the bottom, the
-labels must count exactly the rows the screen leaves out, and the first row
-shown must be the one after those counted above. A wrong `CHROME_LINES` shifts
-every count (this is how `FZF_LINES` leaving out the bottom rule was found);
-moving back up exercises the scroll-off model; opening the filter and growing
-the pane check the two heights only `/` and `resize` tell `--view` about. A list
-that fits (the tall pane) must carry no label. The lit cursor is checked as one
-screen line in `bg+` reaching the pane's right edge (`capture-pane -N`), which
-is what `--highlight-line` adds: fzf colours the text of the cursor row anyway.
-
-The wheel is checked headless, `--view ±1` with the environment fzf would
-export: an SGR wheel report written into the pane with `send-keys -l` reached
-a pane with mouse reporting on and changed nothing, so a real notch is not
-driven by the suite.
+The band is checked twice. Headless, `--rows <key>` must put exactly the rows
+of the key's block but the cursor's own on grey, padded past the edge and
+re-opened after the dimmed age; `--focus` must answer a reload for a new key
+and nothing for the key just drawn, which is what keeps a reload from
+triggering the next. In a pane, the grey must follow a real fzf: on start, and
+after `j j j j` sent at once into the next tab — the case that caught the
+tracked reload swallowing keys. The same pane checks the cursor's row as the
+one line in `bg+`, reaching the right edge (`capture-pane -N`; that is what
+`--highlight-line` adds), and that `▌` appears on that line only, not down a
+gutter. The mouse wheel is fzf's default and not driven: a wheel report written
+into a pane with `send-keys -l` reached fzf as nothing.
 
 The last section runs a second sidebar and puts a newer file behind the same
 symlink. That copy's hint is edited, so what comes up can be told to be the new

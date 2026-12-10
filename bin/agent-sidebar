@@ -10,9 +10,9 @@
 #                                 replaces itself when this script changes)
 #   agent-sidebar --tick          fzf every REFRESH: reload, or end fzf once the
 #                                 script changed
-#   agent-sidebar --rows          what --tick reloads with: the list, marked for this tab
-#   agent-sidebar --view [±1]     fzf on every move: the "more above / below" labels;
-#                                 ±1: the shift a wheel notch already made
+#   agent-sidebar --rows [key]    what --tick reloads with: the list, marked for this
+#                                 tab, the block of the cursor's key on grey
+#   agent-sidebar --focus <key>   fzf on every cursor move: redraw for that key
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
 #   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
 #   agent-sidebar --focus-main    ctrl-c: back to this tab's pane
@@ -57,16 +57,11 @@ readonly NAV_KEYS='j,k,g,G,/'
 # AFTER show-input (cleared before, it is ignored too). The pane cases that
 # filter twice are what found both halves.
 readonly LEAVE_FILTER="hide-input+search()+rebind($NAV_KEYS)"
-# The scroll labels (view) model fzf's scrolling, so both read these: the
-# rows fzf keeps between the cursor and an edge, and the lines of FZF_LINES
-# that are not the list: the header and the rule under it. The rule under the
-# list is the outer --border, which FZF_LINES leaves out (measured on 0.74.3:
-# counting it made every label one row off; the short-pane cases catch that).
-readonly SCROLL_OFF=3
-readonly CHROME_LINES=2
-# And what the open filter takes from the list besides: the input line and the
-# separator fzf draws under it (measured on 0.74.3; the short-pane cases check it).
-readonly INPUT_LINES=2
+# The block the cursor is in (a tab and its agents, or a heading and its rows)
+# is drawn on this grey (render), and the cursor's own row on CURSOR_BG,
+# lighter still (fzf's bg+).
+readonly BAND_SGR=$'\033[48;2;79;88;94m' # #4f585e
+readonly CURSOR_BG='#68737a'
 
 self=$0
 case $self in
@@ -244,14 +239,15 @@ build_rows() {
     + [ ($actors | map(select(.[3] != "" and ((.[3] + "\t" + .[4]) as $k | $claimed | index($k) | not)))) as $rest
         | ($rest | map(.[3]) | uniq)[] as $host
         | ($ssh_panes | map(select(.[0] == $host)) | .[0]) as $sp
-        | [ "H|||||||\t" + ssh_tag + $host,
+        # The host rides in the heading key: render names the block by it.
+        | [ "H||||" + $host + "|||\t" + ssh_tag + $host,
             ( $rest | map(select(.[3] == $host)) | bundles[]
               | agent(.; ($tab_of_session[$sp[1] // ""] // {}); ($sp[2] // ""); ($sp[3] // "")) ) ] ]
     # Agents in a session no tab shows: listed so nothing running is hidden,
     # though there is nowhere to jump (C-q w attaches a tab to it).
     + [ [ $actors[] | select(.[3] == "" and ($tab_of_session[.[4]] == null)) ] as $loose
         | if ($loose | length) > 0
-          then [ "H|||||||\t" + dim("no tab") ] + [ $loose | bundles[] | agent(.; {}; .[0][5]; .[0][9]) ]
+          then [ "H||||~|||\t" + dim("no tab") ] + [ $loose | bundles[] | agent(.; {}; .[0][5]; .[0][9]) ]
           else empty end ]
     | to_entries[] | (.key | tostring) as $g | .value[] | $g + "\t" + .
   ' <<<"$panes"
@@ -313,15 +309,27 @@ refresh_snapshot() {
   fi
 }
 
-# render [pos] — the snapshot as this sidebar shows it: the group (WezTerm
-# window) it is in first, then the rest in their own order, two blank rows
-# between groups; and this tab's row marked. With `pos`, prints only the
+# render [pos] [cursor key] — the snapshot as this sidebar shows it: the group
+# (WezTerm window) it is in first, then the rest in their own order, two blank
+# rows between groups; and this tab's row marked. With `pos`, prints only the
 # 1-based index of that row instead, for the cursor's start position.
+#
+# Every row's key gains the id of its block — `t<tab>` for a tab and the
+# agents under it, `h<host>` for a heading and the rows under it, nothing for a
+# blank row — and the block of the cursor's key (from fzf) is drawn on the
+# band grey across the whole width, but for the cursor's row. fzf can only colour the cursor's own row,
+# so the band is in the text: every reset inside the row re-opens it, and the
+# row is padded with spaces that fzf cuts at the pane's edge (--ellipsis='').
+# The ids are stable across rebuilds, unlike positions, so --track still finds
+# the cursor's row by its key after a reload.
 #
 # Only the tab row is marked. A bar in front of every row of this session was
 # tried, and read as a stray line down the left edge more than as "here".
 render() {
-  awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" '
+  local cur=${2:-} band=""
+  case $cur in *'|'*) band=${cur##*|} ;; esac
+  awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" -v band="$band" \
+    -v cur="$cur" -v bg="$BAND_SGR" '
     NR == 1 { next }
     {
       # Prefixed so the id is never numeric: "0" against an unset mine
@@ -335,21 +343,34 @@ render() {
       if (k[1] == "T" && k[2] == own) mine = g
     }
     # (No apostrophes in this program: it is one single-quoted string.)
-    function out(r, k, at) {
+    function out(r, k, at, key, d) {
       n++
       split(r, k, "|")
+      if (k[1] == "T") block = "t" k[2]
+      else if (k[1] == "H") block = (k[5] == "" ? "" : "h" k[5])
+      at = index(r, "\t")
+      key = substr(r, 1, at - 1) "|" block
+      d = substr(r, at + 1)
       if (k[1] == "T" && k[2] == own) {
         if (mode == "pos") { print n; exit }
-        at = index(r, "\t")
-        r = substr(r, 1, at) "\033[1m▸ " substr(r, at + 1) "\033[0m"
+        d = "\033[1m▸ " d "\033[0m"
       }
-      if (mode != "pos") print r
+      # The cursor row itself is left plain, for fzf to light in bg+: a band
+      # in its text would cover that. Keys can repeat (two remote agents in
+      # one state share one), so only the first match is left out.
+      if (key == cur && !skipped) { skipped = 1 }
+      else if (band != "" && block == band) {
+        gsub(/\033\[0m/, "\033[0m" bg, d)
+        d = bg d pad "\033[0m"
+      }
+      if (mode != "pos") print key "\t" d
     }
     function group(g, i) {
       if (shown++) { out("H|||||||\t"); out("H|||||||\t") }
       for (i = 1; i <= size[g]; i++) out(rows[g, i])
     }
     END {
+      pad = sprintf("%200s", "")
       if (mine != "") group(mine)
       for (i = 1; i <= groups; i++) if (order[i] != mine) group(order[i])
     }
@@ -430,67 +451,22 @@ go() {
   printf 'change-header(%s)+%s\n' "$HINT" "$LEAVE_FILTER"
 }
 
-# view — fzf, whenever the cursor or the list changes: label the rule over the
-# list with how many rows are scrolled off above, and the one under it with how
-# many are below, so the list reads as continuing past either edge.
+# on_focus <key> — fzf, whenever the cursor lands on a row: redraw the list for
+# it (render's band), unless the list already is. A reload keeps the cursor on
+# the same key and fzf then reports focus again; comparing with the key last
+# drawn for is what ends that, rather than looping on reloads.
 #
-# fzf exports the cursor (FZF_POS), the row count and its own height, but not
-# how far it has scrolled. So the offset is worked out here the way fzf works
-# it out (terminal.go, constrain): from the last offset, move it just enough to
-# keep the cursor SCROLL_OFF rows from either edge. A move of the cursor fires
-# `focus` and a change of the list `result`; the mouse wheel moves the view
-# itself (offset-up/down, so the screen scrolls rather than the cursor walking
-# a row per notch, which read as clumsy), and passes the shift here as $1.
-# Only one-line rows are modelled, which is what this list has (no --gap, no
-# --wrap). The offset is kept in a file per sidebar between calls.
-view() {
-  local off="" count cy height so prev above below shift=${1:-0}
-  if [ -n "${AGENT_SIDEBAR_VIEW:-}" ]; then
-    IFS= read -r off <"$AGENT_SIDEBAR_VIEW" 2>/dev/null || true
+# `reload`, not reload-sync, and from the snapshot as it is (--band, no
+# rebuild): keys pressed while a reload-sync ran were lost, so `jjjj` moved
+# one row. The redraw a later key needs comes from that key's own focus.
+on_focus() {
+  local last=""
+  if [ -n "${AGENT_SIDEBAR_FOCUS:-}" ]; then
+    IFS= read -r last <"$AGENT_SIDEBAR_FOCUS" 2>/dev/null || true
+    [ "$1" != "$last" ] || return 0
+    printf '%s\n' "$1" >"$AGENT_SIDEBAR_FOCUS"
   fi
-  case $off in '' | *[!0-9]*) off=0 ;; esac
-  case $shift in -1 | 1) ;; *) shift=0 ;; esac
-  count=${FZF_MATCH_COUNT:-0}
-  cy=$((${FZF_POS:-1} - 1))
-  height=$((${FZF_LINES:-0} - CHROME_LINES))
-  [ "${FZF_INPUT_STATE:-hidden}" = hidden ] || height=$((height - INPUT_LINES))
-  [ "$height" -ge 1 ] || height=1
-  # A wheel notch: fzf has already moved the view by one row (no further than
-  # the list allows) and pushed the cursor along if it would have left it, so
-  # FZF_POS is past that push and the constraint below leaves the view be.
-  off=$((off + shift))
-  [ "$off" -le $((count - height)) ] || off=$((count - height))
-  [ "$off" -ge 0 ] || off=0
-
-  [ "$cy" -lt "$count" ] || cy=$((count - 1))
-  [ "$cy" -ge 0 ] || cy=0
-  local min=$((cy - height + 1)) max=$((count - height))
-  [ "$min" -ge 0 ] || min=0
-  [ "$max" -le "$cy" ] || max=$cy
-  [ "$max" -ge 0 ] || max=0
-  [ "$off" -ge "$min" ] || off=$min
-  [ "$off" -le "$max" ] || off=$max
-  so=$((height / 2))
-  [ "$so" -le "$SCROLL_OFF" ] || so=$SCROLL_OFF
-  while :; do
-    prev=$off
-    if [ $((cy - off)) -lt "$so" ] && [ "$off" -gt "$min" ]; then off=$((off - 1)); fi
-    if [ $((cy - off)) -ge $((height - so)) ] && [ "$off" -lt "$max" ]; then off=$((off + 1)); fi
-    [ "$off" != "$prev" ] || break
-  done
-  [ -z "${AGENT_SIDEBAR_VIEW:-}" ] || printf '%s\n' "$off" >"$AGENT_SIDEBAR_VIEW"
-
-  above=$off
-  below=$((count - off - height))
-  [ "$below" -ge 0 ] || below=0
-  printf 'change-header-label(%s)+change-border-label(%s)\n' \
-    "$(more "$above" above)" "$(more "$below" below)"
-}
-
-# more <n> <where> — a scroll label, or nothing when no row is hidden there.
-more() {
-  [ "$1" -gt 0 ] || return 0
-  printf ' ⋯ %s more %s ⋯ ' "$1" "$2"
+  printf 'reload(%s --band {1})\n' "$self"
 }
 
 # stamp — when this script last changed on disk. A running sidebar keeps the
@@ -505,22 +481,27 @@ tick() {
   if [ -n "${AGENT_SIDEBAR_STAMP:-}" ] && [ "$(stamp)" != "$AGENT_SIDEBAR_STAMP" ]; then
     echo 'become(true)'
   else
-    printf 'reload-sync(%s --rows)\n' "$self"
+    printf 'track-current+reload-sync(%s --rows {1})\n' "$self"
   fi
 }
 
 case ${1:-} in
   --rows)
     refresh_snapshot
-    render
+    render "" "${2:-}"
     exit 0
     ;;
   --tick)
     tick
     exit 0
     ;;
-  --view)
-    view "${2:-0}"
+  --band)
+    # The snapshot exists once fzf runs: the loop built it before starting it.
+    render "" "${2:-}"
+    exit 0
+    ;;
+  --focus)
+    on_focus "${2:-}"
     exit 0
     ;;
   --go)
@@ -541,7 +522,7 @@ case ${1:-} in
     ;;
   '') ;;
   *)
-    echo "usage: ${0##*/} [--rows | --tick | --view [±1] | --go <key> | --esc | --focus-main | --prefix]" >&2
+    echo "usage: ${0##*/} [--rows [key] | --tick | --focus <key> | --go <key> | --esc | --focus-main | --prefix]" >&2
     exit 2
     ;;
 esac
@@ -569,11 +550,11 @@ unset FZF_DEFAULT_OPTS_FILE
 AGENT_SIDEBAR_STAMP=$(stamp)
 export AGENT_SIDEBAR_STAMP
 
-# Where view keeps the scroll offset between calls: one file per pane, so a
-# sidebar restarted in the same pane starts it again rather than adding one.
+# Which key the list was last drawn for (on_focus): one file per pane, so a
+# sidebar restarted in the same pane reuses it rather than adding one.
 mkdir -p "$cache_dir"
-AGENT_SIDEBAR_VIEW="$cache_dir/view-${WEZTERM_PANE:-$$}"
-export AGENT_SIDEBAR_VIEW
+AGENT_SIDEBAR_FOCUS="$cache_dir/focus-${WEZTERM_PANE:-$$}"
+export AGENT_SIDEBAR_FOCUS
 
 # fzf exits on nothing bound below but a tick that finds the script changed,
 # which the exec after it handles. If it exits otherwise (a crash, a signal)
@@ -582,42 +563,42 @@ export AGENT_SIDEBAR_VIEW
 while :; do
   refresh_snapshot
   pos=$(render pos)
-  # A new fzf starts at the top.
-  printf '0\n' >"$AGENT_SIDEBAR_VIEW"
-  # --track with --id-nth 1 keeps the cursor on the same row (by its key)
-  # across every reload, however rows come and go above it. --sync makes
-  # `start` wait for the first list, so pos() lands on this tab's row.
+  # A new fzf starts drawn for no key, so its first focus draws the band.
+  : >"$AGENT_SIDEBAR_FOCUS"
+  # The tick's track-current (with --id-nth 1) keeps the cursor on the same
+  # row, by its key, across a rebuild, however rows come and go above it.
+  # Only the tick tracks, not --track for every reload: fzf blocks cursor
+  # movement while a tracked reload searches, and the band redraw that runs
+  # on every move then put the cursor back, so `jjjj` moved one row. The band
+  # redraw changes no row's place, so the index fzf keeps is the right one.
+  # --sync makes `start` wait for the first list, so pos() lands on this
+  # tab's row.
   # /bin/bash for the bindings: fzf runs them through $SHELL otherwise, and
   # `zsh -c` rebuilds PATH, which hides anything placed on it (bin/agent-sidebar.md).
   # --no-input starts in navigation (see NAV_KEYS); `/` shows the input.
   # No --gap: an empty line after every row turned the blank row between tabs
   # into three, and a tab and its agents read as apart. The blank heading rows
   # (build_rows) are the only spacing, so it falls only between groups.
-  # The cursor's row is lit across its whole width (--highlight-line, bg+):
-  # the pointer alone, one cell in the gutter, was easy to lose.
-  # The rule over the list (--header-border=line, between the header and the
-  # list, where a label touches the first row) and the one under it
-  # (--border=bottom) are always drawn, so the list's height never changes;
-  # view only writes on them. `/` calls view itself: showing the input
-  # shortens the list but fires no event, and the labels stayed stale.
+  # The cursor's row is lit across its whole width (--highlight-line, bg+)
+  # inside the band render draws for its block (focus). The gutter is a space:
+  # fzf draws it as a column of ▌ down every row by default, which read as a
+  # stray white line. --ellipsis='' because the band rows are padded past the
+  # edge, and the cut would otherwise end each in "··".
+  # The mouse wheel is left to fzf: bound to offset-up/down (for scroll
+  # labels since dropped), it stopped scrolling at all.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
-    --id-nth=1 --track --sync \
+    --id-nth=1 --sync \
     --no-sort --layout=reverse --no-multi --no-input \
-    --info=hidden --no-scrollbar --prompt='/ ' --pointer='▌' \
-    --highlight-line --color='bg+:#475258,gutter:-1,pointer:#e69875,label:#859289' \
+    --info=hidden --no-scrollbar --prompt='/ ' --pointer='▌' --gutter=' ' \
+    --ellipsis='' \
+    --highlight-line --color="bg+:$CURSOR_BG,gutter:-1,pointer:#e69875" \
     --header="$HINT" \
-    --header-border=line --border=bottom --border-label-pos=0:bottom \
-    --scroll-off="$SCROLL_OFF" \
     --with-shell='/bin/bash -c' \
     --bind="start:pos(${pos:-1})" \
     --bind="every($REFRESH):transform($self --tick)" \
-    --bind="focus:transform($self --view)" \
-    --bind="result:transform($self --view)" \
-    --bind="resize:transform($self --view)" \
-    --bind="scroll-up:offset-up+transform($self --view -1)" \
-    --bind="scroll-down:offset-down+transform($self --view 1)" \
+    --bind="focus:transform($self --focus {1})" \
     --bind="j:down,k:up,g:first,G:last" \
-    --bind="/:show-input+clear-query+unbind($NAV_KEYS)+transform($self --view)" \
+    --bind="/:show-input+clear-query+unbind($NAV_KEYS)" \
     --bind="enter:transform($self --go {1})" \
     --bind="left-click:transform($self --go {1})" \
     --bind="double-click:ignore" \

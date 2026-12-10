@@ -233,37 +233,37 @@ shown=$(cut -f2 <<<"$plain")
 
 # --- the list ----------------------------------------------------------------
 
-want_keys="T|1|1|$alpha_tty||||
-A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting
-A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy
-H|||||||
-T|5|5|$delta_tty||||
-A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-new '#{window_id}')|$(pane_of delta:d-new)|stalled
-A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-old '#{window_id}')|$(pane_of delta:d-old)|busy
-H|||||||
-T|6|6|$echo_tty||||
-A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-new '#{window_id}')|$(pane_of echo:e-new)|stalled
-A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-old '#{window_id}')|$(pane_of echo:e-old)|busy
-H|||||||
-T|2|2|$beta_tty||||
-H|||||||
-T|7|7|$foxtrot_tty||||
-H|||||||
-H|||||||
-T|3|3|$remote_tty||||
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|asking
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|stalled
-H|||||||
-T|4|4|$plain_tty||||
-H|||||||
-H|||||||
-H|||||||
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy
-H|||||||
-H|||||||
-H|||||||
-A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|busy"
+want_keys="T|1|1|$alpha_tty|||||t1
+A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting|t1
+A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy|t1
+H||||||||
+T|5|5|$delta_tty|||||t5
+A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-new '#{window_id}')|$(pane_of delta:d-new)|stalled|t5
+A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-old '#{window_id}')|$(pane_of delta:d-old)|busy|t5
+H||||||||
+T|6|6|$echo_tty|||||t6
+A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-new '#{window_id}')|$(pane_of echo:e-new)|stalled|t6
+A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-old '#{window_id}')|$(pane_of echo:e-old)|busy|t6
+H||||||||
+T|2|2|$beta_tty|||||t2
+H||||||||
+T|7|7|$foxtrot_tty|||||t7
+H||||||||
+H||||||||
+T|3|3|$remote_tty|||||t3
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|asking|t3
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy|t3
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|stalled|t3
+H||||||||
+T|4|4|$plain_tty|||||t4
+H||||||||
+H||||||||
+H||||box||||hbox
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy|hbox
+H||||||||
+H||||||||
+H||||~||||h~
+A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|busy|h~"
 assert_eq "every tab of every window, each agent under the tab showing its session; tabs and agents blocked first, then the most recent" \
   "$want_keys" "$keys"
 
@@ -347,10 +347,10 @@ foxtrot-title
  ssh  box
 no tab" "$(tabs_from 4)"
 assert_eq "and is spaced from the next by two blank rows, as any group is" \
-  "T|4|4|$plain_tty||||
-H|||||||
-H|||||||
-T|1|1|$alpha_tty||||" \
+  "T|4|4|$plain_tty|||||t4
+H||||||||
+H||||||||
+T|1|1|$alpha_tty|||||t1" \
   "$(AGENT_SIDEBAR_TAB=4 agent-sidebar --rows | strip | cut -f1 | grep -A3 '^T|4|')"
 # A sidebar whose tab is not in the list (its tab could not be read) has no
 # window to put first: every group keeps the shared order, nothing is marked.
@@ -475,32 +475,45 @@ assert_contains "a tick reloads the list while the script is the one the sidebar
   "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)" "reload-sync("
 assert_eq "and ends fzf once the script has changed since" \
   "become(true)" "$(AGENT_SIDEBAR_STAMP=$((started - 1)) agent-sidebar --tick)"
+assert_contains "and reloads for the row the cursor is on, so its block stays grey" \
+  "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)" "--rows {1})"
 
-# --- a wheel notch, headless ---------------------------------------------------
+# --- the cursor's block on grey -------------------------------------------------
 
-# The wheel moves the view (offset-down) and fzf pushes the cursor along when
-# it would leave it; view is told the shift. A terminal's wheel report could
-# not be delivered to fzf through tmux, so this is checked here, with the
-# environment fzf would export: a view of 9 rows (FZF_LINES 11) over 31.
-# From the top, one notch down puts the view at 1 and pushes the cursor to
-# SCROLL_OFF rows below that (index 4, FZF_POS 5).
-vstate="$work/view"
-view_at() { # <offset before> <FZF_POS> <shift>: the labels, then the offset kept
-  echo "$1" >"$vstate"
-  AGENT_SIDEBAR_VIEW=$vstate FZF_LINES=11 FZF_MATCH_COUNT=31 FZF_POS=$2 \
-    FZF_INPUT_STATE=hidden agent-sidebar --view "$3"
-  cat "$vstate"
-}
-assert_eq "a notch down from the top scrolls the view one row" \
-  "change-header-label( ⋯ 1 more above ⋯ )+change-border-label( ⋯ 21 more below ⋯ )
-1" "$(view_at 0 5 1)"
-# The focus event of that push can reach view before the shifted call does:
-# then the shift must not be applied on top of a move already made.
-assert_eq "the cursor push seen first does not move the view by itself" \
-  "0" "$(view_at 0 5 0 | tail -1)"
-assert_eq "a notch up from there scrolls it back" "0" "$(view_at 1 5 -1 | tail -1)"
-assert_eq "a notch down at the bottom moves nothing" "22" "$(view_at 22 31 1 | tail -1)"
-assert_eq "a notch up at the top moves nothing" "0" "$(view_at 0 1 -1 | tail -1)"
+# The cursor on delta's newest agent: delta's tab row and its other agent are
+# drawn on the band grey, padded past the pane's edge so the grey runs to it;
+# the cursor's own row is left for fzf's bg+, and no row of another block is
+# grey. The band is re-opened after every reset in a row, or the dimmed age
+# would end it halfway.
+band=$'\033[48;2;79;88;94m'
+d_new_key=$(grep -F "$(pane_of delta:d-new)|" <<<"$keys")
+banded=$(agent-sidebar --rows "$d_new_key")
+grey_rows() { grep -F "$band" | strip | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /'; }
+assert_eq "the cursor's block, but for the cursor's row, is on grey" \
+  "delta-title
+▶ N Explore +1" "$(grey_rows <<<"$banded")"
+assert_eq "the grey runs past the pane's edge, for fzf to cut" "1" \
+  "$(grep -F 'delta-title' <<<"$banded" | strip | cut -f2 | awk '{ print (length($0) >= 200) }')"
+assert_contains "and survives the reset after the dimmed age" \
+  "$(grep -F 'Explore' <<<"$banded")" $'\033[0m'"$band Explore"
+assert_eq "with the cursor on a tab row, that tab's agents are grey" \
+  "🟢 N d-new
+▶ N Explore +1" "$(agent-sidebar --rows "$(grep '^T|5|' <<<"$keys")" | grey_rows)"
+assert_eq "under a heading, the heading and its rows are the block" \
+  " ssh  box" "$(agent-sidebar --rows "$(grep '|hbox$' <<<"$keys" | tail -1)" | grey_rows)"
+assert_eq "on a blank row, nothing is grey" "" "$(agent-sidebar --rows 'H||||||||' | grey_rows)"
+assert_eq "and with no cursor at all, nothing is" "" "$(agent-sidebar --rows | grey_rows)"
+
+# Every cursor move asks for a redraw; the reload that brings keeps the cursor
+# on its key and fzf reports focus again, which must not reload again.
+export AGENT_SIDEBAR_FOCUS="$work/focus"
+: >"$AGENT_SIDEBAR_FOCUS"
+assert_eq "a cursor on a new row redraws the list for it" \
+  "reload($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$d_new_key")"
+assert_eq "and the focus its reload brings redraws nothing" "" "$(agent-sidebar --focus "$d_new_key")"
+assert_contains "the next row redraws again" \
+  "$(agent-sidebar --focus "$(grep '^T|5|' <<<"$keys")")" "reload("
+unset AGENT_SIDEBAR_FOCUS
 
 # --- enter -------------------------------------------------------------------
 
@@ -576,7 +589,7 @@ assert_status "the sidebar draws the list" 0 wait_until 10 showing "beta-title"
 # the line right under the tab (delta's tab and its newest agent are next to
 # each other in the list), and the next tab one blank line further down.
 after_tab=$(tmux capture-pane -p -t side | awk '
-  found { sub(/^▌ */, ""); print; if (++n == 4) exit }
+  found { sub(/^(▌| )*/, ""); print; if (++n == 4) exit }
   /delta-title/ { found = 1 }')
 assert_eq "a tab's agents sit right under it, one blank line before the next tab" \
   "🟢 N d-new
@@ -682,95 +695,29 @@ assert_contains "and moves focus there" "$(cat "$work/wez.log")" "activate-pane 
 assert_status "fixture: fzf was found" 1 test -z "$before_pid"
 assert_eq "and the same fzf is still running after all of it" "$before_pid" "$(fzf_pid)"
 
-# --- the list continues past either edge ------------------------------------
+# --- the band follows the cursor, in a pane ------------------------------------
 
-# fzf does not say how far it has scrolled, so view works it out the way fzf
-# does. These cases check that against the screen of a real fzf too short for
-# the list: the labels must count exactly the rows the screen does not show,
-# and the first row shown must be the one after those counted above. A wrong
-# height (CHROME_LINES) shifts both counts; a wrong scroll-off model shows only
-# after moving back up from the bottom, which is the last case.
+# The wiring the headless cases cannot show: fzf's focus event must reach
+# --focus, and its reload must bring the grey for the row the cursor is on.
 # Its refresh (59) keeps fzf_pid from matching the other sidebars.
-tmux new-session -d -s short -x 60 -y 12 \
+tmux new-session -d -s band -x 60 -y 80 \
   "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=10 AGENT_SIDEBAR_REFRESH=59 agent-sidebar"
-short() { tmux capture-pane -p -t short; }
+band_screen() { tmux capture-pane -p -e -N -t band; }
 # shellcheck disable=SC2329 # invoked by name through wait_until
-short_showing() {
-  case "$(short)" in *"$1"*) return 0 ;; esac
-  return 1
+grey_shows() { # <rows>: exactly these rows are on the band grey
+  [ "$(band_screen | grep -F "$band" | strip | sed -E 's/^ +//; s/ +$//; s/ *[0-9]+[smhd] / N /')" = "$1" ]
 }
-# One row as text to compare: the gutter, the indent fzf draws and the ages
-# (which move with the clock) taken off.
-norm() { sed -E 's/^▌//; s/^ +//; s/ *[0-9]+[smhd] / N /'; }
-list=$(agent-sidebar --rows | strip | cut -f2 | norm)
-total=$(wc -l <<<"$list" | tr -d ' ')
-height=$((12 - 3)) # the pane, less the header and the rules over and under the list
-# shellcheck disable=SC2329 # invoked by name through wait_until
-labels_say() { # <above> <below> [pane]: both labels, as the screen shows them
-  local s top bottom
-  s=$(tmux capture-pane -p -t "${3:-short}")
-  top=$(sed -n 2p <<<"$s")
-  bottom=$(tail -1 <<<"$s")
-  if [ "$1" -gt 0 ]; then
-    case $top in *"⋯ $1 more above ⋯"*) ;; *) return 1 ;; esac
-  else
-    case $top in *more*) return 1 ;; esac
-  fi
-  if [ "$2" -gt 0 ]; then
-    case $bottom in *"⋯ $2 more below ⋯"*) ;; *) return 1 ;; esac
-  else
-    case $bottom in *more*) return 1 ;; esac
-  fi
-}
-first_shown() { short | sed -n 3p | norm; }
-# The short pane finds its tab from WEZTERM_PANE=10 (tab 1), the same tab the
-# exported AGENT_SIDEBAR_TAB names for `list` above: the two must agree for
-# first_shown to be compared against the right order.
-
-assert_status "a list that fits has no label on either rule" 0 wait_until 5 labels_say 0 0 side
-
-assert_status "fixture: the short sidebar draws the list" 0 wait_until 10 short_showing "alpha-title"
-assert_status "at the top, nothing is above and the rest is counted below" \
-  0 wait_until 5 labels_say 0 $((total - height))
-# The open filter takes two lines from the list (the input and the separator
-# under it): two more rows are below. `/` alone matches every row, so only the
-# height changes.
-tmux send-keys -t short /
-assert_status "with the filter open, the list is two rows shorter and the count follows" \
-  0 wait_until 5 labels_say 0 $((total - height + 2))
-tmux send-keys -t short Escape
-assert_status "and closing it gives the row back" \
-  0 wait_until 5 labels_say 0 $((total - height))
-# The lit cursor: exactly one screen line carries the bg+ colour, and it is
-# the one with the pointer. fzf colours the text of the cursor row even
-# without --highlight-line; what that option adds is the colour running on to
-# the pane's right edge (60 cells), which is what makes the row easy to find.
-lit=$(tmux capture-pane -p -e -N -t short | grep -F $'\033[48;2;71;82;88m' | strip)
-assert_eq "the cursor row, and only it, is lit" "1" "$(grep -c . <<<"$lit")"
-assert_contains "and it is the pointer row" "$lit" "▌"
-assert_eq "lit to the right edge of the pane, not just under its text" "60" "${#lit}"
-tmux send-keys -t short G
-assert_status "at the bottom, the rest is counted above and nothing below" \
-  0 wait_until 5 labels_say $((total - height)) 0
-# Back up from the bottom: fzf keeps three rows between the cursor and the top
-# edge. From the last of nine rows, five presses bring the cursor to the
-# fourth row and the view stays; each of the next three scrolls it by one.
-tmux send-keys -t short k k k k k k k k
-above=$((total - height - 3))
-assert_status "after moving back up, the labels follow the view" \
-  0 wait_until 5 labels_say "$above" 3
-assert_eq "and the first row on screen is the one after those counted above" \
-  "$(sed -n "$((above + 1))p" <<<"$list")" "$(first_shown)"
-# Taller by four: the view (offset total-12, cursor nine rows from the end)
-# can no longer reach past the last row, so fzf pulls it back to total-13 and
-# nothing is left below. Only the resize event can tell view of the new height.
-tmux resize-window -t short -y 16
-tall=$((16 - 3))
-assert_status "after the pane grows, the labels follow the new height" \
-  0 wait_until 5 labels_say $((total - tall)) 0
-assert_eq "and the first row on screen is still the one after those counted above" \
-  "$(sed -n "$((total - tall + 1))p" <<<"$list")" "$(first_shown)"
-tmux kill-session -t short
+assert_status "on start, the cursor's tab has its agents on grey" 0 wait_until 10 grey_shows "🛑 N a-other +1  needs permission
+▶ N a-main"
+cursor_row=$(band_screen | grep -F $'\033[48;2;104;115;122m' | strip)
+assert_eq "the cursor's own row is lit in the lighter grey, one row only" "1" "$(grep -c . <<<"$cursor_row")"
+assert_eq "lit to the right edge of the pane" "60" "${#cursor_row}"
+assert_eq "and no gutter line runs down the other rows" "1" "$(band_screen | strip | grep -c '▌')"
+# Four rows down: alpha's two agents, the blank row, delta's tab.
+tmux send-keys -t band j j j j
+assert_status "moving into the next tab moves the grey to it" 0 wait_until 5 grey_shows "🟢 N d-new
+▶ N Explore +1"
+tmux kill-session -t band
 
 # --- a changed script restarts a running sidebar -----------------------------
 
