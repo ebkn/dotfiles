@@ -475,8 +475,11 @@ assert_contains "a tick reloads the list while the script is the one the sidebar
   "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)" "reload-sync("
 assert_eq "and ends fzf once the script has changed since" \
   "become(true)" "$(AGENT_SIDEBAR_STAMP=$((started - 1)) agent-sidebar --tick)"
-assert_contains "and reloads for the row the cursor is on, so its block stays grey" \
-  "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)" "--rows {1})"
+# Tracked by key across the rebuild (the pane case "an agent appearing above"
+# shows it holds), and for that key, so its block stays grey.
+assert_eq "and the reload tracks the cursor's row and draws its band" \
+  "track-current+reload-sync($bin/agent-sidebar --rows {1})" \
+  "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)"
 
 # --- the cursor's block on grey -------------------------------------------------
 
@@ -503,16 +506,36 @@ assert_eq "under a heading, the heading and its rows are the block" \
   " ssh  box" "$(agent-sidebar --rows "$(grep '|hbox$' <<<"$keys" | tail -1)" | grey_rows)"
 assert_eq "on a blank row, nothing is grey" "" "$(agent-sidebar --rows 'H||||||||' | grey_rows)"
 assert_eq "and with no cursor at all, nothing is" "" "$(agent-sidebar --rows | grey_rows)"
+assert_eq "the no-tab heading is a block too" \
+  "no tab" "$(agent-sidebar --rows "$(grep '|h~$' <<<"$keys" | tail -1)" | grey_rows)"
+
+# --band draws from the snapshot as it is: it runs on every cursor move, and a
+# rebuild there would cost a wezterm, tmux and agent read per keystroke. A
+# crafted, stale snapshot shows both that nothing is rebuilt and the repeated
+# key: two agents of one tab in one state share a key, and only the first is
+# left plain for the cursor (the second then shows the band, not bg+).
+cp "$snap" "$snap.real"
+TAB=$'\t'
+printf '%s\n' 0 \
+  "0${TAB}T|9|9|/dev/x||||${TAB}nine" \
+  "0${TAB}A|9|9|/dev/x||@1|%1|busy${TAB}dup-a" \
+  "0${TAB}A|9|9|/dev/x||@1|%1|busy${TAB}dup-b" >"$snap"
+before=$(lists)
+assert_eq "with a repeated key, only its first row is left plain" \
+  "nine
+dup-b" "$(agent-sidebar --band 'A|9|9|/dev/x||@1|%1|busy|t9' | grey_rows)"
+assert_eq "and --band rebuilt nothing, stale as the snapshot is" "$before" "$(lists)"
+mv "$snap.real" "$snap"
 
 # Every cursor move asks for a redraw; the reload that brings keeps the cursor
 # on its key and fzf reports focus again, which must not reload again.
 export AGENT_SIDEBAR_FOCUS="$work/focus"
 : >"$AGENT_SIDEBAR_FOCUS"
 assert_eq "a cursor on a new row redraws the list for it" \
-  "reload($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$d_new_key")"
+  "reload-sync($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$d_new_key")"
 assert_eq "and the focus its reload brings redraws nothing" "" "$(agent-sidebar --focus "$d_new_key")"
-assert_contains "the next row redraws again" \
-  "$(agent-sidebar --focus "$(grep '^T|5|' <<<"$keys")")" "reload("
+assert_eq "the next row redraws again" \
+  "reload-sync($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$(grep '^T|5|' <<<"$keys")")"
 unset AGENT_SIDEBAR_FOCUS
 
 # --- enter -------------------------------------------------------------------
@@ -699,9 +722,14 @@ assert_eq "and the same fzf is still running after all of it" "$before_pid" "$(f
 
 # The wiring the headless cases cannot show: fzf's focus event must reach
 # --focus, and its reload must bring the grey for the row the cursor is on.
-# Its refresh (59) keeps fzf_pid from matching the other sidebars.
+# Its refresh (2) keeps fzf_pid from matching the other sidebars, and is short
+# enough for the tick case at the end.
+# The first sidebar goes first: run on the same WEZTERM_PANE, it shares the
+# file --focus keeps its last key in, and a focus of its own could make this
+# one think the list already drawn.
+tmux kill-session -t side
 tmux new-session -d -s band -x 60 -y 80 \
-  "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=10 AGENT_SIDEBAR_REFRESH=59 agent-sidebar"
+  "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=10 AGENT_SIDEBAR_REFRESH=2 agent-sidebar"
 band_screen() { tmux capture-pane -p -e -N -t band; }
 # shellcheck disable=SC2329 # invoked by name through wait_until
 grey_shows() { # <rows>: exactly these rows are on the band grey
@@ -717,6 +745,25 @@ assert_eq "and no gutter line runs down the other rows" "1" "$(band_screen | str
 tmux send-keys -t band j j j j
 assert_status "moving into the next tab moves the grey to it" 0 wait_until 5 grey_shows "🟢 N d-new
 ▶ N Explore +1"
+
+# An agent appearing above the cursor: the tick's rebuild adds a row to
+# alpha's block, and track-current must keep the cursor on delta's tab, by its
+# key, rather than on the row now at its old index (the blank row above it).
+# shellcheck disable=SC2329 # invoked by name through wait_until
+band_showing() {
+  case "$(band_screen | strip)" in *"$1"*) return 0 ;; esac
+  return 1
+}
+mkdir -p "$dirs/a-new"
+tmux new-window -d -t alpha -n a-new -c "$dirs/a-new" "$IDLE"
+agent alpha:a-new busy 1
+assert_status "fixture: the tick shows the new agent" 0 wait_until 10 band_showing "a-new"
+assert_status "the cursor stays on delta's tab, its agents still grey" 0 wait_until 5 grey_shows "🟢 N d-new
+▶ N Explore +1"
+: >"$work/wez.log"
+tmux send-keys -t band Enter
+assert_status "and enter goes to delta's tab" 0 wait_until 5 logged "activate-tab --tab-id 5"
+tmux kill-window -t alpha:a-new
 tmux kill-session -t band
 
 # --- a changed script restarts a running sidebar -----------------------------

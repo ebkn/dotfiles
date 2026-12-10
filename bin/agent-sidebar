@@ -12,6 +12,7 @@
 #                                 script changed
 #   agent-sidebar --rows [key]    what --tick reloads with: the list, marked for this
 #                                 tab, the block of the cursor's key on grey
+#   agent-sidebar --band [key]    --rows from the snapshot as it is, no rebuild
 #   agent-sidebar --focus <key>   fzf on every cursor move: redraw for that key
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
 #   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
@@ -320,8 +321,8 @@ refresh_snapshot() {
 # band grey across the whole width, but for the cursor's row. fzf can only colour the cursor's own row,
 # so the band is in the text: every reset inside the row re-opens it, and the
 # row is padded with spaces that fzf cuts at the pane's edge (--ellipsis='').
-# The ids are stable across rebuilds, unlike positions, so --track still finds
-# the cursor's row by its key after a reload.
+# The ids are stable across rebuilds, unlike positions, so the tick's
+# track-current still finds the cursor's row by its key after one.
 #
 # Only the tab row is marked. A bar in front of every row of this session was
 # tried, and read as a stray line down the left edge more than as "here".
@@ -456,9 +457,11 @@ go() {
 # the same key and fzf then reports focus again; comparing with the key last
 # drawn for is what ends that, rather than looping on reloads.
 #
-# `reload`, not reload-sync, and from the snapshot as it is (--band, no
-# rebuild): keys pressed while a reload-sync ran were lost, so `jjjj` moved
-# one row. The redraw a later key needs comes from that key's own focus.
+# From the snapshot as it is (--band, no rebuild), and untracked: fzf blocks
+# the cursor while a tracked reload searches, and `jjjj` moved one row. A band
+# redraw moves no row, so the index fzf keeps is right. reload-sync, not
+# reload: an async reload empties the list while it streams, and an enter in
+# that moment found no row.
 on_focus() {
   local last=""
   if [ -n "${AGENT_SIDEBAR_FOCUS:-}" ]; then
@@ -466,7 +469,7 @@ on_focus() {
     [ "$1" != "$last" ] || return 0
     printf '%s\n' "$1" >"$AGENT_SIDEBAR_FOCUS"
   fi
-  printf 'reload(%s --band {1})\n' "$self"
+  printf 'reload-sync(%s --band {1})\n' "$self"
 }
 
 # stamp — when this script last changed on disk. A running sidebar keeps the
@@ -522,7 +525,7 @@ case ${1:-} in
     ;;
   '') ;;
   *)
-    echo "usage: ${0##*/} [--rows [key] | --tick | --focus <key> | --go <key> | --esc | --focus-main | --prefix]" >&2
+    echo "usage: ${0##*/} [--rows [key] | --band [key] | --tick | --focus <key> | --go <key> | --esc | --focus-main | --prefix]" >&2
     exit 2
     ;;
 esac
