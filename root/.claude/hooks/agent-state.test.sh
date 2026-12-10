@@ -507,33 +507,14 @@ else
   bad "resume left extra records: [${agents//$'\036'/ | }]"
 fi
 
-# startup and clear are new conversations with nothing to read, so they open
-# blank.
+# The other sources are new conversations with nothing to read, so they open
+# blank. compact is not one of them: see its own section below.
 for src in startup clear fork; do
   run busy
   run start "$(start_json "$src")"
   got=$(get_opt @claude_state)
   if [[ -z "$got" ]]; then ok "source=$src opens blank"; else bad "source=$src -> [$got], want blank"; fi
 done
-
-# compact is not a new conversation: the same session goes on in the same pane,
-# after a manual /compact or MID-TURN after auto-compaction. Clearing here made
-# the glyph vanish from a live session until its next prompt, and publishing
-# `stalled` would paint the finished-turn glyph over a working one. So it keeps
-# what the pane holds: the state, the subagent records and the binding.
-run start "$(jq -cn '{hook_event_name:"SessionStart", session_id:"cmp-1", source:"startup"}')"
-run subagent-start "$(agent_json A Explore)"
-run busy
-run start "$(jq -cn '{hook_event_name:"SessionStart", session_id:"cmp-1", source:"compact"}')"
-assert_opt @claude_state busy
-assert_opt @claude_glyph '▶ '
-assert_opt @claude_session_id cmp-1
-if [[ "$(get_opt @claude_agents)" == *Explore* ]]; then
-  ok "compact keeps the subagent records"
-else
-  bad "compact dropped the subagent records: [$(get_opt @claude_agents)]"
-fi
-run subagent-stop "$(agent_json A Explore)"
 
 # SessionEnd carries the literal string "resume" too -- as `reason`, when the
 # session ends because one was resumed elsewhere. Reading `.source` with jq is
@@ -568,6 +549,49 @@ run busy
 run clear 'not json at all'
 assert_exit_zero "clear with an unparsable payload" $?
 assert_opt @claude_state ''
+
+section "start: a compaction keeps the pane"
+# compact is not a new conversation: the same session goes on in the same pane,
+# after a manual /compact or MID-TURN after auto-compaction. Clearing here made
+# the glyph vanish from a live session until its next prompt, and publishing
+# `stalled` would paint the finished-turn glyph over a working one.
+compact_json() { jq -cn --arg id "$1" '{hook_event_name:"SessionStart", source:"compact"} + (if $id == "" then {} else {session_id:$id} end)'; }
+
+# Mid-turn: a busy main thread with a subagent running.
+run start "$(jq -cn '{session_id:"cmp-1", source:"startup"}')"
+run busy
+since_main=$(get_opt @claude_since)
+run subagent-start "$(agent_json A Explore)"
+run start "$(compact_json cmp-1)"
+assert_opt @claude_state busy
+assert_opt @claude_glyph '▶ '
+# The options alone cannot show the records survived: compact publishes
+# nothing, so they are whatever the last publish left. The next batch publishes
+# from the records, and a wiped directory would lose the subagent and restamp
+# main -- invisible within the second, hence the wait.
+next_second "$since_main"
+run busy
+if [[ "$(get_opt @claude_agents)" == *Explore* ]]; then
+  ok "the next publish after compact still lists the subagent"
+else
+  bad "compact dropped the subagent record: [$(get_opt @claude_agents)]"
+fi
+assert_opt @claude_since "$since_main"
+
+# The binding is kept when the payload names no session, and refreshed from it
+# when it names one.
+run start "$(compact_json '')"
+assert_opt @claude_session_id cmp-1
+run start "$(compact_json cmp-2)"
+assert_opt @claude_session_id cmp-2
+
+# After a manual /compact on an idle pane -- the case that was reported: the
+# finished turn's glyph stays.
+run clear
+run start "$(start_json resume)"
+run start "$(compact_json cmp-2)"
+assert_opt @claude_state stalled
+assert_opt @claude_glyph '🟢'
 
 section "correct: the poller's answer overrides the records"
 # `correct` is the half of the fix hooks cannot supply. Three transitions fire
