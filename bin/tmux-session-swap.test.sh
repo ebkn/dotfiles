@@ -262,6 +262,12 @@ not_tree() { [ "$(mode_of "$1")" != tree-mode ]; }
 # open_tree <pane> <session> [<template>] -- choose-tree on <pane>, showing only
 # <session>, expanded: session row, window row, pane rows.
 open_tree() {
+  # A kill reopens the chooser, and tmux ignores a mode set on a pane already
+  # in it, filter included: leave that one first.
+  if is_tree "$1"; then
+    tmux send-keys -t "$1" q
+    wait_until 5 not_tree "$1"
+  fi
   tmux choose-tree -t "$1" -f "#{==:#{session_name},$2}" "${3:-$TEMPLATE}"
   wait_until 5 is_tree "$1"
 }
@@ -280,6 +286,16 @@ answer_until() {
   }
   wait_until 5 press_then "$@"
 }
+
+# `open` is what w runs: the arm for the picking client, then the chooser.
+place "$ttyA" alpha
+paneA=$(tmux display-message -p -t "$ttyA" '#{pane_id}')
+"$SCRIPT" open "$ttyA" "$paneA"
+assert_status "open: the chooser comes up on the pane" 0 wait_until 5 is_tree "$paneA"
+assert_eq "open: armed for the client that asked" "$ttyA" \
+  "$(cat "$XDG_STATE_HOME/tmux-session-swap/armed" 2>/dev/null)"
+tmux send-keys -t "$paneA" q
+wait_until 5 not_tree "$paneA"
 
 place "$ttyA" alpha
 place "$ttyB" bravo
@@ -312,6 +328,15 @@ open_tree "$paneA" victim
 assert_status "x on a session row: y kills that session" 0 answer_until "$ttyA" y gone victim
 assert_eq "x on a session row: the picker did not move" "alpha" "$(where "$ttyA")"
 assert_eq "x on a session row: the other client is left alone" "bravo" "$(where "$ttyB")"
+# The chooser comes back after the kill, so rows can be killed one after
+# another without w each time. It is armed like any other: its Enter reaches
+# `go` (the template names the script that is running), which consumes the arm.
+assert_status "after y the chooser opens again on that client" 0 wait_until 5 is_tree "$paneA"
+assert_eq "and it is armed for that client" "$ttyA" \
+  "$(cat "$XDG_STATE_HOME/tmux-session-swap/armed" 2>/dev/null)"
+tmux send-keys -t "$paneA" Enter
+armed_gone() { [ ! -f "$XDG_STATE_HOME/tmux-session-swap/armed" ]; }
+assert_status "and its Enter reaches go" 0 wait_until 5 armed_gone
 
 tmux new-session -d -s victim "$IDLE"
 tmux split-window -d -t '=victim:' "$IDLE"

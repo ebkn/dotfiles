@@ -686,6 +686,28 @@ else
     "plain: [$got_plain]" "local-7: [$got_local]" "ssh pane: [$got_ssh]"
 fi
 
+# prefix + w marks what is ssh: a remote pane's title reads like a local one,
+# so without the mark a tab that is an ssh connection cannot be told apart in
+# the chooser. Each row kind is its own option, read here in the context of an
+# ssh session and a plain one; the mark must show on every row of the first
+# and none of the second. A lost #{P:} or #{W:} loop just drops it, silently.
+tree_rows() { # <session> -- pane, window and session rows, one per line
+  local o
+  for o in @tree_pane @tree_window @tree_session; do
+    tmux -L "$socket" display-message -p -t "$1:" "#{E:$o}"
+  done
+}
+ssh_rows=$(tree_rows view_ssh)
+plain_rows=$(tree_rows view_plain)
+marked=$(grep -c '≫ box' <<<"$ssh_rows")
+unmarked=$(grep -c '≫' <<<"$plain_rows")
+if [ "$marked" = 3 ] && [ "$unmarked" = 0 ]; then
+  pass "prefix + w marks an ssh pane, its window and its session with ≫ host, and nothing else"
+else
+  fail "prefix + w marks an ssh pane, its window and its session with ≫ host, and nothing else" \
+    "ssh rows:" "$ssh_rows" "plain rows:" "$plain_rows"
+fi
+
 # The tab title WezTerm reads. Two features count on what it contains: the
 # `🛑 N  C-q A` count in the tab bar counts BLOCKED_GLYPH in it, and the purple
 # ssh tab looks for SSH_TAB_MARK. Both ends are pinned elsewhere
@@ -851,38 +873,22 @@ fi
 
 # --- 3. the swap binding survives tmux's own parser -------------------------
 
-# prefix + w is the one binding here whose body is a two-level quoting puzzle:
-# choose-tree's command template is a string inside the binding, and the %%
-# substitution inside *that* has to reach bin/tmux-session-swap with its quotes
-# intact. bin/tmux-session-swap.test.sh covers the script, but nothing covered
-# the wiring, so the whole feature could stop working with every one of its
-# cases still green.
-#
-# It fails quietly in both directions. If the arm half is lost, `go` finds no
-# recorded tty and degrades to a plain switch -- the mirroring bug the swap
-# exists to prevent, back with no message. If the %% escaping is lost, `go`
-# receives a target it cannot resolve, `session_of` returns empty, and w simply
-# does nothing.
+# prefix + w hands the chooser to bin/tmux-session-swap `open`, which needs the
+# picking client's tty (choose-tree's template cannot name it) and the pane to
+# draw on. bin/tmux-session-swap.test.sh covers the script, including the %%
+# template it now builds; nothing but this covers the wiring. Lose the tty and
+# `open` does nothing, so w does nothing, with every script case still green.
 #
 # Asserted against the server rather than the file: the file only says what was
 # written, and the question is what tmux parsed.
 w_binding=$(tmux -L "$socket" list-keys -T prefix 2>/dev/null | grep -E '^bind-key .* w[[:space:]]+run-shell')
 case "$w_binding" in
-  *"tmux-session-swap arm '#{client_tty}'"*)
-    pass "prefix + w arms the swap with the picking client's tty"
+  *"tmux-session-swap open '#{client_tty}' '#{pane_id}'"*)
+    pass "prefix + w opens the swap's chooser with the picking client's tty and pane"
     ;;
   *)
-    fail "prefix + w arms the swap with the picking client's tty" \
-      "the arm half is missing from what tmux parsed:" "${w_binding:-<no w binding found>}"
-    ;;
-esac
-case "$w_binding" in
-  *'tmux-session-swap go \"%%\"'*)
-    pass "prefix + w passes choose-tree's %% through to the swap"
-    ;;
-  *)
-    fail "prefix + w passes choose-tree's %% through to the swap" \
-      "the %% template did not survive parsing:" "${w_binding:-<no w binding found>}"
+    fail "prefix + w opens the swap's chooser with the picking client's tty and pane" \
+      "what tmux parsed:" "${w_binding:-<no w binding found>}"
     ;;
 esac
 

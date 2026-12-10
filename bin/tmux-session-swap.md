@@ -30,6 +30,9 @@ Neither half can be done alone:
 
 `run-shell` **does** expand formats, against the client that pressed the key, so
 the tty is captured in the binding body and parked in a file for the `go` step.
+The binding hands it, with the pane, to `open`, which arms and then opens the
+chooser. `open` is the one place the chooser is opened, because a kill opens it
+again (below) and two copies of the `choose-tree` line would drift.
 
 The window between `arm` and `go` is one keystroke wide; two clients opening the
 chooser inside it would have the second overwrite the first, costing a wrong swap
@@ -71,7 +74,11 @@ disagree.
 What this costs, compared with the native `x`:
 
 - **The tree closes on `x`**, before the question, where the native one stayed
-  open around it. A `n` leaves you out of the chooser.
+  open around it. After a `y`, `kill` reopens it (through `open`, on the
+  client's pane as it is after the kill), so rows can be killed one after
+  another. A `n` still leaves you out of the chooser: `confirm-before` runs
+  nothing on a no. A client whose own session was killed and that detached
+  with it gets no chooser.
 - **On 3.8, `x` cannot be typed into the tree's search or filter prompt.** 3.8
   draws those inside the pane too, so the root `x` catches the key, and nothing
   tells a format or `capture-pane -M` (tree-mode has no `get_screen`) that a
@@ -114,11 +121,12 @@ fails loudly when it is left half-removed. The rest stays green and dead:
 
 ## The binding survives tmux's parser
 
-That the `\"%%\"` nesting comes through intact is no longer a hand-check on tmux
-3.7b — `bin/tmux-conf.test.sh` asserts the `list-keys` readback, because losing
-either half is silent: without the arm, `go` degrades to the plain switch this
-exists to replace; without the escaping, `w` does nothing at all. The config
-loads without an error either way.
+The binding is one `run-shell` now; the `\"%%\"` nesting moved into `open`,
+one quoting level down, where `bin/tmux-session-swap.test.sh` exercises it: the
+chooser `kill` reopens is driven to Enter and must reach `go`.
+`bin/tmux-conf.test.sh` asserts the `list-keys` readback of the binding,
+because losing the tty or the pane is silent: `open` exits doing nothing, and
+so does `w`. The config loads without an error either way.
 
 ## Testing (`tmux-session-swap.test.sh`)
 

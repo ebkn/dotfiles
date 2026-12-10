@@ -87,9 +87,19 @@ of only refusing.
 
 `choose-tree -F` controls only the text after each row's `name:`. The `(n)` key,
 the tree lines and the name are drawn by tmux and cannot be restyled. The format
-is kept in `@tree_format` and passed as `#{E:@tree_format}`, which keeps the
-binding line readable. `E:` is required: without it, the option's text would
-appear as-is instead of being expanded per row.
+is kept in `@tree_format` and passed as `#{E:@tree_format}`. `E:` is required:
+without it, the option's text would appear as-is instead of being expanded per
+row. `@tree_format` only picks the row kind; each kind is an option of its own
+(`@tree_pane`, `@tree_window`, `@tree_session`), so `display-message` can
+expand one in a pane's context and a test can read it back. The tree itself
+cannot be captured (tree-mode has no screen `capture-pane` reads).
+
+**ssh is marked `≫ host`, in the ssh purple, on every row that holds it**: the
+ssh pane, its window and its session. Its title is the remote's (`🟢swe-en-talk`),
+which on its own reads like a local pane, so a tab that is an ssh connection
+could not be told apart. The window and session rows find it with `#{P:…}` and
+`#{W:#{P:…}}` loops over `@ssh_host`. An ssh pane row drops the directory,
+which is the local one the connection was started in and says nothing.
 
 A session row reads `● attached` (green) or `○ no tab` (grey). Under the
 one-tab-one-session rule, "detached" means no WezTerm tab shows the session, so
@@ -269,8 +279,10 @@ What it asserts:
   is measured from the heading rows, not line length**: an entry whose
   description is longer than the terminal, and the fixed footer, both
   legitimately exceed a narrow width.
-- The `prefix + w` binding still carries both halves of the swap wiring — see
-  [tmux-session-swap](tmux-session-swap.md).
+- The `prefix + w` binding hands `tmux-session-swap open` the picking client's
+  tty and pane — see [tmux-session-swap](tmux-session-swap.md).
+- `@tree_pane`, `@tree_window` and `@tree_session` mark ssh with `≫ host` on
+  an ssh session's rows and on no row of a plain one.
 - The root `x` sends tree-mode through `pick-kill` and sends `x` on everywhere
   else — the tmux 3.8 choose-tree crash workaround, see
   [tmux-session-swap](tmux-session-swap.md#x-in-the-chooser-is-routed-through-enter-pick-kill).
