@@ -17,7 +17,9 @@
 # leads to):
 #   open <client_tty> <pane>      arm, then open the chooser on <pane>
 #   arm <client_tty>              record the picking client before choose-tree
-#                                 opens, and drop any kill left pending
+#                                 opens, and drop any kill left pending. w goes
+#                                 through open; arm alone is kept for the
+#                                 suite, which opens a filtered chooser itself
 #   go  <target>                  swap into the chosen target, then disarm --
 #                                 or, with a kill pending, ask to kill it
 #   pick-kill <pane> <client_tty> leave the chooser on <pane> through Enter
@@ -71,7 +73,9 @@ arm() {
 
 # open_chooser <client_tty> <pane> -- the one place the chooser is opened, by
 # `w` and again after a kill. The template names this script by $0, the copy
-# that is running, as confirm_kill does.
+# that is running. Unlike confirm_kill's '$0' it is not quoted for the shell:
+# the template's own quoting already breaks on a ' (see bin/tmux-session-swap.md),
+# and the script lives under ~/.local/bin.
 open_chooser() {
   arm "$1"
   tmux choose-tree -Zw -t "$2" -F '#{E:@tree_format}' \
@@ -194,8 +198,7 @@ case "${1:-}" in
       exit 0
     fi
 
-    from_session=$(tmux list-clients -f "#{==:#{client_tty},$from_tty}" \
-      -F '#{client_session}' 2>/dev/null)
+    from_session=$(client_session "$from_tty")
     # The picking client vanished between arm and go (tab closed mid-chooser).
     [ -n "$from_session" ] || exit 0
     # Picking the session you are already on. A shortcut, NOT a safety gate --
