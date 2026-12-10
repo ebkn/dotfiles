@@ -39,6 +39,22 @@ can only mean the remote and needs no menu.
   local shell beside the remote session are both things you want. `v`/`s` ask
   instead, in the menu below.
 
+## Focus stops at the edge
+
+`h`/`j`/`k`/`l` do nothing when the active pane is already at the window's edge
+on that side (`#{pane_at_left}` and so on). tmux's own `select-pane -L/-D/-U/-R`
+wraps to the far side instead, so in `local | local | ssh` an `l` from the ssh
+pane landed on the leftmost local pane: the key went somewhere, but not where
+it pointed.
+
+- **It applies on both sides of ssh.** The remote runs this same config, so a
+  forwarded `C-q j` also stops at the remote window's edge.
+- **It is the first step towards moving across the ssh boundary.** With no
+  wrap, a key pressed at the local edge from a `myssh` pane has only one thing
+  it can mean: the remote. Forwarding on that condition, instead of only in a
+  window of one `myssh` pane, is the planned next change; the direction that
+  points at a local pane still needs the remote's layout and is not settled.
+
 ## In an ssh pane, `d` / `q` / `F12` (and `v` / `s` under myssh) ask which machine you meant
 
 In a pane with `@ssh_host` (set by `ssh` and `myssh`), these three local
