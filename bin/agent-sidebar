@@ -13,7 +13,7 @@
 #   agent-sidebar --rows [key]    what --tick reloads with: the list, marked for this
 #                                 tab, its block on grey but for the key's row
 #   agent-sidebar --band [key]    --rows on the rows this sidebar shows, no rebuild
-#   agent-sidebar --focus <key>   fzf on every cursor move: redraw when it changes the band
+#   agent-sidebar --focus <key>   fzf on every cursor move: redraw when the move touches this tab's block
 #   agent-sidebar --unband        `/`: draw with no band while the filter is open
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
 #   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
@@ -654,7 +654,7 @@ unset FZF_DEFAULT_OPTS_FILE
 AGENT_SIDEBAR_STAMP=$(stamp)
 export AGENT_SIDEBAR_STAMP
 
-# Which key the list was last drawn for (on_focus): one file per pane, so a
+# The key last focused (on_focus), redrawn for or not: one file per pane, so a
 # sidebar restarted in the same pane reuses it rather than adding one.
 mkdir -p "$cache_dir"
 AGENT_SIDEBAR_FOCUS="$cache_dir/focus-${WEZTERM_PANE:-$$}"

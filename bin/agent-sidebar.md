@@ -143,7 +143,7 @@ redraw there made fzf match the query again, so an enter typed right after the
 query could act on a row of the half-matched list. `render` draws no band
 while fzf reports the input showing (that covers the tick's reload too, which
 brought it back within one `REFRESH`), `/` redraws at once with no band
-(`--unband`, which also forgets the key drawn for), `--focus` does nothing
+(`--unband`, which also forgets the key last focused), `--focus` does nothing
 while the input shows, and leaving the filter ends in `--focus {1}`.
 
 **`--ellipsis=''` holds for every row**, not only banded ones: a long note is
@@ -376,8 +376,8 @@ that caught the tracked reload swallowing keys. The same pane checks the
 cursor's row as the one line in `bg+`, reaching the right edge
 (`capture-pane -N`; that is what `--highlight-line` adds), and that `▌` appears
 on that line only, not down a gutter. Two tick cases in that pane pin the
-tracking: an agent appearing in
-the block above the cursor (dropping `track-current` from the tick fails it,
+tracking: an agent appearing in the block above the cursor (dropping
+`track-current` from the tick fails it,
 confirmed by mutation), and the agent under the cursor changing state, whose
 key must not change with it. Headless, `--band` runs on a crafted, stale
 snapshot: it must rebuild nothing, and with a repeated key leave only the
@@ -391,8 +391,8 @@ fzf shows it executes. Its refresh (57) is far past the waits, because in the
 band pane a 2-second tick took the grey off anyway and hid a `/` that left it
 on; and it sends `/` alone, because a typed letter could filter this tab's
 rows away and hide a band left on. The filter's no-redraw rule is also checked
-headless (`--focus`
-with the input shown, `--unband`, and `--esc` ending in `--focus {1}`). The
+headless (`--focus` with the input shown, `--unband`, and `--esc` ending in
+`--focus {1}`). The
 mouse wheel is not driven: a wheel report written into a pane with
 `send-keys -l` reached fzf as nothing.
 
