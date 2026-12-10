@@ -127,8 +127,8 @@ fails loudly when it is left half-removed. The rest stays green and dead:
 ## The binding survives tmux's parser
 
 The binding is one `run-shell` now; the `\"%%\"` nesting moved into `open`,
-one quoting level down, where `bin/tmux-session-swap.test.sh` exercises it: the
-chooser `kill` reopens is driven to Enter and must reach `go`.
+one quoting level down, where `bin/tmux-session-swap.test.sh` exercises it: its
+`open` case drives the chooser to Enter, which must reach `go`.
 `bin/tmux-conf.test.sh` asserts the `list-keys` readback of the binding,
 because losing the tty or the pane is silent: `open` exits doing nothing, and
 so does `w`. The config loads without an error either way.

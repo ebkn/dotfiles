@@ -256,8 +256,13 @@ paneA=$(tmux display-message -p -t "$ttyA" '#{pane_id}')
 assert_status "open: the chooser comes up on the pane" 0 wait_until 5 is_tree "$paneA"
 assert_eq "open: armed for the client that asked" "$ttyA" \
   "$(cat "$XDG_STATE_HOME/tmux-session-swap/armed" 2>/dev/null)"
-tmux send-keys -t "$paneA" q
-wait_until 5 not_tree "$paneA"
+# The template open builds must reach `go`: a quoting break there makes w do
+# nothing, silently. Enter on the first row, the client's own session, runs
+# `go`, which consumes the arm and moves nobody.
+armed_gone() { [ ! -f "$XDG_STATE_HOME/tmux-session-swap/armed" ]; }
+tmux send-keys -t "$paneA" Enter
+assert_status "open: its Enter reaches go" 0 wait_until 5 armed_gone
+assert_eq "open: and moves nobody on a pick of its own session" "alpha" "$(where "$ttyA")"
 
 # --- x in the chooser: leave choose-tree first, then kill (pick-kill) ---------
 #
@@ -345,7 +350,6 @@ assert_status "after y the chooser opens again on that client" 0 wait_until 5 is
 assert_eq "and it is armed for that client" "$ttyA" \
   "$(cat "$XDG_STATE_HOME/tmux-session-swap/armed" 2>/dev/null)"
 tmux send-keys -t "$paneA" Enter
-armed_gone() { [ ! -f "$XDG_STATE_HOME/tmux-session-swap/armed" ]; }
 assert_status "and its Enter reaches go" 0 wait_until 5 armed_gone
 
 tmux new-session -d -s victim "$IDLE"

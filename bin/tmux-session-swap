@@ -19,7 +19,9 @@
 #   arm <client_tty>              record the picking client before choose-tree
 #                                 opens, and drop any kill left pending. w goes
 #                                 through open; arm alone is kept for the
-#                                 suite, which opens a filtered chooser itself
+#                                 suite, which arms and calls go directly to
+#                                 test the swap without a chooser (and, for
+#                                 x, opens a filtered chooser of its own)
 #   go  <target>                  swap into the chosen target, then disarm --
 #                                 or, with a kill pending, ask to kill it
 #   pick-kill <pane> <client_tty> leave the chooser on <pane> through Enter
