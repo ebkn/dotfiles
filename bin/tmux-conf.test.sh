@@ -567,17 +567,24 @@ fi
 # in a popup-named session holding three panes -- made from the CLI, since the
 # keys under test cannot -- so every refusal has something it could have done:
 # a split adds a third pane, a focus key moves the active one, a resize changes
-# the layout, q asks to kill.
+# the layout, q asks to kill. The panes are top-left, below it, and right, full
+# height. Focus stops at the window's edge, so each focus key starts from a
+# pane with a neighbour on its side, or an unguarded one would also leave the
+# state alone.
 popup_pane=$(tmux -L "$socket" new-session -d -P -F '#{pane_id}' -s _popup_panes -x 100 -y 30 "$probe_cmd")
-tmux -L "$socket" split-window -h -t "$popup_pane" "$probe_cmd"
-tmux -L "$socket" split-window -v -t "$popup_pane" "$probe_cmd"
-tmux -L "$socket" select-pane -t "$popup_pane"
+popup_right=$(tmux -L "$socket" split-window -h -P -F '#{pane_id}' -t "$popup_pane" "$probe_cmd")
+popup_below=$(tmux -L "$socket" split-window -v -P -F '#{pane_id}' -t "$popup_pane" "$probe_cmd")
 tmux -L "$socket" switch-client -t '=_popup_panes'
 popup_state() {
   tmux -L "$socket" display-message -p -t _popup_panes: '#{window_panes} #{pane_id} #{window_layout}'
 }
 refusal='no panes in a popup'
 for k in v s h j k l H J K L q; do
+  case $k in
+    h) tmux -L "$socket" select-pane -t "$popup_right" ;;
+    k) tmux -L "$socket" select-pane -t "$popup_below" ;;
+    *) tmux -L "$socket" select-pane -t "$popup_pane" ;;
+  esac
   before=$(popup_state)
   $outer send-keys C-q "$k"
   if screen_has "$refusal" && [ "$(popup_state)" = "$before" ] && screen_lacks 'kill-pane?'; then
