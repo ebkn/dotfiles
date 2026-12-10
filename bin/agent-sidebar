@@ -98,7 +98,9 @@ build_rows() {
   clients=$(tmux -u list-clients -F $'#{client_tty}\t#{client_session}' 2>/dev/null) || true
   # pane_title of an ssh pane is the remote tmux's set-titles-string: what
   # ties the tab to the remote session it shows (remote_session below).
-  ssh=$(tmux -u list-panes -a -F $'#{@ssh_host}\t#{session_name}\t#{window_id}\t#{pane_id}\t#{pane_title}' 2>/dev/null) || true
+  # Every pane, not only ssh ones: window_active and window_name also tell
+  # whether the window a tab shows mixes ssh and local panes (window_in_view).
+  ssh=$(tmux -u list-panes -a -F $'#{@ssh_host}\t#{session_name}\t#{window_id}\t#{pane_id}\t#{window_active}\t#{window_name}\t#{pane_title}' 2>/dev/null) || true
   actors=$("$agents" --actors 2>/dev/null) || true
 
   jq -r --arg me "$TITLE" --arg clients "$clients" --arg ssh "$ssh" --arg actors "$actors" "$JQ_PANES"'
@@ -138,7 +140,8 @@ build_rows() {
 
     (lines($clients) | map({(.[0]): .[1]}) | add // {}) as $session_of_tty
     | lines($actors) as $actors
-    | (lines($ssh) | map(select(.[0] != ""))) as $ssh_panes
+    | lines($ssh) as $all_panes
+    | ($all_panes | map(select(.[0] != ""))) as $ssh_panes
 
     # One row per tab: the first pane in it that is not a sidebar.
     | own_panes($me) as $panes
@@ -172,12 +175,21 @@ build_rows() {
       def remote_session($tab):
         ($ssh_panes | map(select(.[1] == $tab.session)) | .[0]) as $sp
         | if $sp == null then null
-          else (($sp[4] // "") | bare_title) as $t
+          else (($sp[6] // "") | bare_title) as $t
           | ([$actors[] | select(.[3] == $sp[0] and .[6] == $t) | .[4]] | uniq) as $s
           | if ($s | length) == 1
             then {host: $sp[0], session: $s[0], win: $sp[2], pane: $sp[3]}
             else null end
           end;
+      # The tmux window a tab shows: whether it mixes ssh and local panes,
+      # and its name without the ssh pane labels. tmux-pane-titles names a
+      # window by its pane labels joined with commas, an ssh one being
+      # "≫"; the tab title is that name only while a local pane is active,
+      # so it is read from tmux rather than from the title.
+      def window_in_view($tab):
+        [$all_panes[] | select(.[1] == $tab.session and .[4] == "1")] as $p
+        | { mixed: (($p | any(.[0] != "")) and ($p | any(.[0] == ""))),
+            local_name: (($p[0][5] // "") | split(",") | map(select(. != "≫")) | join(",")) };
       def remote_agents($tab):
         remote_session($tab) as $r
         | if $r == null then []
@@ -245,12 +257,16 @@ build_rows() {
             # One list, in the order agents have within a group, so a blocked
             # remote agent is not left below a busy local one.
             | ($local + $remote | sort_by(.b[0] | recency)) as $rows
-            # A tab holding both local and ssh agents is neither: the tag goes
-            # on each remote agent row instead, so it marks what is typed
-            # elsewhere and nothing else. The tab title would carry it only
-            # because the pane in view happens to be the ssh one.
-            | (($local | length) > 0 and ($remote | length) > 0) as $mixed
-            | (if $mixed then $tab.title | bare_title else $tab.title | tab_text end) as $title
+            # A tab whose window in view mixes ssh and local panes, or that
+            # holds both local and ssh agents, is neither: the tag goes on each
+            # remote agent row instead, so it marks what is typed elsewhere and
+            # nothing else. The title is the names of the local panes alone when
+            # the window mixes them, else the title with its tag left off.
+            | window_in_view($tab) as $view
+            | ($view.mixed or (($local | length) > 0 and ($remote | length) > 0)) as $mixed
+            | (if $view.mixed then $view.local_name
+               elif $mixed then $tab.title | bare_title
+               else $tab.title | tab_text end) as $title
             # A tab with one agent row is that row, under the tab title: a
             # line of its own for the tab said nothing the agent row did not.
             # It stays a T row, so it is marked and banded as the tab, and it

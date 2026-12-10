@@ -560,6 +560,21 @@ assert_status "and the tab title has no tag" 1 grep -qx "ssh remote-title" <<<"$
 tmux kill-window -t remote:r-local
 rm -f "$snap"
 
+# A local pane beside the ssh pane, in the window in view, with no agent in it:
+# the window mixes them though the agents do not. tmux-pane-titles would name
+# it by its pane labels, "≫" for the ssh one. The tab is the local name alone,
+# untagged, and the remote agents carry the tag.
+local_pane=$(tmux split-window -d -P -F '#{pane_id}' -t "$ssh_pane" "$IDLE")
+tmux rename-window -t remote:r-main "≫,r-loc"
+out=$(remote_shown)
+assert_eq "a window mixing ssh and local panes is its local name, its remote rows tagged" \
+  "🛑 N ssh remote-title +1  which one?
+▶ N ssh remote-a
+🟢 N ssh remote-b" "$(under "r-loc" "$out" | sed -E 's/ +$//')"
+tmux kill-pane -t "$local_pane"
+tmux rename-window -t remote:r-main r-main
+rm -f "$snap"
+
 # --- the tick: reload, or restart for a changed script ------------------------
 
 started=$(date -r "$bin/agent-sidebar" +%s)
