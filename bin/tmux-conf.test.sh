@@ -717,6 +717,32 @@ else
   fail "prefix + w marks an ssh pane, the window and the session holding it with ≫ host, and nothing else" \
     "$tree_got"
 fi
+# Only what the tree does not show is written: no counts, an attached session
+# a green dot alone, a detached one spelled out. Session rows are expanded by
+# list-sessions, in each session's own context: display-message -t would
+# expand session_attached against a client and read empty, not 0, for a
+# session nobody is on (bin/tmux-session-swap.md).
+# The guard cases' client has detached by now, so one is attached to tree_ssh
+# from the outer server, for an attached row to read.
+$outer new-session -d -s tree_client -x 100 -y 30 "env -u TMUX tmux -L $socket attach -t tree_ssh"
+for _ in $(seq 100); do
+  [ -n "$(tmux -L "$socket" list-sessions -f '#{&&:#{==:#{session_name},tree_ssh},#{session_attached}}' -F x)" ] && break
+  sleep 0.05
+done
+session_rows=$(tmux -L "$socket" list-sessions -F '#{session_attached}|#{E:@tree_session}')
+attached_rows=$(grep -v '^0|' <<<"$session_rows")
+detached_rows=$(grep '^0|' <<<"$session_rows")
+if [ -n "$attached_rows" ] && [ -n "$detached_rows" ] &&
+  ! grep -qv '●' <<<"$attached_rows" && ! grep -q 'attached\|no tab' <<<"$attached_rows" &&
+  ! grep -qv '○ no tab' <<<"$detached_rows" &&
+  ! grep -q 'window' <<<"$session_rows" &&
+  ! grep -q 'pane' <<<"$(row "$ssh_win" @tree_window)"; then
+  pass "prefix + w writes no counts, a dot alone for attached, '○ no tab' for detached"
+else
+  fail "prefix + w writes no counts, a dot alone for attached, '○ no tab' for detached" \
+    "sessions (attached|row):" "$session_rows" "window row: $(row "$ssh_win" @tree_window)"
+fi
+$outer kill-session -t tree_client
 tmux -L "$socket" kill-session -t tree_ssh
 # choose-tree renders @tree_format, which only picks one of the three by row
 # kind; a swapped branch would draw every row with the wrong one. The tree
