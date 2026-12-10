@@ -107,8 +107,12 @@ host name already say it. An ssh window is named by the remote's title (its
 ssh pane's `pane_title`) in place of its local name, which is only the `≫`
 set-titles marker. Its title is the remote's (`🟢notes`),
 which on its own reads like a local pane, so a tab that is an ssh connection
-could not be told apart. The window and session rows find it with `#{P:…}` and
-`#{W:#{P:…}}` loops over `@ssh_host`. An ssh pane row drops the directory,
+could not be told apart. A window's ssh hosts and remote titles are two
+options of their own, `@tree_ssh_hosts` and `@tree_ssh_titles` (`#{P:…}` loops
+over `@ssh_host`); the window row uses both, and the session row runs the first
+over its windows (`#{W:#{E:@tree_ssh_hosts}}`), so the loop is written once.
+The loops are what find an ssh pane that is not the active one, which the
+test's layout is built to need. An ssh pane row drops the directory,
 which is the local one the connection was started in and says nothing.
 
 **Only what the tree does not already show is written.** A session row is a
