@@ -516,6 +516,25 @@ for src in startup clear fork; do
   if [[ -z "$got" ]]; then ok "source=$src opens blank"; else bad "source=$src -> [$got], want blank"; fi
 done
 
+# ...and they drop the records, not just the options. start clears the options
+# itself, so they read blank either way; only the next publish shows whether a
+# previous session's actor survived. Since compact now skips the wipe, this is
+# what keeps the skip from spreading to the sources that must not have it -- the
+# payload-less and unparsable ones included.
+for payload in "$(start_json startup)" "$(start_json clear)" "$(start_json fork)" '' 'not json at all'; do
+  run subagent-start "$(agent_json GHOST GhostActor)"
+  run busy
+  run start "$payload"
+  run busy
+  agents=$(get_opt @claude_agents)
+  if [[ "$agents" != *GhostActor* && "$(grep -c . <<<"${agents//$'\036'/$'\n'}")" -eq 1 ]]; then
+    ok "start [${payload:-<none>}] drops the previous session's records"
+  else
+    bad "start [${payload:-<none>}] left records: [${agents//$'\036'/ | }]"
+  fi
+done
+run clear
+
 # SessionEnd carries the literal string "resume" too -- as `reason`, when the
 # session ends because one was resumed elsewhere. Reading `.source` with jq is
 # what keeps the two apart; a substring match on the payload would light up a
