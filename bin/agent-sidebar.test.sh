@@ -587,6 +587,15 @@ tmux select-pane -t "$ssh_pane" -T "🟢remote-idle"
 out=$(remote_shown)
 assert_status "an unmatched ssh pane in a mixed window leaves the local name" 0 grep -qx "r-loc" <<<"$out"
 assert_eq "and no row under it" "" "$(under "r-loc" "$out")"
+# A local agent in the local pane is then the one row, merged into the tab as
+# any tab with one agent is: only a remote one is kept apart.
+tmux set-option -p -t "$local_pane" @claude_state busy
+tmux set-option -p -t "$local_pane" @claude_since "$((now - 15))"
+out=$(remote_shown)
+assert_status "a mixed window with one local agent still merges it into the tab" \
+  0 grep -qx "▶ N r-loc" <<<"$(sed -E 's/ +$//' <<<"$out")"
+tmux set-option -p -t "$local_pane" -u @claude_state
+tmux set-option -p -t "$local_pane" -u @claude_since
 tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
 # One remote agent: merged into the tab it would be drawn as the local name,
 # untagged, so it stays a row of its own under the tab, with its tag.
