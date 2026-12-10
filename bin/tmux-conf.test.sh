@@ -708,13 +708,18 @@ window=[$(row "$ssh_win" @tree_window)]
 local window=[$(row "$local_win" @tree_window)]
 session=[$(row tree_ssh: @tree_session)]
 plain session=[$(row view_plain: @tree_session)]"
-if [ "$(grep -c '≫ box' <<<"$tree_got")" = 3 ] &&
-  grep -q '^pane=.*≫ box' <<<"$tree_got" &&
-  grep -q '^window=.*≫ box' <<<"$tree_got" &&
-  grep -q '^session=.*≫ box' <<<"$tree_got"; then
-  pass "prefix + w marks an ssh pane, the window and the session holding it with ≫ host, and nothing else"
+# The host leads each such row, in the ssh purple, with no "≫": first thing on
+# a window or session row, and on a pane row right after the glyph column and
+# before the title.
+host_mark='#[fg=#d699b6]box'
+if [ "$(grep -cF "$host_mark" <<<"$tree_got")" = 3 ] &&
+  grep -q '^pane=\[ *#\[fg=#d699b6\]box#\[default\] .' <<<"$tree_got" &&
+  grep -qF "window=[$host_mark " <<<"$tree_got" &&
+  grep -qF "session=[$host_mark " <<<"$tree_got" &&
+  ! grep -q '≫' <<<"$tree_got"; then
+  pass "prefix + w leads an ssh pane, the window and the session holding it with the host, and nothing else"
 else
-  fail "prefix + w marks an ssh pane, the window and the session holding it with ≫ host, and nothing else" \
+  fail "prefix + w leads an ssh pane, the window and the session holding it with the host, and nothing else" \
     "$tree_got"
 fi
 # Only what the tree does not show is written: no counts, an attached session
