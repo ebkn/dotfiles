@@ -122,15 +122,29 @@ every key carries its block id at the end (`t<tab>`, `h<host>`), `render`
 paints the cursor's block (re-opening the grey after each reset inside a row),
 pads it past the edge for fzf to cut (`--ellipsis=''`), and leaves the cursor's
 own row plain so `bg+` shows there. So every cursor move redraws the list:
-`focus` runs `--focus {1}`, which answers `reload(--band {1})` unless the list
-was already drawn for that key; the reload's own `focus` stops there. The
+`focus` runs `--focus {1}`, which answers `reload-sync(--band {1})` unless the
+list was already drawn for that key; the reload's own `focus` stops there. The
 redraw renders the snapshot as it is, with no rebuild, and **is not tracked**:
 fzf blocks cursor movement while a tracked reload searches, and with `--track`
 on every reload `jjjj` moved one row. A band redraw moves no row, so the
 index fzf keeps is right; only the tick, which rebuilds, tracks the key
-(`track-current`). Keys can repeat (two remote agents in one state share
-one); only the first match is left plain, so the cursor on the second shows
-the band, not `bg+`.
+(`track-current`). It is `reload-sync`, not `reload`: an async reload empties
+the list while it streams, and an enter in that moment found no row.
+
+**No band while the filter is open.** Each letter typed moves the focus, and a
+redraw there made fzf match the query again, so an enter typed right after the
+query could act on a row of the half-matched list. `/` draws the list with no
+band (`--unband`, which also forgets the key drawn for), `--focus` does nothing
+while the input shows, and leaving the filter ends in `--focus {1}`.
+
+**The key's last field is who the row is, not its state**: the agent's
+directory (what the row bundles), or its own pane when it has none. Tracking
+compares whole keys, and with the state in it the agent under the cursor
+changing state (the commonest rebuild) lost the row. Two limits remain: the
+key also holds the bundle's lead window and pane, which `--go` needs, so a
+different agent of the directory becoming the lead still changes it; and two
+rows of one block can share a key (in practice, no longer), in which case only
+the first is left plain and the cursor on the second shows the band, not `bg+`.
 
 **The mouse wheel is fzf's own.** It was bound to `offset-up`/`offset-down`
 for a time, for "N more above / below" labels on rules over and under the list
@@ -244,7 +258,8 @@ for picking files, and its `--accept-nth=-1` drops the hidden key while its
 ## Going to a row
 
 The key hidden in field 1 is `kind|tab|wezterm pane|tty|host|tmux window|tmux
-pane|state`. `--go`:
+pane|who|block` (`who` and `block`: above, under the band). `--go` reads the
+first seven:
 
 1. for an agent, `select-window` + `select-pane` on its tmux pane first, so the
    tab is already showing it when it comes up. That changes the session's
@@ -335,8 +350,15 @@ after `j j j j` sent at once into the next tab — the case that caught the
 tracked reload swallowing keys. The same pane checks the cursor's row as the
 one line in `bg+`, reaching the right edge (`capture-pane -N`; that is what
 `--highlight-line` adds), and that `▌` appears on that line only, not down a
-gutter. The mouse wheel is fzf's default and not driven: a wheel report written
-into a pane with `send-keys -l` reached fzf as nothing.
+gutter. Two tick cases in that pane pin the tracking: an agent appearing in
+the block above the cursor (dropping `track-current` from the tick fails it,
+confirmed by mutation), and the agent under the cursor changing state, whose
+key must not change with it. Headless, `--band` runs on a crafted, stale
+snapshot: it must rebuild nothing, and with a repeated key leave only the
+first row plain. The filter's no-redraw rule is checked headless (`--focus`
+with the input shown, `--unband`, and `--esc` ending in `--focus {1}`). The
+mouse wheel is fzf's default and not driven: a wheel report written into a
+pane with `send-keys -l` reached fzf as nothing.
 
 The last section runs a second sidebar and puts a newer file behind the same
 symlink. That copy's hint is edited, so what comes up can be told to be the new

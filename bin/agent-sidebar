@@ -14,6 +14,7 @@
 #                                 tab, the block of the cursor's key on grey
 #   agent-sidebar --band [key]    --rows from the snapshot as it is, no rebuild
 #   agent-sidebar --focus <key>   fzf on every cursor move: redraw for that key
+#   agent-sidebar --unband        `/`: draw with no band while the filter is open
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
 #   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
 #   agent-sidebar --focus-main    ctrl-c: back to this tab's pane
@@ -57,7 +58,7 @@ readonly NAV_KEYS='j,k,g,G,/'
 # the whole list again with the stale query left hidden, and `/` clears it
 # AFTER show-input (cleared before, it is ignored too). The pane cases that
 # filter twice are what found both halves.
-readonly LEAVE_FILTER="hide-input+search()+rebind($NAV_KEYS)"
+LEAVE_FILTER="hide-input+search()+rebind($NAV_KEYS)"
 # The block the cursor is in (a tab and its agents, or a heading and its rows)
 # is drawn on this grey (render), and the cursor's own row on CURSOR_BG,
 # lighter still (fzf's bg+).
@@ -72,6 +73,10 @@ esac
 self="$(cd "$(dirname "$self")" && pwd)/$(basename "$self")"
 bindir=$(dirname "$self")
 agents="$bindir/tmux-agents"
+# Leaving the filter also redraws the band, which on_focus skips while it is
+# open; appended here because it needs $self.
+LEAVE_FILTER="$LEAVE_FILTER+transform($self --focus {1})"
+readonly LEAVE_FILTER
 
 cache_dir="${TMPDIR:-/tmp}"
 cache_dir="${cache_dir%/}/agent-sidebar-$UID"
@@ -87,7 +92,8 @@ wez() { wezterm cli --no-auto-start "$@"; }
 # fzf row each: a hidden key, a tab, then what is shown. Shared by every
 # sidebar, so nothing here may depend on which tab is asking.
 #
-# Key: kind|tab|wezterm pane|tty|host|tmux window|tmux pane|state
+# Key: kind|tab|wezterm pane|tty|host|tmux window|tmux pane|who, and render
+# adds |block. `who` is the agent's directory, or its pane when it has none.
 #   H  a heading, which does nothing
 #   T  a tab
 #   A  an agent; for a remote one, the tmux window/pane are the LOCAL pane
@@ -200,8 +206,15 @@ build_rows() {
       def agent($b; $tab; $twin; $tpane):
         $b[0] as $a
         | ($b | length - 1) as $more
+        # The last field is who the row is, not its state: fzf keeps the
+        # cursor on a row by its whole key across a rebuild, and a state in
+        # it changed the key every time the agent under the cursor changed
+        # state. The directory is what the row stands for (bundles); an
+        # agent with none is its own pane. Remote agents share their local
+        # tmux window and pane, so this is also what tells them apart.
+        | ((if ($a[13] // "") != "" then $a[13] else $a[9] end) | gsub("[|\t]"; " ")) as $who
         | ([ "A", ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
-             ($tab.tty_name // ""), $a[3], $twin, $tpane, $a[10] ] | join("|"))
+             ($tab.tty_name // ""), $a[3], $twin, $tpane, $who ] | join("|"))
           # The age is dimmed like the note: it orders the rows, and once they
           # are ordered it is the least read thing on them.
           + "\t" + $a[1]
@@ -462,14 +475,27 @@ go() {
 # redraw moves no row, so the index fzf keeps is right. reload-sync, not
 # reload: an async reload empties the list while it streams, and an enter in
 # that moment found no row.
+#
+# Not while the filter is open: every letter typed moves the focus, and a
+# redraw then made fzf match the query again, so an enter typed right after
+# the query could land on a row of the half-matched list. `/` clears the band
+# as it opens (--unband) and leaving the filter redraws it (LEAVE_FILTER).
 on_focus() {
   local last=""
+  [ "${FZF_INPUT_STATE:-hidden}" = hidden ] || return 0
   if [ -n "${AGENT_SIDEBAR_FOCUS:-}" ]; then
     IFS= read -r last <"$AGENT_SIDEBAR_FOCUS" 2>/dev/null || true
     [ "$1" != "$last" ] || return 0
     printf '%s\n' "$1" >"$AGENT_SIDEBAR_FOCUS"
   fi
   printf 'reload-sync(%s --band {1})\n' "$self"
+}
+
+# unband — `/`: draw the list with no band, and forget the key it was drawn
+# for, so the first focus after the filter closes draws it again.
+unband() {
+  [ -z "${AGENT_SIDEBAR_FOCUS:-}" ] || : >"$AGENT_SIDEBAR_FOCUS"
+  printf 'reload-sync(%s --band)\n' "$self"
 }
 
 # stamp — when this script last changed on disk. A running sidebar keeps the
@@ -503,6 +529,10 @@ case ${1:-} in
     render "" "${2:-}"
     exit 0
     ;;
+  --unband)
+    unband
+    exit 0
+    ;;
   --focus)
     on_focus "${2:-}"
     exit 0
@@ -525,7 +555,7 @@ case ${1:-} in
     ;;
   '') ;;
   *)
-    echo "usage: ${0##*/} [--rows [key] | --band [key] | --tick | --focus <key> | --go <key> | --esc | --focus-main | --prefix]" >&2
+    echo "usage: ${0##*/} [--rows [key] | --band [key] | --tick | --focus <key> | --unband | --go <key> | --esc | --focus-main | --prefix]" >&2
     exit 2
     ;;
 esac
@@ -601,7 +631,7 @@ while :; do
     --bind="every($REFRESH):transform($self --tick)" \
     --bind="focus:transform($self --focus {1})" \
     --bind="j:down,k:up,g:first,G:last" \
-    --bind="/:show-input+clear-query+unbind($NAV_KEYS)" \
+    --bind="/:transform($self --unband)+show-input+clear-query+unbind($NAV_KEYS)" \
     --bind="enter:transform($self --go {1})" \
     --bind="left-click:transform($self --go {1})" \
     --bind="double-click:ignore" \

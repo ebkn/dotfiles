@@ -234,16 +234,16 @@ shown=$(cut -f2 <<<"$plain")
 # --- the list ----------------------------------------------------------------
 
 want_keys="T|1|1|$alpha_tty|||||t1
-A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting|t1
-A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy|t1
+A|1|1|$alpha_tty||$a_other_win|$a_other_pane|$dirs/a-other|t1
+A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|$dirs/a-main|t1
 H||||||||
 T|5|5|$delta_tty|||||t5
-A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-new '#{window_id}')|$(pane_of delta:d-new)|stalled|t5
-A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-old '#{window_id}')|$(pane_of delta:d-old)|busy|t5
+A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-new '#{window_id}')|$(pane_of delta:d-new)|$dirs/d-new|t5
+A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-old '#{window_id}')|$(pane_of delta:d-old)|$dirs/d-old|t5
 H||||||||
 T|6|6|$echo_tty|||||t6
-A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-new '#{window_id}')|$(pane_of echo:e-new)|stalled|t6
-A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-old '#{window_id}')|$(pane_of echo:e-old)|busy|t6
+A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-new '#{window_id}')|$(pane_of echo:e-new)|$dirs/e-new|t6
+A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-old '#{window_id}')|$(pane_of echo:e-old)|$dirs/a-other|t6
 H||||||||
 T|2|2|$beta_tty|||||t2
 H||||||||
@@ -251,19 +251,19 @@ T|7|7|$foxtrot_tty|||||t7
 H||||||||
 H||||||||
 T|3|3|$remote_tty|||||t3
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|asking|t3
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy|t3
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|stalled|t3
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|/srv/work|t3
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|%11|t3
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|%12|t3
 H||||||||
 T|4|4|$plain_tty|||||t4
 H||||||||
 H||||||||
 H||||box||||hbox
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy|hbox
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|/srv/far|hbox
 H||||||||
 H||||||||
 H||||~||||h~
-A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|busy|h~"
+A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|$dirs/g-main|h~"
 assert_eq "every tab of every window, each agent under the tab showing its session; tabs and agents blocked first, then the most recent" \
   "$want_keys" "$keys"
 
@@ -471,13 +471,11 @@ rm -f "$snap"
 # --- the tick: reload, or restart for a changed script ------------------------
 
 started=$(date -r "$bin/agent-sidebar" +%s)
-assert_contains "a tick reloads the list while the script is the one the sidebar started from" \
-  "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)" "reload-sync("
 assert_eq "and ends fzf once the script has changed since" \
   "become(true)" "$(AGENT_SIDEBAR_STAMP=$((started - 1)) agent-sidebar --tick)"
 # Tracked by key across the rebuild (the pane case "an agent appearing above"
 # shows it holds), and for that key, so its block stays grey.
-assert_eq "and the reload tracks the cursor's row and draws its band" \
+assert_eq "while the script is unchanged, a tick reloads, tracking the cursor's row and drawing its band" \
   "track-current+reload-sync($bin/agent-sidebar --rows {1})" \
   "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)"
 
@@ -517,7 +515,7 @@ assert_eq "the no-tab heading is a block too" \
 cp "$snap" "$snap.real"
 TAB=$'\t'
 printf '%s\n' 0 \
-  "0${TAB}T|9|9|/dev/x||||${TAB}nine" \
+  "0${TAB}T|9|9|/dev/x|||||${TAB}nine" \
   "0${TAB}A|9|9|/dev/x||@1|%1|busy${TAB}dup-a" \
   "0${TAB}A|9|9|/dev/x||@1|%1|busy${TAB}dup-b" >"$snap"
 before=$(lists)
@@ -536,6 +534,16 @@ assert_eq "a cursor on a new row redraws the list for it" \
 assert_eq "and the focus its reload brings redraws nothing" "" "$(agent-sidebar --focus "$d_new_key")"
 assert_eq "the next row redraws again" \
   "reload-sync($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$(grep '^T|5|' <<<"$keys")")"
+# While the filter is open, no redraw: each letter typed moves the focus, and
+# a redraw made fzf match the query again under an enter typed right after.
+assert_eq "with the filter open, a cursor move redraws nothing" "" \
+  "$(FZF_INPUT_STATE=enabled agent-sidebar --focus "$d_new_key")"
+assert_eq "opening the filter draws the list with no band" \
+  "reload-sync($bin/agent-sidebar --band)" "$(agent-sidebar --unband)"
+assert_eq "and forgets the key, so the first focus after it redraws" \
+  "reload-sync($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$(grep '^T|5|' <<<"$keys")")"
+assert_contains "leaving the filter redraws the band too" "$(FZF_INPUT_STATE=enabled agent-sidebar --esc)" \
+  "+transform($bin/agent-sidebar --focus {1})"
 unset AGENT_SIDEBAR_FOCUS
 
 # --- enter -------------------------------------------------------------------
@@ -565,7 +573,7 @@ assert_contains "and its window is asked to come forward" \
   "$(cat "$plain_tty")" $'\033]1337;SetUserVar=focus_window='
 
 # The remote agent's row, exactly as the list built it.
-remote_key=$(awk -F'|' '$5 == "box" && $8 == "asking"' <<<"$keys")
+remote_key=$(awk -F'|' '$5 == "box" && $8 == "/srv/work"' <<<"$keys")
 ssh_win=$(tmux display-message -p -t "$ssh_pane" '#{window_id}')
 tmux select-window -t remote:r-other
 : >"$work/wez.log"
@@ -764,6 +772,26 @@ assert_status "the cursor stays on delta's tab, its agents still grey" 0 wait_un
 tmux send-keys -t band Enter
 assert_status "and enter goes to delta's tab" 0 wait_until 5 logged "activate-tab --tab-id 5"
 tmux kill-window -t alpha:a-new
+
+# The agent under the cursor changing state, the commonest rebuild: its key
+# must not change with it (it once ended in the state), or the tick's tracking
+# loses the row and the band covers the cursor's row until the next move.
+tmux send-keys -t band j
+assert_status "fixture: the cursor on d-new" 0 wait_until 5 grey_shows "delta-title
+▶ N Explore +1"
+tmux set-option -p -t "$(pane_of delta:d-new)" @claude_state busy
+# shellcheck disable=SC2329 # invoked by name through wait_until
+d_new_busy() { grep -q '▶ .*d-new' <<<"$(band_screen | strip)"; }
+assert_status "fixture: the tick shows the new state" 0 wait_until 10 d_new_busy
+assert_status "the band stays on the rest of the block, the cursor's row plain" \
+  0 wait_until 5 grey_shows "delta-title
+▶ N Explore +1"
+tmux select-window -t delta:d-old
+: >"$work/wez.log"
+tmux send-keys -t band Enter
+# shellcheck disable=SC2329 # invoked by name through wait_until
+delta_shows() { [ "$(tmux display-message -p -t delta: '#{window_name}')" = "$1" ]; }
+assert_status "and enter still goes to that agent" 0 wait_until 5 delta_shows d-new
 tmux kill-session -t band
 
 # --- a changed script restarts a running sidebar -----------------------------
