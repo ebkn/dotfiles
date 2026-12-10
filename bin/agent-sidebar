@@ -12,7 +12,7 @@
 #                                 script changed
 #   agent-sidebar --rows [key]    what --tick reloads with: the list, marked for this
 #                                 tab, the block of the cursor's key on grey
-#   agent-sidebar --band [key]    --rows from the snapshot as it is, no rebuild
+#   agent-sidebar --band [key]    --rows on the rows this sidebar shows, no rebuild
 #   agent-sidebar --focus <key>   fzf on every cursor move: redraw for that key
 #   agent-sidebar --unband        `/`: draw with no band while the filter is open
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
@@ -338,7 +338,27 @@ refresh_snapshot() {
   fi
 }
 
-# render [pos] [cursor key] — the snapshot as this sidebar shows it: the group
+# filter_open — whether fzf's input (the filter) shows, which esc, the band
+# and its redraw each decide by. fzf exports the input state to the commands
+# it runs; hidden means navigating. An fzf too old to export FZF_INPUT_STATE
+# reads as hidden, so esc in a filter would leave the sidebar instead of the
+# filter and the band would stay on while filtering; --no-input needs a newer
+# fzf than that anyway, and CI pins 0.74, which has both.
+filter_open() { [ "${FZF_INPUT_STATE:-hidden}" != hidden ]; }
+
+# load_rows [key] — what fzf loads from a rebuild: the snapshot brought up to
+# date, taken as this sidebar's shown rows (take_shown), drawn for the key.
+# Every rebuild fzf loads goes through here (the tick) or does the same two
+# steps (the main loop, which needs the cursor's start position between them),
+# which is what lets --band trust `shown` to be the rows on screen.
+load_rows() {
+  refresh_snapshot
+  take_shown
+  render "" "${1:-}"
+}
+
+# render [pos] [cursor key] — the rows (`shown`, else the snapshot) as this
+# sidebar shows them: the group
 # (WezTerm window) it is in first, then the rest in their own order, two blank
 # rows between groups; and this tab's row marked. With `pos`, prints only the
 # 1-based index of that row instead, for the cursor's start position.
@@ -365,7 +385,7 @@ refresh_snapshot() {
 # tried, and read as a stray line down the left edge more than as "here".
 render() {
   local cur=${2:-} band="" src=$snapshot
-  [ "${FZF_INPUT_STATE:-hidden}" = hidden ] || cur=""
+  ! filter_open || cur=""
   case $cur in *'|'*) band=${cur##*|} ;; esac
   if [ -n "$shown" ] && [ -f "$shown" ]; then src=$shown; fi
   awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" -v band="$band" \
@@ -434,13 +454,9 @@ own_main() {
       | .pane_id // empty' || true
 }
 
-# esc — leave the filter when one is open, otherwise hand focus back. fzf
-# exports the input state to the commands it runs; hidden means navigating.
-# An fzf too old to export FZF_INPUT_STATE reads as hidden, so esc in a filter
-# would leave the sidebar instead of the filter; --no-input needs a newer fzf
-# than that anyway, and CI pins 0.74, which has both.
+# esc — leave the filter when one is open, otherwise hand focus back.
 on_esc() {
-  if [ "${FZF_INPUT_STATE:-hidden}" != hidden ]; then
+  if filter_open; then
     printf '%s\n' "$LEAVE_FILTER"
     return 0
   fi
@@ -496,11 +512,13 @@ go() {
 # the same key and fzf then reports focus again; comparing with the key last
 # drawn for is what ends that, rather than looping on reloads.
 #
-# From the snapshot as it is (--band, no rebuild), and untracked: fzf blocks
-# the cursor while a tracked reload searches, and `jjjj` moved one row. A band
-# redraw moves no row, so the index fzf keeps is right. reload-sync, not
-# reload: an async reload empties the list while it streams, and an enter in
-# that moment found no row.
+# From the rows this sidebar shows (--band, no rebuild), and untracked: fzf
+# blocks the cursor while a tracked reload searches, and `jjjj` moved one row.
+# A band redraw moves no row, so the index fzf keeps is right. reload-sync,
+# not reload: an async reload empties the list while it streams, and an enter
+# in that moment found no row. A tick's rebuild cannot slip in between: it
+# replaces `shown` before fzf loads it, but its reload is tracked, so no cursor
+# move, and no focus, comes until fzf has.
 #
 # Not while the filter is open: every letter typed moves the focus, and a
 # redraw then made fzf match the query again, so an enter typed right after
@@ -508,7 +526,7 @@ go() {
 # as it opens (--unband) and leaving the filter redraws it (LEAVE_FILTER).
 on_focus() {
   local last=""
-  [ "${FZF_INPUT_STATE:-hidden}" = hidden ] || return 0
+  ! filter_open || return 0
   if [ -n "${AGENT_SIDEBAR_FOCUS:-}" ]; then
     IFS= read -r last <"$AGENT_SIDEBAR_FOCUS" 2>/dev/null || true
     [ "$1" != "$last" ] || return 0
@@ -542,9 +560,7 @@ tick() {
 
 case ${1:-} in
   --rows)
-    refresh_snapshot
-    take_shown
-    render "" "${2:-}"
+    load_rows "${2:-}"
     exit 0
     ;;
   --tick)

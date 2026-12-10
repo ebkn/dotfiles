@@ -364,7 +364,11 @@ the block above the cursor (dropping `track-current` from the tick fails it,
 confirmed by mutation), and the agent under the cursor changing state, whose
 key must not change with it. Headless, `--band` runs on a crafted, stale
 snapshot: it must rebuild nothing, and with a repeated key leave only the
-first row plain. In the band pane, `/` must take the grey off the screen and
+first row plain; with `AGENT_SIDEBAR_SHOWN` pointing at crafted rows, it must
+draw those rather than the snapshot, and `--rows` must make them the
+snapshot's (the multi-sidebar case, which one pane cannot stage); and with the
+filter open, `--rows` must put no row on grey. In the band pane, `/` must take
+the grey off the screen and
 esc bring it back: that return runs through a transform nested in the one esc
 is bound to, which only a running fzf shows it executes. The filter's
 no-redraw rule is also checked headless (`--focus`
