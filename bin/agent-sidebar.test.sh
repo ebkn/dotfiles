@@ -802,7 +802,7 @@ tmux set-option -p -t "$(pane_of delta:d-new)" @claude_state stalled
 # must bring it back. That return runs through a transform nested in the
 # transform esc is bound to, which only a running fzf can show it executes.
 # shellcheck disable=SC2329 # invoked by name through wait_until
-grey_any() { [ -n "$(band_screen | grep -F "$band")" ]; }
+grey_any() { grep -qF "$band" <<<"$(band_screen)"; }
 # shellcheck disable=SC2329 # invoked by name through wait_until
 grey_none() { ! grey_any; }
 tmux send-keys -t band / x
