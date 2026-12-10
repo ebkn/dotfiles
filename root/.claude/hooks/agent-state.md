@@ -278,8 +278,8 @@ pane red forever: no hook reports the transition into a shell either, so the
 poller is the only thing that could clear the glyph.
 
 **Those rows carry `sessionId` and nothing about tmux; `$TMUX_PANE` is known
-only inside a hook.** `@claude_session_id` is that join, published once per
-session, and it is the whole reason this hook touches `SessionStart` payloads at
+only inside a hook.** `@claude_session_id` is that join, published when a
+session starts and refreshed at each compaction, and it is the whole reason this hook touches `SessionStart` payloads at
 all. It is deliberately not cleared by `clear_opts` — that runs whenever the
 last actor goes — so the binding outlives every state the session passes
 through, and only `SessionEnd` unbinds it.
@@ -377,8 +377,8 @@ never corrected. So the sidebar's age is always `@claude_since`.
 
 ## Registration
 
-Registered on `SessionStart` (`start`: clear, bind, and open a resumed session
-as `stalled` — see below), `SessionEnd` (`clear`), `UserPromptSubmit` /
+Registered on `SessionStart` (`start`: a new session clears and binds, a
+resumed one opens `stalled`, a compaction keeps the pane — see below), `SessionEnd` (`clear`), `UserPromptSubmit` /
 `PostToolBatch` (busy), `PreToolUse` with matcher `AskUserQuestion` (asking),
 `PermissionRequest` (attribution only, publishes nothing), `Notification`
 (waiting / needs_input), `Stop` (stalled), and `SubagentStart`/`SubagentStop`
@@ -416,9 +416,9 @@ the session ends because one was resumed elsewhere — so `case "$json" in
 different key and only `SessionStart` has one. Since the two events now land on
 different modes (`start` and `clear`), `SessionEnd` cannot reach this branch at
 all; the rule stands anyway, because a substring match written inside `start`
-would fail the same way. This is the one `start` invocation per session, and it
-shares its `jq` pass with the session-id binding, so the fork it costs is
-affordable where the `busy` path would never allow it.
+would fail the same way. `start` runs once per session plus once per
+compaction, and it shares its `jq` pass with the session-id binding, so the
+fork it costs is affordable where the `busy` path would never allow it.
 
 ## Cost
 

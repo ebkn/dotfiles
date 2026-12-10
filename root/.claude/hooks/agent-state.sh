@@ -42,8 +42,9 @@
 # writes — a single shared file would need locking on the hottest path here.
 #
 # Usage: agent-state.sh <mode>
-#   start          — new session in this pane: clear, bind, and a resumed one
-#                    opens `stalled`                (SessionStart)
+#   start          — a new session clears and binds, a resumed one opens
+#                    `stalled`; a compaction keeps the pane and refreshes
+#                    the binding                    (SessionStart)
 #   clear          — drop all state                (SessionEnd)
 #   busy           — working                       (UserPromptSubmit, PostToolBatch)
 #   ask            — read stdin, question          (PreToolUse, matcher AskUserQuestion)
@@ -603,9 +604,10 @@ clear_opts() {
 
 case "$mode" in
   start)
-    # SessionStart does two things. It drops whatever the previous session in
-    # this pane left behind — a pane outlives the sessions run in it, and this
-    # is the `clear` that used to be registered here.
+    # SessionStart does two things. For a new session it drops whatever the
+    # previous session in this pane left behind — a pane outlives the sessions
+    # run in it, and this is the `clear` that used to be registered here. Not
+    # for a compaction, which is the same session going on (below).
     #
     # And it publishes the join key for `claude agents --json`, which is the
     # supported way to read a session's live state ("read session state from a
@@ -648,8 +650,9 @@ case "$mode" in
     # session just ended. `.source` is a different key, and only SessionStart
     # has one.
     #
-    # One jq pass for both fields. A fork is free here: SessionStart runs once
-    # per session, unlike the PostToolBatch path this file is shaped around.
+    # One jq pass for both fields. A fork is affordable here: SessionStart runs
+    # once per session plus once per compaction, rare next to the PostToolBatch
+    # path this file is shaped around.
     # The payload is read before anything is cleared, because `compact` must
     # keep what the pane holds.
     session_id=
@@ -707,7 +710,8 @@ case "$mode" in
     # and dropping it here would hide exactly the agent most likely to need you.
     # SubagentStop is what removes an entry; a subagent that dies without firing
     # it (an interrupt fires nothing) leaves a stale `busy`, which only the
-    # poller's `correct stalled` or SessionStart/SessionEnd clears.
+    # poller's `correct stalled`, a new session or SessionEnd clears (a
+    # compaction does not).
     record stalled
     publish
     ;;
