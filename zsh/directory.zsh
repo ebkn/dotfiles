@@ -3,8 +3,8 @@
 # dead directory and zsh sets PWD to '.'. Move to the directory tmux was asked
 # for. This repairs a server already in that state without restarting it;
 # .zshrc keeps new servers out of it. A healthy shell pays one string test.
-# It runs first so the initial OSC 7 and pane title below report the recovered
-# directory, not '.': `cd -q` fires no chpwd hook to correct them later.
+# It runs first so the initial OSC 7 below reports the recovered directory, not
+# '.': `cd -q` fires no chpwd hook to correct it later.
 # See bin/tmux-popup.md ("Why the command cds itself").
 if [[ -n ${TMUX_PANE-} && $PWD != /* ]]; then
   _start_path=$(tmux display-message -p -t "$TMUX_PANE" '#{pane_start_path}' 2>/dev/null)
