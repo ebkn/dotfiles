@@ -27,6 +27,10 @@ mkdir -p "$stub_bin" "$work/target dir"
 cat >"$stub_bin/tmux" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >>"$TMUX_LOG"
+if [ -n "${STUB_FAIL-}" ]; then
+  echo 'no server running' >&2
+  exit 1
+fi
 case "$1" in
   display-message) printf '%s\n' "$STUB_START_PATH" ;;
 esac
@@ -39,8 +43,10 @@ no() { print -r -- "FAIL $1: $2"; (( failures++ )); }
 eq() { [[ "$2" == "$3" ]] && ok "$1" || no "$1" "want=[$2] got=[$3]"; }
 
 # Start a shell from $1 (deleted first when $2 is "dead"), source the module,
-# print where it ended up. TMUX is left unset so only the recovery and the
-# OSC 7 emit run; TMUX_PANE is what the recovery keys on.
+# print where it ended up, then anything the module wrote to stderr: the
+# recovery must fail silently, so a stray message is a failure of its own.
+# TMUX is left unset so only the recovery and the OSC 7 emit run; TMUX_PANE is
+# what the recovery keys on.
 run_shell() {
   local start=$1 state=$2 pane=$3 answer=${4-$work/target dir}
   : >"$tmux_log"
@@ -51,7 +57,8 @@ run_shell() {
     env -u PWD -u TMUX -u SSH_CONNECTION \
       PATH="$stub_bin:$PATH" TMUX_LOG="$tmux_log" \
       STUB_START_PATH="$answer" TMUX_PANE="$pane" \
-      zsh -f -c 'source "$1" >/dev/null; print -r -- "$PWD"' zsh "$module"
+      zsh -f -c 'source "$1" >/dev/null 2>"$2"; print -r -- "$PWD"; cat -- "$2"' \
+      zsh "$module" "$work/stderr"
   )
 }
 
@@ -75,6 +82,12 @@ eq 'and tmux is not asked' "" "$(<"$tmux_log")"
 
 eq 'when tmux has no start path the shell stays where it is' \
   "." "$(run_shell "$work/gone3" dead %7 '')"
+
+# The -c directory is often a worktree too, and may be gone as well.
+eq 'when the start path is gone too the shell stays, silently' \
+  "." "$(run_shell "$work/gone4" dead %7 "$work/also-gone")"
+eq 'when tmux itself fails the shell stays, silently' \
+  "." "$(STUB_FAIL=1 run_shell "$work/gone5" dead %7)"
 
 (( failures == 0 )) && { print; print 'all passed'; exit 0; }
 print; print "$failures failed"; exit 1
