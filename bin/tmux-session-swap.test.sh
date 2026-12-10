@@ -260,6 +260,11 @@ assert_eq "open: armed for the client that asked" "$ttyA" \
 # nothing, silently. Enter on the first row, the client's own session, runs
 # `go`, which consumes the arm and moves nobody.
 armed_gone() { [ ! -f "$XDG_STATE_HOME/tmux-session-swap/armed" ]; }
+# No shortcut keys: tmux's own 0-9/a-z would pick a row at once, ending the
+# tree through `go`. With -K '' a 0 does nothing. An absence, so a bounded wait.
+tmux send-keys -t "$paneA" 0
+assert_status "open: a digit picks nothing (no shortcut keys)" 1 wait_until 1 armed_gone
+assert_status "open: and the chooser stays" 0 is_tree "$paneA"
 tmux send-keys -t "$paneA" Enter
 assert_status "open: its Enter reaches go" 0 wait_until 5 armed_gone
 assert_eq "open: and moves nobody on a pick of its own session" "alpha" "$(where "$ttyA")"

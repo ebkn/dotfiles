@@ -85,8 +85,14 @@ of only refusing.
 
 ## The `prefix + w` tree format (`@tree_format`)
 
-`choose-tree -F` controls only the text after each row's `name:`. The `(n)` key,
-the tree lines and the name are drawn by tmux and cannot be restyled. The format
+`choose-tree -F` controls only the text after each row's `name:`. The tree
+lines and the name are drawn by tmux and cannot be restyled. The `(n)` shortcut
+key tmux puts in front of each name is switched off (`-K ''` in
+`tmux-session-swap`'s `open_chooser`): it picked a row on a single keypress, so
+a stray digit swapped tabs, and the list is walked with the arrows. The
+grouping cannot be changed either: choose-tree only sorts (`-O`), it cannot
+put a heading between rows, so sessions are not grouped by WezTerm window or by
+attached/detached. The format
 is kept in `@tree_format` and passed as `#{E:@tree_format}`. `E:` is required:
 without it, the option's text would appear as-is instead of being expanded per
 row. `@tree_format` only picks the row kind; each kind is an option of its own
@@ -101,10 +107,13 @@ could not be told apart. The window and session rows find it with `#{P:…}` and
 `#{W:#{P:…}}` loops over `@ssh_host`. An ssh pane row drops the directory,
 which is the local one the connection was started in and says nothing.
 
-A session row reads `● attached` (green) or `○ no tab` (grey). Under the
-one-tab-one-session rule, "detached" means no WezTerm tab shows the session, so
-it is labelled that way. A symbol accompanies the colour so the difference
-survives a theme where green and grey look alike.
+**Only what the tree does not already show is written.** A session row is a
+green `●` when attached, which most are, and `○ no tab` (grey) when not, so the
+one that stands out is the one in words. Under the one-tab-one-session rule,
+"detached" means no WezTerm tab shows the session, so it is labelled that way;
+a symbol accompanies the colour so the difference survives a theme where green
+and grey look alike. No window or pane counts: the rows under a session or
+window are the count.
 
 A pane row shows `@claude_glyph`, then the pane title, then the directory. **It
 shows the title rather than `pane_current_command`, because Claude Code reports

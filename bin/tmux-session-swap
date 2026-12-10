@@ -88,7 +88,10 @@ arm() {
 # and the script lives under ~/.local/bin.
 open_chooser() {
   arm "$1"
-  tmux choose-tree -Zw -t "$2" -F '#{E:@tree_format}' \
+  # -K '': no shortcut keys. tmux gives each row a key (0-9, then letters)
+  # that picks it at once, drawn as "(n)" in front of every name; a mistyped
+  # key there swaps a tab, and the list is walked with the arrows anyway.
+  tmux choose-tree -Zw -K '' -t "$2" -F '#{E:@tree_format}' \
     "run-shell '$0 go \"%%\"'" 2>/dev/null
 }
 
