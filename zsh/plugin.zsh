@@ -75,8 +75,10 @@ zinit ice wait lucid ver"b51c934d88868e56c1d55d0a2a36d559f21cb2ee"
 zinit light MichaelAquilina/zsh-auto-notify
 
 # interactive jq (atload: bind ^j after the widget is defined to avoid
-# "unhandled ZLE widget" error from fast-syntax-highlighting)
-zinit ice wait lucid atload"bindkey '^j' jq-complete" ver"3aa96cc33a260ad4495d703da0fc6528110e6475"
+# "unhandled ZLE widget" error from fast-syntax-highlighting).
+# nocd: without it zinit cd's the shell into the plugin's directory to run
+# atload, and a tmux split taken in that instant opens there.
+zinit ice wait lucid nocd atload"bindkey '^j' jq-complete" ver"3aa96cc33a260ad4495d703da0fc6528110e6475"
 zinit light reegnz/jq-zsh-plugin
 
 # `compinit -C` skips the compaudit security scan (~22ms) and, crucially, the

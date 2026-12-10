@@ -63,6 +63,15 @@ check 'depth appears in neither plugin.zsh nor update.zsh' \
   '' \
   "$(grep -n 'depth' $PLUGIN $HERE/update.zsh | grep -v ':[[:space:]]*#')"
 
+# zinit runs atload/atinit inside the plugin's directory: the shell itself
+# cd's there and back. A tmux split that reads #{pane_current_path} in that
+# moment opens in ~/.zinit/plugins/<plugin> -- and with `wait`, the moment is
+# right after a fresh pane's first prompt, when a second split is likeliest.
+# `nocd` keeps the shell where it is. (multisrc cd's even with nocd: avoid it.)
+check 'every atload/atinit ice also has nocd, and none uses multisrc' \
+  '' \
+  "$(grep -nE '^[[:space:]]*zinit ice .*(atload|atinit)' $PLUGIN | grep -v nocd; grep -n 'multisrc' $PLUGIN)"
+
 # --- zinit's own pin, run for real ------------------------------------------
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/plugin-test.XXXXXX")
