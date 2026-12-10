@@ -699,10 +699,13 @@ ssh_pane=$(tmux -L "$socket" display-message -p -t tree_ssh: '#{pane_id}')
 tmux -L "$socket" set-option -p -t "$ssh_pane" @ssh_host box
 local_pane=$(tmux -L "$socket" split-window -d -P -F '#{pane_id}' -t "$ssh_pane")
 tmux -L "$socket" select-pane -t "$local_pane"
-tmux -L "$socket" new-window -t tree_ssh:
+local_win=$(tmux -L "$socket" new-window -P -F '#{window_id}' -t tree_ssh:)
+# local window: in the ssh session but holding no ssh pane, so a window mark
+# that looked at the whole session would show here.
 tree_got="pane=[$(row "$ssh_pane" @tree_pane)]
 local pane=[$(row "$local_pane" @tree_pane)]
 window=[$(row "$ssh_win" @tree_window)]
+local window=[$(row "$local_win" @tree_window)]
 session=[$(row tree_ssh: @tree_session)]
 plain session=[$(row view_plain: @tree_session)]"
 if [ "$(grep -c '≫ box' <<<"$tree_got")" = 3 ] &&
