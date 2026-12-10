@@ -666,8 +666,10 @@ while :; do
   # fzf draws it as a column of ▌ down every row by default, which read as a
   # stray white line. --ellipsis='' because the band rows are padded past the
   # edge, and the cut would otherwise end each in "··".
-  # The mouse wheel is left to fzf: bound to offset-up/down (for scroll
-  # labels since dropped), it stopped scrolling at all.
+  # The mouse wheel scrolls the screen (offset-up/down), not the cursor: fzf's
+  # default walks the cursor a row per notch, and the cursor is for j/k. fzf
+  # keeps the cursor on screen, so a view scrolled past it carries it along at
+  # the edge; --scroll-off=0 makes that the very edge, not three rows early.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
     --id-nth=1 --sync \
     --no-sort --layout=reverse --no-multi --no-input \
@@ -676,7 +678,9 @@ while :; do
     --highlight-line --color="bg+:$CURSOR_BG,gutter:-1,pointer:#e69875" \
     --header="$HINT" \
     --with-shell='/bin/bash -c' \
+    --scroll-off=0 \
     --bind="start:pos(${pos:-1})" \
+    --bind="scroll-up:offset-up,scroll-down:offset-down" \
     --bind="every($REFRESH):transform($self --tick)" \
     --bind="focus:transform($self --focus {1})" \
     --bind="j:down,k:up,g:first,G:last" \

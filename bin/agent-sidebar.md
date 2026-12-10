@@ -155,10 +155,15 @@ different agent of the directory becoming the lead still changes it; and two
 rows of one block can share a key (in practice, no longer), in which case only
 the first is left plain and the cursor on the second shows the band, not `bg+`.
 
-**The mouse wheel is fzf's own.** It was bound to `offset-up`/`offset-down`
-for a time, for "N more above / below" labels on rules over and under the list
-(fzf does not export its scroll offset, so a model of it kept the counts); the
-wheel then stopped scrolling at all, and the labels were dropped with it.
+**The mouse wheel scrolls the screen, `j`/`k` move the cursor.** fzf's
+default wheel walks the cursor a row per notch, so it is bound to
+`offset-up`/`offset-down`. fzf keeps the cursor on screen, so a view scrolled
+past it carries it along at the edge, and that carried move is a focus (a band
+redraw) like any other. `--scroll-off=0` makes it the very edge: with fzf's
+default of 3 the wheel moved the cursor three rows before it had to. That also
+lets `j`/`k` reach the edge row before the view moves. The same binding once
+carried "N more above / below" labels on rules over and under the list, since
+dropped.
 
 **Agents working in one directory are one row** (`bundles`), keyed by the `dir`
 field (`pane_current_path`). Several panes on one worktree are one piece of
@@ -373,8 +378,10 @@ esc bring it back: that return runs through a transform nested in the one esc
 is bound to, which only a running fzf shows it executes. The filter's
 no-redraw rule is also checked headless (`--focus`
 with the input shown, `--unband`, and `--esc` ending in `--focus {1}`). The
-mouse wheel is fzf's default and not driven: a wheel report written into a
-pane with `send-keys -l` reached fzf as nothing.
+mouse wheel is not driven: a wheel report written into a pane with
+`send-keys -l` reached fzf as nothing. The band pane only checks that the
+running fzf has the wheel bound to `offset-up`/`offset-down` and
+`--scroll-off=0`, read from its arguments.
 
 The last section runs a second sidebar and puts a newer file behind the same
 symlink. That copy's hint is edited, so what comes up can be told to be the new

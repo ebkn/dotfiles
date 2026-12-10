@@ -772,6 +772,13 @@ cursor_row=$(band_screen | grep -F $'\033[48;2;104;115;122m' | strip)
 assert_eq "the cursor's own row is lit in the lighter grey, one row only" "1" "$(grep -c . <<<"$cursor_row")"
 assert_eq "lit to the right edge of the pane" "60" "${#cursor_row}"
 assert_eq "and no gutter line runs down the other rows" "1" "$(band_screen | strip | grep -c '▌')"
+# The wheel cannot be driven here (a wheel report sent into the pane reached
+# fzf as nothing), so its binding is read off the running fzf: the screen
+# scrolls, the cursor is moved only at the very edge.
+band_args=$(ps -o args= -p "$(fzf_pid 2)")
+assert_contains "the wheel scrolls the screen, not the cursor" "$band_args" \
+  "scroll-up:offset-up,scroll-down:offset-down"
+assert_contains "and carries the cursor only from the very edge" "$band_args" "--scroll-off=0"
 # Four rows down: alpha's two agents, the blank row, delta's tab.
 tmux send-keys -t band j j j j
 assert_status "moving into the next tab moves the grey to it" 0 wait_until 5 grey_shows "🟢 N d-new
