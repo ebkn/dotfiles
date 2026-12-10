@@ -772,13 +772,6 @@ cursor_row=$(band_screen | grep -F $'\033[48;2;104;115;122m' | strip)
 assert_eq "the cursor's own row is lit in the lighter grey, one row only" "1" "$(grep -c . <<<"$cursor_row")"
 assert_eq "lit to the right edge of the pane" "60" "${#cursor_row}"
 assert_eq "and no gutter line runs down the other rows" "1" "$(band_screen | strip | grep -c '▌')"
-# The wheel cannot be driven here (a wheel report sent into the pane reached
-# fzf as nothing), so its binding is read off the running fzf: the screen
-# scrolls, the cursor is moved only at the very edge.
-band_args=$(ps -o args= -p "$(fzf_pid 2)")
-assert_contains "the wheel scrolls the screen, not the cursor" "$band_args" \
-  "scroll-up:offset-up,scroll-down:offset-down"
-assert_contains "and carries the cursor only from the very edge" "$band_args" "--scroll-off=0"
 # Four rows down: alpha's two agents, the blank row, delta's tab.
 tmux send-keys -t band j j j j
 assert_status "moving into the next tab moves the grey to it" 0 wait_until 5 grey_shows "🟢 N d-new
@@ -836,6 +829,35 @@ assert_status "opening the filter takes the band off" 0 wait_until 5 grey_none
 tmux send-keys -t band Escape
 assert_status "and leaving it puts a band back" 0 wait_until 5 grey_any
 tmux kill-session -t band
+
+# --- the edge of the view: j/k move the cursor, the wheel the screen ----------
+
+# A pane too short for the list: a header line and nine rows of it. With
+# --scroll-off=0 the cursor reaches the ninth row before the view moves, so
+# the first row stays on screen; fzf's default of 3 scrolled three rows early,
+# and it is the same margin at which a wheel scroll starts carrying the cursor.
+# Its refresh (58) keeps fzf_pid from matching the other sidebars.
+tmux new-session -d -s edge -x 60 -y 10 \
+  "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=11 AGENT_SIDEBAR_REFRESH=58 agent-sidebar"
+edge_screen() { tmux capture-pane -p -t edge; }
+# shellcheck disable=SC2329 # invoked by name through wait_until
+edge_cursor_on() { grep -q "▌.*$1" <<<"$(edge_screen)"; }
+assert_status "fixture: the short sidebar draws the list" 0 wait_until 10 edge_cursor_on "alpha-title"
+# Rows from the top: alpha, its two agents, blank, delta and its two, blank,
+# echo: the ninth, the last on screen.
+tmux send-keys -t edge j j j j j j j j
+assert_status "fixture: j walks the cursor to the last row on screen" 0 wait_until 5 edge_cursor_on "echo-title"
+assert_contains "and the view has not moved: the first row is still shown" "$(edge_screen)" "alpha-title"
+
+# The wheel itself cannot be driven here (a wheel report sent into the pane
+# reached fzf as nothing), so its binding is read off the running fzf. Each
+# direction on its own, so how the --bind is spelt does not matter.
+edge_args=$(ps -o args= -p "$(fzf_pid 58)")
+assert_contains "the running fzf binds the wheel up to offset-up (wheel not driven)" \
+  "$edge_args" "scroll-up:offset-up"
+assert_contains "and the wheel down to offset-down (wheel not driven)" \
+  "$edge_args" "scroll-down:offset-down"
+tmux kill-session -t edge
 
 # --- a changed script restarts a running sidebar -----------------------------
 
