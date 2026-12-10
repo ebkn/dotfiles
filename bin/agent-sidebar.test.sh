@@ -853,8 +853,10 @@ tmux kill-session -t band
 # must bring it back. That return runs through a transform nested in the
 # transform esc is bound to, which only a running fzf can show it executes.
 # A session of its own with a refresh (57) far past the waits: in the band
-# pane (2) the next tick took the grey off anyway, so `/` drawing it straight
-# back (--unband run before show-input) passed unseen.
+# pane (2) the next tick took the grey off anyway, so a `/` that left it on
+# would pass unseen. (Running --unband before show-input, which this was
+# written to catch, still passes it on fzf 0.74.3: fzf starts the reload only
+# after the rest of the chain.)
 tmux new-session -d -s filt -x 60 -y 80 \
   "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=10 AGENT_SIDEBAR_REFRESH=57 agent-sidebar"
 # shellcheck disable=SC2329 # invoked by name through wait_until
@@ -862,7 +864,9 @@ grey_any() { grep -qF "$band" <<<"$(tmux capture-pane -p -e -t filt)"; }
 # shellcheck disable=SC2329 # invoked by name through wait_until
 grey_none() { ! grey_any; }
 assert_status "fixture: the sidebar draws this tab's band" 0 wait_until 10 grey_any
-tmux send-keys -t filt / x
+# `/` alone: an empty query keeps every row, this tab's included, so a band
+# drawn back would show (a typed letter could filter those rows away).
+tmux send-keys -t filt /
 assert_status "opening the filter takes the band off" 0 wait_until 5 grey_none
 tmux send-keys -t filt Escape
 assert_status "and leaving it puts the band back" 0 wait_until 5 grey_any

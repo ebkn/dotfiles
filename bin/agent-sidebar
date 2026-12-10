@@ -546,8 +546,10 @@ on_focus() {
 
 # unband — `/`: draw the list with no band, and forget the key it was drawn
 # for, so the first focus after the filter closes draws it again. `/` runs it
-# after show-input: render leaves the band out because the input shows, and
-# run before, it drew this tab's band straight back.
+# after show-input, so that render, which leaves the band out while the input
+# shows, sees it shown whenever fzf starts the reload. (Run before show-input
+# it did not draw the band back in the filter case either, on fzf 0.74.3: the
+# order is a guard, not a measured fix.)
 unband() {
   [ -z "${AGENT_SIDEBAR_FOCUS:-}" ] || : >"$AGENT_SIDEBAR_FOCUS"
   printf 'reload-sync(%s --band)\n' "$self"
