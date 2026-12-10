@@ -18,11 +18,13 @@
 #     are one row, shown as the one the order puts first, with +N for the rest;
 #     never across groups, and never for agents with no directory.
 #   * that a sidebar never lists itself or another sidebar.
-#   * that enter goes where the row says — the tab raised, focus on its pane,
+#   * that a click goes where the row says — the tab raised, focus on its pane,
 #     an agent's own tmux window brought forward — and refuses where it cannot.
 #   * that the expensive half runs once per tick however many sidebars ask.
-#   * that the sidebar does not exit on enter or esc, which is what makes it a
-#     sidebar rather than a picker.
+#   * that no key does anything: the sidebar does not exit on any, which is
+#     what makes it a sidebar rather than a picker, and no cursor is drawn.
+#   * that a sidebar starts with its own tab in view, and keeps it in view as
+#     rows come and go above it.
 #
 # Real tmux, real tmux-agents, real fzf; `wezterm` and `ssh` are stubs (there is
 # no GUI in a container, and no remote).
@@ -112,7 +114,7 @@ agent() { # <target> <state> <age> [note]
 # directory would all fold together. The exceptions are the bundling cases,
 # each named where it is set up.
 dirs="$work/dirs"
-mkdir -p "$dirs"/a-main "$dirs"/a-other "$dirs"/d-old "$dirs"/d-new "$dirs"/e-new "$dirs"/g-main
+mkdir -p "$dirs"/a-main "$dirs"/a-other "$dirs"/d-old "$dirs"/d-new "$dirs"/e-new "$dirs"/g-main "$dirs"/i-main
 
 # alpha: two agents in two windows, the blocked one in the window NOT shown.
 tmux -f /dev/null new-session -d -s alpha -n a-main -c "$dirs/a-main" "$IDLE"
@@ -146,6 +148,12 @@ agent echo:e-new stalled 100
 # In a-other's directory, which bundles only within a tab: echo keeps it.
 tmux new-window -d -t echo -n e-old -c "$dirs/a-other" "$IDLE"
 agent echo:e-old busy 200
+# india: a tab with a single agent, which is one row with its tab. Its window
+# is not the one in view, so the row is told to be the agent's by the click
+# (below), and to be the tab's by the title it shows.
+tmux new-session -d -s india -n i-shell "$IDLE"
+tmux new-window -d -t india -n i-main -c "$dirs/i-main" "$IDLE"
+agent india:i-main busy 50
 # remote: a myssh pane connected to `box`.
 tmux new-session -d -s remote -n r-main "$IDLE"
 ssh_pane=$(pane_of remote:r-main)
@@ -186,14 +194,17 @@ attach() {
 tty_of() { tmux list-clients -F '#{client_session} #{client_tty}' | awk -v s="$1" '$1 == s { print $2 }'; }
 # shellcheck disable=SC2329 # invoked by name through wait_until
 client_count() { [ "$(tmux list-clients | wc -l)" -eq "$1" ]; }
-for s in alpha beta delta echo remote; do attach "$s"; done
-assert_status "fixture: five clients attached" 0 wait_until 10 client_count 5
+for s in alpha beta delta echo india remote; do attach "$s"; done
+assert_status "fixture: six clients attached" 0 wait_until 10 client_count 6
 
 alpha_tty=$(tty_of alpha)
 beta_tty=$(tty_of beta)
 delta_tty=$(tty_of delta)
 echo_tty=$(tty_of echo)
+india_tty=$(tty_of india)
 remote_tty=$(tty_of remote)
+i_main_win=$(tmux display-message -p -t india:i-main '#{window_id}')
+i_main_pane=$(pane_of india:i-main)
 
 # Two WezTerm windows. Tab 1 carries a sidebar (pane 10) beside its real pane,
 # listed FIRST, so "the first pane of the tab" alone would pick the sidebar.
@@ -219,6 +230,7 @@ cat >"$work/wez.json" <<JSON
   {"window_id": 0, "tab_id": 1, "pane_id": 10, "title": "agent-sidebar", "tty_name": "/dev/null"},
   {"window_id": 0, "tab_id": 1, "pane_id": 1, "title": "🛑▶ alpha-title", "tty_name": "$alpha_tty"},
   {"window_id": 1, "tab_id": 4, "pane_id": 4, "title": "plain-title", "tty_name": "$plain_tty"},
+  {"window_id": 1, "tab_id": 8, "pane_id": 8, "title": "▶ india-title", "tty_name": "$india_tty"},
   {"window_id": 1, "tab_id": 3, "pane_id": 3, "title": "≫ 🛑remote-title", "tty_name": "$remote_tty"}
 ]
 JSON
@@ -229,49 +241,51 @@ strip() { sed $'s/\033\\[[0-9;]*m//g'; }
 rows=$(agent-sidebar --rows)
 plain=$(strip <<<"$rows")
 keys=$(cut -f1 <<<"$plain")
-shown=$(cut -f2 <<<"$plain")
+# Padding the band carries past the edge is not part of what is shown. The
+# band itself is asserted only under "this tab's block on grey" below.
+# The rule between groups runs past the edge too, and is shown as three cells.
+shown=$(cut -f2 <<<"$plain" | sed -E 's/ +$//; s/^(─)+$/───/')
 
 # --- the list ----------------------------------------------------------------
 
-want_keys="T|1|1|$alpha_tty||||
-A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting
-A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|busy
-H|||||||
-T|5|5|$delta_tty||||
-A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-new '#{window_id}')|$(pane_of delta:d-new)|stalled
-A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-old '#{window_id}')|$(pane_of delta:d-old)|busy
-H|||||||
-T|6|6|$echo_tty||||
-A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-new '#{window_id}')|$(pane_of echo:e-new)|stalled
-A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-old '#{window_id}')|$(pane_of echo:e-old)|busy
-H|||||||
-T|2|2|$beta_tty||||
-H|||||||
-T|7|7|$foxtrot_tty||||
-H|||||||
-H|||||||
-T|3|3|$remote_tty||||
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|asking
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|stalled
-H|||||||
-T|4|4|$plain_tty||||
-H|||||||
-H|||||||
-H|||||||
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|busy
-H|||||||
-H|||||||
-H|||||||
-A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|busy"
+want_keys="T|1|1|$alpha_tty|||||t1
+A|1|1|$alpha_tty||$a_other_win|$a_other_pane|$dirs/a-other|t1
+A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|$dirs/a-main|t1
+H||||||||
+T|5|5|$delta_tty|||||t5
+A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-new '#{window_id}')|$(pane_of delta:d-new)|$dirs/d-new|t5
+A|5|5|$delta_tty||$(tmux display-message -p -t delta:d-old '#{window_id}')|$(pane_of delta:d-old)|$dirs/d-old|t5
+H||||||||
+T|6|6|$echo_tty|||||t6
+A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-new '#{window_id}')|$(pane_of echo:e-new)|$dirs/e-new|t6
+A|6|6|$echo_tty||$(tmux display-message -p -t echo:e-old '#{window_id}')|$(pane_of echo:e-old)|$dirs/a-other|t6
+H||||||||
+T|2|2|$beta_tty|||||t2
+H||||||||
+T|7|7|$foxtrot_tty|||||t7
+H||||||||
+T|3|3|$remote_tty|||||t3
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|/srv/work|t3
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|%11|t3
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|%12|t3
+H||||||||
+T|8|8|$india_tty||$i_main_win|$i_main_pane|$dirs/i-main|t8
+H||||||||
+T|4|4|$plain_tty|||||t4
+H||||||||
+H||||box||||hbox
+A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|/srv/far|hbox
+H||||||||
+H||||~||||h~
+A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|$dirs/g-main|h~"
 assert_eq "every tab of every window, each agent under the tab showing its session; tabs and agents blocked first, then the most recent" \
   "$want_keys" "$keys"
 
 # The whole screen, ages masked (they move with the clock): no row indented,
-# one blank row between the tabs of a window, two between groups, none before
-# the first.
-pad=" " # the space an ssh label is padded with, which an editor would trim
-want_shown="▸ alpha-title
+# one blank row between the tabs of a window, a rule between groups, none
+# before the first. india's one agent is on its tab's row, under the tab's
+# title, not the agent's window name (i-main).
+want_shown="alpha-title
 🛑 N a-other +1  needs permission
 ▶ N a-main
 
@@ -286,46 +300,129 @@ echo-title
 beta-title
 
 foxtrot-title
-
-
- remote-title${pad}
+───
+ssh remote-title
 🛑 N remote-title +1  which one?
 ▶ N remote-a
 🟢 N remote-b
 
+▶ N india-title
+
 plain-title
-
-
- ≫ box${pad}
+───
+ssh box
 ▶ N far-win
-
-
+───
 no tab
 ▶ N g-main +2"
-assert_eq "every row as drawn: no indent, a blank row between tabs, two between groups" \
+assert_eq "every row as drawn: no indent, a blank row between tabs, a rule between groups" \
   "$want_shown" "$(sed -E 's/ *[0-9]+[smhd] / N /' <<<"$shown")"
 
 assert_not_contains "a sidebar pane is never listed as a tab" "$shown" "agent-sidebar"
 # Exact rows, so a glyph left anywhere in front of the name fails.
-assert_eq "this tab is marked, and its row drops the glyphs its agent rows show" \
-  "▸ alpha-title" "$(grep -F 'alpha-title' <<<"$shown")"
+assert_eq "this tab's row drops the glyphs its agent rows show" \
+  "alpha-title" "$(grep -F 'alpha-title' <<<"$shown")"
+# No ▸ in front: the band says where you are. The row is bold, nothing more.
+assert_contains "this tab's row is bold" "$(grep -F 'alpha-title' <<<"$rows")" $'\033[1malpha-title'
+assert_not_contains "another tab's row is not" "$(grep -F 'beta-title' <<<"$rows")" $'\033[1m'
 assert_eq "another tab is not marked" "beta-title" "$(grep -F 'beta-title' <<<"$shown")"
-assert_eq "an ssh tab drops them too, behind its mark (padded as a label, below)" \
-  " remote-title " "$(grep -m1 -F 'remote-title' <<<"$shown")"
-# The colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE): fg, then bg.
-ssh_colour=$'\033[38;2;214;153;182;48;2;70;63;72m'
-assert_contains "an ssh tab is drawn in the ssh tab's colours" \
-  "$(grep -m1 -F 'remote-title' <<<"$rows")" "$ssh_colour remote-title "
-assert_contains "and so is the host its remote agents are listed under" \
-  "$(grep -F '≫ box' <<<"$rows")" "$ssh_colour ≫ box "
-assert_not_contains "a local tab is not" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_colour"
+assert_eq "an ssh tab drops them too, behind its tag (below)" \
+  "ssh remote-title" "$(grep -m1 -F 'remote-title' <<<"$shown")"
+# The tag alone is in the colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE:
+# fg, then bg); the title after it is drawn as any other title is.
+ssh_tag=$'\033[38;2;214;153;182;48;2;70;63;72mssh\033[0m '
+assert_eq "an ssh tab is its title behind an ssh tag in the ssh tab's colours" \
+  "${ssh_tag}remote-title" "$(grep -m1 -F 'remote-title' <<<"$rows" | cut -f2)"
+assert_eq "and so is the host its remote agents are listed under" \
+  "${ssh_tag}box" "$(grep -F 'box' <<<"$rows" | grep -v '^A' | cut -f2)"
+assert_not_contains "a local tab has no tag" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_tag"
 assert_contains "an agent row shows glyph, age, window and how many more agents share its directory" \
   "$shown" "🛑  5m a-other +1  needs permission"
 # The age is dimmed, as the note is; the window name, which says what the agent
 # is, is not.
-assert_contains "the age is dimmed" "$(grep -F 'a-other' <<<"$rows")" $'🛑 \033[38;5;244m 5m\033[0m a-other'
+# Read without a band (no tab of its own), which re-opens after each reset.
+assert_contains "the age is dimmed" "$(AGENT_SIDEBAR_TAB='' agent-sidebar --rows | grep -F 'a-other' | head -1)" $'🛑 \033[38;5;244m 5m\033[0m a-other'
 # Hours past a day become days, so the age keeps to three cells.
 assert_contains "an age of a day or more is shown in days" "$shown" " 3d remote-b"
+# The rule is dimmed, as the age is, and runs past the pane's edge for fzf to
+# cut: no width is known here, and a short one would end mid-pane.
+rule=$(awk -F'\t' '$2 ~ /─/ { print $2; exit }' <<<"$rows")
+assert_contains "the rule between groups is dimmed" "$rule" $'\033[38;5;244m─'
+assert_eq "and runs past the pane's edge" "1" \
+  "$(strip <<<"$rule" | awk '{ print (gsub(/─/, "") >= 200) }')"
+
+# --- a tab with one agent is one row -------------------------------------------
+
+# The merged row is the tab's (its key is a T row, so it is marked and banded
+# as a tab), and goes where the agent is (the click case below).
+india_row=$(AGENT_SIDEBAR_TAB=8 agent-sidebar --rows | grep -F 'india-title')
+assert_eq "its own sidebar marks it, glyph and all" \
+  "▶ N india-title" "$(strip <<<"$india_row" | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
+assert_contains "and draws it on the band" "$india_row" $'\033[48;2;79;88;94m'
+# Bold re-opened after each reset inside it, or the dimmed age would end the
+# mark's bold before the title.
+assert_contains "and the title after the dimmed age is still bold" \
+  "$india_row" $'\033[1m india-title'
+# A second agent in that tab, in another directory: two rows, so the tab gets
+# its own row back and the agents go under it.
+mkdir -p "$dirs/i-two"
+tmux new-window -d -t india -n i-two -c "$dirs/i-two" "$IDLE"
+agent india:i-two busy 5
+rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
+assert_eq "a second agent splits it back into a tab row and its agents" "india-title
+▶ N i-two
+▶ N i-main" "$(agent-sidebar --rows | strip | awk -F'\t' '$1 ~ /^[TA]\|8\|/ { print $2 }' | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
+tmux kill-window -t india:i-two
+# One row, not one agent: a second agent in the same directory is one bundle,
+# so the tab stays merged and says +1.
+tmux new-window -d -t india -n i-twin -c "$dirs/i-main" "$IDLE"
+agent india:i-twin busy 300
+rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
+assert_eq "two agents in one directory are one row, so the tab stays merged" "▶ N india-title +1" \
+  "$(agent-sidebar --rows | strip | awk -F'\t' '$1 ~ /^[TA]\|8\|/ { print $2 }' | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
+# The rest of the suite expects india with its one agent: put it back.
+tmux kill-window -t india:i-twin
+rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
+
+# --- the window this sidebar is in comes first -----------------------------------
+
+# Tab 4 is in the second WezTerm window: from there, that window's group is at
+# the top, and the first window follows a rule later, its tabs in their own
+# order. The hosts and "no tab" keep their place after the windows.
+tabs_from() { # <tab> — the tab and heading rows of the list, in order
+  AGENT_SIDEBAR_TAB=$1 agent-sidebar --rows | strip |
+    awk -F'\t' '$1 ~ /^T/ || ($1 ~ /^H/ && $2 != "" && $2 !~ /^─/)' | cut -f2 |
+    sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /'
+}
+assert_eq "the WezTerm window this sidebar is in is listed first" \
+  "ssh remote-title
+▶ N india-title
+plain-title
+alpha-title
+delta-title
+echo-title
+beta-title
+foxtrot-title
+ssh box
+no tab" "$(tabs_from 4)"
+assert_eq "and is set off from the next by a rule, as any group is" \
+  "T|4|4|$plain_tty|||||t4
+H||||||||
+T|1|1|$alpha_tty|||||t1" \
+  "$(AGENT_SIDEBAR_TAB=4 agent-sidebar --rows | strip | cut -f1 | grep -A2 '^T|4|')"
+# A sidebar whose tab is not in the list (its tab could not be read) has no
+# window to put first: every group keeps the shared order, nothing is marked.
+assert_eq "a sidebar whose tab is not listed keeps the shared order" \
+  "alpha-title
+delta-title
+echo-title
+beta-title
+foxtrot-title
+ssh remote-title
+▶ N india-title
+plain-title
+ssh box
+no tab" "$(tabs_from 99)"
 
 # --- one build per tick, shared ----------------------------------------------
 
@@ -378,8 +475,8 @@ remote_shown() {
   rm -f "$snap"
   agent-sidebar --rows | strip | cut -f2 | sed -E 's/ *[0-9]+[smhd] / N /'
 }
-# The rows under a heading or tab, up to the next blank row.
-under() { awk -v h="$1" '$0 == h { on = 1; next } on && $0 == "" { exit } on' <<<"$2"; }
+# The rows under a heading or tab, up to the next blank row or rule.
+under() { awk -v h="$1" '$0 == h { on = 1; next } on && ($0 == "" || $0 ~ /^─/) { exit } on' <<<"$2"; }
 box_all="🛑 N remote-title +1  which one?
 ▶ N far-win
 ▶ N remote-a
@@ -390,8 +487,8 @@ box_all="🛑 N remote-title +1  which one?
 tmux select-pane -t "$ssh_pane" -T "🟢remote-idle"
 out=$(remote_shown)
 assert_eq "an ssh tab whose remote window has no agent lists no agents" \
-  "" "$(under " remote-title " "$out")"
-assert_eq "and its session's agents stay under the host" "$box_all" "$(under " ≫ box " "$out")"
+  "" "$(under "ssh remote-title" "$out")"
+assert_eq "and its session's agents stay under the host" "$box_all" "$(under "ssh box" "$out")"
 tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
 
 # Two sessions with an agent in a window of that name: either could be the one
@@ -399,12 +496,12 @@ tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
 printf 'box\ttwin-sess\t@14\t%%14\tremote-title\tbusy\t%s\t\t\t\t/srv/twin\n' "$((now - 50))" >>"$remote_rows"
 out=$(remote_shown)
 assert_eq "an ssh tab whose window name two remote sessions share lists no agents" \
-  "" "$(under " remote-title " "$out")"
+  "" "$(under "ssh remote-title" "$out")"
 assert_eq "and both sessions stay under the host" "🛑 N remote-title +1  which one?
 ▶ N far-win
 ▶ N remote-title
 ▶ N remote-a
-🟢 N remote-b" "$(under " ≫ box " "$out")"
+🟢 N remote-b" "$(under "ssh box" "$out")"
 cp "$remote_rows.orig" "$remote_rows"
 
 # Two agents behind the title, both in the tab's own session (a second pane in
@@ -415,7 +512,7 @@ assert_eq "two agents in the window the title names, in one session, still match
   "🛑 N remote-title +1  which one?
 ▶ N remote-title
 ▶ N remote-a
-🟢 N remote-b" "$(under " remote-title " "$out")"
+🟢 N remote-b" "$(under "ssh remote-title" "$out")"
 cp "$remote_rows.orig" "$remote_rows"
 
 # A window of that name on another host is not a rival: the tab is connected
@@ -425,47 +522,101 @@ out=$(remote_shown)
 assert_eq "a same-named window on another host does not unmatch the tab" \
   "🛑 N remote-title +1  which one?
 ▶ N remote-a
-🟢 N remote-b" "$(under " remote-title " "$out")"
-assert_eq "and that host keeps its own agent" "▶ N remote-title" "$(under " ≫ yonder " "$out")"
+🟢 N remote-b" "$(under "ssh remote-title" "$out")"
+assert_eq "and that host keeps its own agent" "▶ N remote-title" "$(under "ssh yonder" "$out")"
+cp "$remote_rows.orig" "$remote_rows"
+
+# An ssh tab whose remote session has a single agent row merges like a local
+# one, and the row carries the LOCAL ssh pane, the only pane a click can focus.
+head -2 "$remote_rows.orig" >"$remote_rows"
+rm -f "$snap"
+merged_key=$(agent-sidebar --rows | strip | cut -f1 | grep '^T|3|')
+ssh_win=$(tmux display-message -p -t "$ssh_pane" '#{window_id}')
+assert_eq "an ssh tab with one remote agent is one row, keyed to its ssh pane" \
+  "T|3|3|$remote_tty|box|$ssh_win|$ssh_pane|/srv/work|t3" "$merged_key"
+assert_eq "drawn as the agent under the tab's tagged title" \
+  "🛑 N ssh remote-title  which one?" \
+  "$(agent-sidebar --rows | strip | grep '^T|3|' | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
+tmux select-window -t remote:r-other
+agent-sidebar --go "$merged_key" >/dev/null
+assert_eq "and a click brings the ssh pane's window forward" \
+  "$ssh_win" "$(tmux display-message -p -t remote: '#{window_id}')"
 cp "$remote_rows.orig" "$remote_rows"
 rm -f "$snap"
 
 # --- the tick: reload, or restart for a changed script ------------------------
 
 started=$(date -r "$bin/agent-sidebar" +%s)
-assert_contains "a tick reloads the list while the script is the one the sidebar started from" \
-  "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)" "reload-sync("
+# Tracked by key across the rebuild: the undrawn cursor stays on its row, so
+# the view stays where it was however rows come and go above it.
+assert_eq "while the script is unchanged, a tick reloads, tracking the cursor's row" \
+  "track-current+reload-sync($bin/agent-sidebar --rows)" \
+  "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)"
 assert_eq "and ends fzf once the script has changed since" \
   "become(true)" "$(AGENT_SIDEBAR_STAMP=$((started - 1)) agent-sidebar --tick)"
 
-# --- enter -------------------------------------------------------------------
+# --- this tab's block on grey ----------------------------------------------------
+
+# This sidebar is tab 1's (AGENT_SIDEBAR_TAB): alpha's tab row and its agents
+# are on the band grey, padded past the pane's edge so the grey runs to it, and
+# no row of another block is grey. The band is re-opened after every reset in
+# a row, or the dimmed age would end it halfway.
+band=$'\033[48;2;79;88;94m'
+grey_rows() { grep -F "$band" | strip | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /'; }
+assert_eq "this tab's whole block is on grey, and nothing else" "alpha-title
+🛑 N a-other +1  needs permission
+▶ N a-main" "$(grey_rows <<<"$rows")"
+assert_eq "the grey runs past the pane's edge, for fzf to cut" "1" \
+  "$(grep -F 'alpha-title' <<<"$rows" | strip | cut -f2 | awk '{ print (length($0) >= 200) }')"
+assert_contains "and survives the reset after the dimmed age" \
+  "$(grep -F 'a-other' <<<"$rows" | head -1)" $'\033[0m'"$band a-other"
+assert_eq "an ssh tab's sidebar greys its own block: the tab and its remote agents" \
+  "ssh remote-title
+🛑 N remote-title +1  which one?
+▶ N remote-a
+🟢 N remote-b" "$(AGENT_SIDEBAR_TAB=3 agent-sidebar --rows | grey_rows)"
+assert_eq "a sidebar with no tab of its own greys nothing" "" \
+  "$(AGENT_SIDEBAR_TAB='' agent-sidebar --rows | grey_rows)"
+assert_eq "nor does one whose tab is not listed" "" \
+  "$(AGENT_SIDEBAR_TAB=99 agent-sidebar --rows | grey_rows)"
+
+# --- a click -------------------------------------------------------------------
 
 : >"$work/wez.log"
-out=$(agent-sidebar --go "T|2|2|$beta_tty||||")
+out=$(agent-sidebar --go "$(grep "^T|2|" <<<"$keys")")
 wez=$(cat "$work/wez.log")
 assert_contains "a tab row raises that tab" "$wez" "activate-tab --tab-id 2"
 assert_contains "and focuses its pane, leaving the sidebar" "$wez" "activate-pane --pane-id 2"
-assert_contains "and puts the hint back" "$out" "change-header(j/k ⏎ go"
-assert_contains "and leaves the filter, so j/k move again" "$out" "hide-input+search()+rebind(j,k,g,G,/)"
+# The footer, not the header: the header holds the keys, and must keep them.
+assert_eq "and clears a refusal left in the footer" "change-footer()" "$out"
 
 : >"$work/wez.log"
-agent-sidebar --go "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting" >/dev/null
+agent-sidebar --go "$(grep -F "|$a_other_pane|" <<<"$keys")" >/dev/null
 assert_eq "an agent row brings its own tmux window forward" \
   "$a_other_win" "$(tmux display-message -p -t alpha: '#{window_id}')"
 assert_contains "and raises the tab showing its session" "$(cat "$work/wez.log")" "activate-tab --tab-id 1"
 tmux select-window -t alpha:a-main
 
+# india's one row stands for its agent as well as its tab: a click goes to the
+# agent's window, not to whatever window the session was showing.
+: >"$work/wez.log"
+agent-sidebar --go "$(grep "^T|8|" <<<"$keys")" >/dev/null
+assert_eq "a tab merged with its one agent brings the agent's window forward" \
+  "$i_main_win" "$(tmux display-message -p -t india: '#{window_id}')"
+assert_contains "and raises its tab" "$(cat "$work/wez.log")" "activate-tab --tab-id 8"
+tmux select-window -t india:i-shell
+
 # Tab 4 is in the other WezTerm window. activate-tab alone switches tabs inside
 # that window without raising it; the user var written to its tty is what makes
 # wezterm.lua raise the window.
 : >"$work/wez.log"
-agent-sidebar --go "T|4|4|$plain_tty||||" >/dev/null
+agent-sidebar --go "$(grep "^T|4|" <<<"$keys")" >/dev/null
 assert_contains "a tab in another window is raised" "$(cat "$work/wez.log")" "activate-tab --tab-id 4"
 assert_contains "and its window is asked to come forward" \
   "$(cat "$plain_tty")" $'\033]1337;SetUserVar=focus_window='
 
 # The remote agent's row, exactly as the list built it.
-remote_key=$(awk -F'|' '$5 == "box" && $8 == "asking"' <<<"$keys")
+remote_key=$(awk -F'|' '$5 == "box" && $8 == "/srv/work"' <<<"$keys")
 ssh_win=$(tmux display-message -p -t "$ssh_pane" '#{window_id}')
 tmux select-window -t remote:r-other
 : >"$work/wez.log"
@@ -475,21 +626,12 @@ assert_eq "a remote agent's row brings forward the local window holding its ssh 
 assert_contains "in the tab showing that session" "$(cat "$work/wez.log")" "activate-tab --tab-id 3"
 
 : >"$work/wez.log"
-out=$(agent-sidebar --go "A|||||@1|%1|busy")
-assert_contains "an agent no tab shows is refused, saying why" "$out" "no tab shows that session"
+out=$(agent-sidebar --go "$(grep "|h~$" <<<"$keys" | tail -1)")
+assert_eq "an agent no tab shows is refused, saying why, in the footer (the header keeps the keys)" "change-footer(no tab shows that session — C-q w attaches one)" "$out"
 assert_eq "and nothing is raised" "" "$(cat "$work/wez.log")"
 
-out=$(agent-sidebar --go "H|||||||")
+out=$(agent-sidebar --go "$(grep "|hbox$" <<<"$keys" | head -1)")
 assert_eq "a heading does nothing" "" "$out$(cat "$work/wez.log")"
-
-# --- ctrl-q, headless ----------------------------------------------------------
-
-# A sidebar whose own pane cannot be found must send nothing anywhere, rather
-# than a C-q to `--pane-id ""`.
-: >"$work/wez.log"
-assert_status "ctrl-q with no pane of its own exits cleanly" 0 env WEZTERM_PANE=99 agent-sidebar --prefix
-assert_not_contains "and sends nothing" "$(cat "$work/wez.log")" "send-text"
-assert_not_contains "and moves no focus" "$(cat "$work/wez.log")" "activate-pane"
 
 # --- the sidebar itself: real fzf, in a pane ----------------------------------
 
@@ -508,11 +650,19 @@ showing() {
 }
 assert_status "the sidebar draws the list" 0 wait_until 10 showing "beta-title"
 
+# The keys for the sidebar and the tabs it lists, at the top and off the list (a
+# header, not a row: nothing to click, and it stays put while the list
+# scrolls), then one blank line, then the first row.
+assert_eq "the keys head the sidebar, a blank line under them" \
+  "⌘b hide · C-q w switch session
+
+alpha-title" "$(tmux capture-pane -p -t side | head -3 | sed -E 's/^ +//; s/ +$//')"
+
 # No empty screen line but the blank heading rows: a tab's agent is drawn on
 # the line right under the tab (delta's tab and its newest agent are next to
 # each other in the list), and the next tab one blank line further down.
 after_tab=$(tmux capture-pane -p -t side | awk '
-  found { sub(/^▌ */, ""); print; if (++n == 4) exit }
+  found { sub(/^(▌| )*/, ""); print; if (++n == 4) exit }
   /delta-title/ { found = 1 }')
 assert_eq "a tab's agents sit right under it, one blank line before the next tab" \
   "🟢 N d-new
@@ -520,103 +670,116 @@ assert_eq "a tab's agents sit right under it, one blank line before the next tab
 
 echo-title" "$(sed -E 's/ *[0-9]+[smhd] / N /' <<<"$after_tab")"
 
-# shellcheck disable=SC2329 # invoked by name through wait_until
-logged() {
-  case "$(cat "$work/wez.log")" in *"$1"*) return 0 ;; esac
-  return 1
-}
 # The fzf process, not the pane: the script restarts fzf in a loop if it ever
-# exits, so a live pane proves nothing about enter and esc. The same pid
+# exits, so a live pane proves nothing about the keys below. The same pid
 # before and after does.
 # Found by its arguments, which name this suite's linked script: the pane's
 # pid is tmux's shell, not the script's, and other suites run their own fzf in
-# the same container. Its refresh tells two sidebars of this suite apart.
+# the same container. The sections run one sidebar at a time, each killing
+# its session before the next starts; each still gets a refresh of its own,
+# as a guard should an fzf outlive its session.
 fzf_pid() { # [refresh]
   ps -A -o pid= -o args= | awk -v me="every(${1:-60}):transform($bin/agent-sidebar --tick)" '$2 == "fzf" && index($0, me) { print $1 }'
 }
+
+# Mouse only: a click into the sidebar leaves the keyboard there, so no key
+# may end fzf. Those fzf ends on by default (enter accepts; esc, ctrl-c,
+# ctrl-g, ctrl-q abort; ctrl-d aborts on an empty query) are each sent on
+# their own and checked on their own, with a pause after each, since an esc
+# with more bytes right behind it reaches fzf as one escape sequence (esc
+# then ctrl-c read as ctrl-alt-c). The pauses are not waits for a state:
+# nothing is meant to happen, so there is none. The keys that would move the
+# cursor are checked below, in a pane short enough for a move to show.
 before_pid=$(fzf_pid)
-tmux send-keys -t side Enter
-assert_status "enter on the starting row raises this tab" 0 wait_until 5 logged "activate-tab --tab-id 1"
-tmux send-keys -t side Escape
-assert_status "esc hands focus back to this tab's pane" 0 wait_until 5 logged "activate-pane-direction --pane-id 10 Right"
-
-# The keyboard: navigation first, typing only after `/`. Rows from the top:
-# tab 1 (the start), alpha's blocked agent, alpha's busy one.
-# shellcheck disable=SC2329 # invoked by name through wait_until
-alpha_shows() { [ "$(tmux display-message -p -t alpha: '#{window_id}')" = "$1" ]; }
-tmux select-window -t alpha:a-main
-tmux send-keys -t side j Enter
-assert_status "j moves down a row, and enter goes to that agent" 0 wait_until 5 alpha_shows "$a_other_win"
-tmux select-window -t alpha:a-main
-
-: >"$work/wez.log"
-# Each key waits for the screen the last one produced, as a person does: fzf
-# matches asynchronously, so an enter sent with the query lands on the row the
-# cursor was on before the filter applied, and two escapes sent together can
-# reach fzf as one escape sequence.
-# shellcheck disable=SC2329 # invoked by name through wait_until
-not_showing() { ! showing "$1"; }
-tmux send-keys -t side / b e t a
-assert_status "/ opens a filter that typing goes into" 0 wait_until 5 not_showing "alpha-title"
-tmux send-keys -t side Enter
-assert_status "and enter goes to what it matched" 0 wait_until 5 logged "activate-tab --tab-id 2"
-
-# esc inside the filter leaves the filter, and only a second esc leaves the
-# sidebar: one focus hand-back logged, after two presses.
-: >"$work/wez.log"
-assert_status "going somewhere clears the filter it was found with" 0 wait_until 5 showing "alpha-title"
-# The second filter must start empty, not from the "beta" the first one left.
-tmux send-keys -t side / x
-assert_status "fixture: the filter is open" 0 wait_until 5 showing "/ x"
-tmux send-keys -t side Escape
-assert_status "esc in the filter closes it" 0 wait_until 5 not_showing "/ x"
-assert_status "and shows every row again" 0 wait_until 5 showing "alpha-title"
-tmux send-keys -t side Escape
-assert_status "the next esc leaves the sidebar" 0 wait_until 5 logged "activate-pane-direction"
-assert_eq "and only that second esc left it" "1" "$(grep -c 'activate-pane-direction' "$work/wez.log")"
-
-# After esc closed the filter, the navigation keys are bound again: G to the
-# bottom (gamma, no tab), k four times past the "no tab" heading and the two
-# blank rows to the last remote agent, whose row goes to tab 3.
-: >"$work/wez.log"
-tmux send-keys -t side G k k k k Enter
-assert_status "after esc, G and k move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 3"
-
-# A filter typed after the filter above closed: the letters must reach the
-# query. Then, after enter left this filter, g and j move again: tab 1 at the
-# top, then its two agents and the blank row, then delta (tab 5).
-: >"$work/wez.log"
-tmux send-keys -t side / r e m o t e
-# The query as typed, not just what it matches: matching is fuzzy, so a query
-# that lost a letter ("remte") still finds remote-title.
-assert_status "the letters type into the filter" 0 wait_until 5 showing "/ remote"
-assert_status "and match what they spell" 0 wait_until 5 not_showing "alpha-title"
-tmux send-keys -t side Enter
-assert_status "fixture: enter went to the match" 0 wait_until 5 logged "activate-tab --tab-id 3"
-: >"$work/wez.log"
-assert_status "fixture: the list is whole again" 0 wait_until 5 showing "alpha-title"
-tmux send-keys -t side g j j j j Enter
-assert_status "after enter, g and j move again (rebind)" 0 wait_until 5 logged "activate-tab --tab-id 5"
-
-# ctrl-c inside a filter: closes it and hands focus back, never ending fzf
-# (whose own ctrl-c would abort; the pid check below is what tells).
-: >"$work/wez.log"
-tmux send-keys -t side / z
-assert_status "fixture: a filter is open" 0 wait_until 5 showing "/ z"
-tmux send-keys -t side C-c
-assert_status "ctrl-c hands focus back" 0 wait_until 5 logged "activate-pane-direction"
-assert_status "and closes the filter" 0 wait_until 5 showing "alpha-title"
-
-# ctrl-q cannot be a chord in fzf, so it is handed to this tab's pane whole.
-: >"$work/wez.log"
-rm -f "$work/sent"
-tmux send-keys -t side C-q
-assert_status "ctrl-q sends to this tab's own pane" 0 wait_until 5 logged "send-text --no-paste --pane-id 1"
-assert_eq "exactly one C-q byte" "$(printf '\021' | od -An -c)" "$(od -An -c <"$work/sent")"
-assert_contains "and moves focus there" "$(cat "$work/wez.log")" "activate-pane --pane-id 1"
-
 assert_status "fixture: fzf was found" 1 test -z "$before_pid"
-assert_eq "and the same fzf is still running after all of it" "$before_pid" "$(fzf_pid)"
+: >"$work/wez.log"
+for key in Enter Escape C-c C-g C-q C-d; do
+  tmux send-keys -t side "$key"
+  sleep 0.4
+  assert_eq "$key does not end the sidebar: the same fzf is still running" "$before_pid" "$(fzf_pid)"
+done
+assert_eq "nor does any go anywhere" "" "$(cat "$work/wez.log")"
+
+# No cursor is drawn: no pointer, no gutter, and no background but this tab's
+# band (exactly its three rows) and the ssh tags' purple.
+side_screen=$(tmux capture-pane -p -e -N -t side)
+assert_eq "this tab's band is drawn on its three rows" \
+  "alpha-title
+🛑 N a-other +1  needs permission
+▶ N a-main" "$(grep -F "$band" <<<"$side_screen" | strip | sed -E 's/^ +//; s/ +$//; s/ *[0-9]+[smhd] / N /')"
+other_bg=$(sed -e "s/$(printf '\033')\[48;2;79;88;94m//g" -e "s/$(printf '\033')\[48;2;70;63;72m//g" <<<"$side_screen" |
+  grep -c "$(printf '\033')\[48;" || true)
+assert_eq "and no other background: no row is drawn as the cursor's" "0" "$other_bg"
+assert_not_contains "nor a pointer or gutter line" "$(strip <<<"$side_screen")" "▌"
+
+# A click and a double click cannot be sent through tmux (a mouse report
+# written into the pane reached fzf as nothing), so their bindings are read
+# off the running fzf: a click goes to the row, and a double click, fzf's
+# default accept, is one of the keys bound to nothing. The wheel, which
+# cannot be sent either, must be left to fzf: rebinding it was tried twice
+# and dropped twice (bin/agent-sidebar.md).
+side_args=$(ps -o args= -p "$(fzf_pid)")
+dead_bind=$(tr ' ' '\n' <<<"$side_args" | grep -E ':ignore$')
+dead_bind=",${dead_bind#--bind=}"
+dead_bind="${dead_bind%:ignore},"
+assert_contains "a click goes to the clicked row (binding read, click not driven)" \
+  "$side_args" "left-click:transform($bin/agent-sidebar --go {1})"
+assert_contains "and a double click does nothing (binding read)" "$dead_bind" ",double-click,"
+assert_not_contains "the wheel is not rebound (binding read, wheel not driven)" \
+  "$(tr -s ' ,=' '\n' <<<"$side_args")" $'\nscroll-up'
+tmux kill-session -t side
+
+# --- the start and the tick keep this tab in view ------------------------------
+
+# The cursor is not drawn, but fzf keeps it on screen, so where it sits decides
+# what is in view. A pane too short for the list (a line of header room and
+# five rows), as tab 7's sidebar: foxtrot is the fifteenth row, below the
+# first screen. It must start in view (start:pos puts the cursor on this
+# tab's row), and stay in view when a tick's rebuild adds a row above it
+# (track-current, by the key that --id-nth picks: tracked by whole lines, the
+# ages and the band would change it and lose the row).
+# Its refresh (2) is its own (see fzf_pid), short enough for the tick case.
+tmux new-session -d -s low -x 60 -y 6 \
+  "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=7 AGENT_SIDEBAR_REFRESH=2 agent-sidebar"
+# shellcheck disable=SC2329 # invoked by name through wait_until
+low_showing() { grep -qF "$1" <<<"$(tmux capture-pane -p -t low)"; }
+assert_status "a sidebar starts with its own tab in view, however far down" \
+  0 wait_until 10 low_showing "foxtrot-title"
+assert_status "fixture: the first rows are scrolled out of view" 1 low_showing "alpha-title"
+
+# The keys that would move fzf's cursor, and so the view, since fzf keeps the
+# cursor on screen: here any move shows, the list being longer than the pane.
+# Each must leave the screen as it was.
+low_before=$(tmux capture-pane -p -t low)
+for key in Down PgDn C-n C-j Tab Up PgUp C-p C-k BTab C-l; do
+  tmux send-keys -t low "$key"
+  sleep 0.3 # nothing is meant to happen, so there is no state to wait for
+  assert_eq "$key does not move the view" "$low_before" "$(tmux capture-pane -p -t low)"
+done
+
+# Four rows above (four agents, each in a directory of its own, so not one
+# bundle): more than the rows below foxtrot on screen, so a view that stayed
+# at its index would lose it.
+for n in 1 2 3 4; do
+  mkdir -p "$dirs/a-new$n"
+  tmux new-window -d -t alpha -n "a-new$n" -c "$dirs/a-new$n" "$IDLE"
+  agent "alpha:a-new$n" busy 1
+done
+# The new agents are off screen above, so the tick that adds them shows
+# nowhere here; the rebuilt snapshot is what can be waited for.
+# shellcheck disable=SC2329 # invoked by name through wait_until
+snapshot_has_new() { grep -qF 'a-new4' "$snap"; }
+low_pid=$(fzf_pid 2)
+assert_status "fixture: a tick rebuilt the list with the new agents" 0 wait_until 10 snapshot_has_new
+# The tick that rebuilt the snapshot is the reload that loads it; the pause
+# only lets fzf draw what it has loaded.
+sleep 1
+assert_status "and rows added above it keep its own tab in view" 0 low_showing "foxtrot-title"
+# A restarted fzf would put it back in view through start:pos, passing the
+# case above without the tracking; it must be the same fzf.
+assert_eq "kept by the same fzf, not a restarted one" "$low_pid" "$(fzf_pid 2)"
+for n in 1 2 3 4; do tmux kill-window -t "alpha:a-new$n"; done
+tmux kill-session -t low
 
 # --- a changed script restarts a running sidebar -----------------------------
 
@@ -640,13 +803,16 @@ side2_fzf_other_than() {
 assert_status "fixture: a second sidebar draws the list" 0 wait_until 10 side2_showing "beta-title"
 old_pid=$(fzf_pid 1)
 newer="$work/agent-sidebar.newer"
-# Its hint differs, so what comes up can be told to be the new script.
-sed 's/⏎ go /⏎ GO /' "$repo/bin/agent-sidebar" >"$newer"
+# Its mark on this tab's row differs, so what comes up can be told to be the
+# new script: render draws that mark in each sidebar, not in the shared
+# snapshot an older build may still hold.
+sed 's/"\\033\[1m" d/"\\033[1mNEW " d/' "$repo/bin/agent-sidebar" >"$newer"
+assert_contains "fixture: the copy marks this tab differently" "$(cat "$newer")" 'NEW " d'
 chmod +x "$newer"
 touch -d "@$(($(date +%s) + 120))" "$newer"
 ln -sfn "$newer" "$bin/agent-sidebar"
 assert_status "after the script changes, the next tick starts a new fzf" 0 wait_until 10 side2_fzf_other_than "$old_pid"
-assert_status "which is the new script's" 0 wait_until 10 side2_showing "⏎ GO "
+assert_status "which is the new script's" 0 wait_until 10 side2_showing "NEW alpha-title"
 assert_status "and draws the list" 0 wait_until 10 side2_showing "beta-title"
 assert_eq "in the same pane, not a dead one" "0" "$(tmux display-message -p -t side2 '#{pane_dead}')"
 new_pid=$(fzf_pid 1)

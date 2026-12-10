@@ -2,79 +2,91 @@
 
 An always-on list of every WezTerm tab in every window, with the Claude Code
 agents each tab's tmux session holds nested under it — the "open editors" pane of
-an IDE, for agents. Click a row (or move to it and press enter) and that tab is
-raised, in whichever window owns it, with the keyboard in it.
+an IDE, for agents. Click a row and that tab is raised, in whichever window
+owns it, with the keyboard in it.
 
-| Key | Where | Does |
-| --- | --- | --- |
-| `C-q b` | tmux | open the sidebar if it is not, and move the keyboard into it |
-| `SUPER+b` | anywhere | show / hide the sidebar in every tab |
-| `SUPER+e` | anywhere | keyboard into the sidebar, or back out of it |
-| `j` / `k`, `g` / `G` | sidebar | down / up, top / bottom (arrows too) |
-| click, `enter` | sidebar | go to that tab; on an agent row, its tmux window too |
-| `/` | sidebar | filter the rows; typing goes into the filter until `esc` |
-| `esc` | sidebar | close the filter; with none open, back to this tab's pane |
-| `ctrl-q` | sidebar | the tmux prefix: focus moves to this tab's pane and the next key reaches its tmux |
+| Input | Does |
+| --- | --- |
+| `SUPER+b` | show / hide the sidebar in every tab |
+| click | go to that tab; on a row with an agent, its tmux window too |
+| wheel | scroll the list |
 
-## `C-q b`, and C-q from inside the sidebar
+## Mouse only
 
-The sidebar is a WezTerm pane and tmux cannot reach one, so `C-q b` writes the
-`agent_sidebar_focus` user var to its client's own tty and wezterm.lua's
-`user-var-changed` handler opens and focuses the sidebar — the same door `--go`
-uses to raise a window. It always acts on the local WezTerm, in a
-`myssh` pane too. It is **not a toggle**: closing is `SUPER+b`.
+The sidebar is looked at and clicked, never typed into: no key does
+anything in it, and no cursor is drawn. It once had a keyboard of its own
+(`j`/`k`, enter, `/` to filter, esc, `ctrl-q` to hand the tmux prefix over,
+and `C-q b` / `SUPER+e` to move the keyboard into it), and with it a cursor
+drawn to show where `j`/`k` was. That cursor is what made the wheel feel wrong:
+fzf keeps its cursor on screen and carries it along when the view scrolls past
+it, and no setting stops that, so a drawn cursor scrolled with the wheel. With
+the cursor undrawn, the wheel reads as the screen scrolling.
 
-Inside the sidebar fzf has the keyboard, and fzf cannot read a two-key chord.
-So `ctrl-q` hands the chord over whole: focus moves to this tab's pane and a
-`C-q` is sent there with `wezterm cli send-text`, so the next key reaches tmux.
-Every `C-q` binding therefore works from the sidebar, and `C-q b` lands back in
-the sidebar — which is why it cannot be a toggle: from inside, a toggle would
-bounce you out.
-
-## Navigation first, filtering on `/`
-
-The list is walked more than it is searched, and typing-to-filter makes `j`/`k`
-impossible. So fzf starts with `--no-input`, `j k g G /` bound, and `/` shows
-the input and unbinds them so they type. Leaving the filter (`esc`, or going to
-a row) hides it and binds them again. Two fzf 0.74 behaviours shaped this, both
-found by the pane cases that filter twice:
-
-- **With the input hidden, the list is not re-searched when the query
-  changes**; leaving therefore runs `search()` to show every row again.
-- **Neither `clear-query` nor `change-query()` took effect** in the actions
-  that leave the filter, nor in `/` before `show-input`: the old query came back
-  on the next `/`. `/` clears it after `show-input`, where it works.
+fzf still has a cursor; it is drawn as nothing (`--pointer=' '`, `bg+` and
+`fg+` the plain colours, a blank gutter). A click moves it to the clicked row
+and goes there (`left-click` runs `--go {1}`). Every key and click fzf binds
+by default (its DEFAULT BINDINGS) that would end it or move the cursor is
+bound to nothing (`DEAD_KEYS`): a click into the sidebar leaves the keyboard
+there, a stray enter (accept) or esc (abort) would end fzf, and a stray arrow
+or page key would move the undrawn cursor and, since fzf keeps the cursor on
+screen, the view with it. `--no-input` leaves letters and the line-editing
+keys nothing to act on. The plain wheel stays fzf's own. A click on a blank
+row or a heading goes nowhere, and leaves the keyboard in the sidebar until you
+click elsewhere.
 
 ```
-▸ dotfiles                ← the tab this sidebar is in
+⌘b hide · C-q w switch session  ← the header: keys, not rows
+                          ← and a blank line under it
+dotfiles                  ← the tab this sidebar is in; its window comes first
 🛑  3m dotfiles +1  Bash: rm -rf …  ← +1: one more agent in this directory
+🟢 12m tests
                           ← one blank row: the next tab
-api-server
-🟢 12m api-server
-                          ← two blank rows: the next WezTerm window
-
- notes                    ← an ssh tab, in the tab bar's ssh purple
+🟢 12m api-server         ← a tab with one agent: one row, the tab's title
+────────────────────────  ← a rule: the next WezTerm window
+ssh notes                 ← an ssh tab: a tag in the tab bar's ssh purple
 ▶  40s notes              ← the agents of the remote session it shows
-
-
- ≫ devbox                 ← remote agents no tab shows, same colours
+▶  2m  docs
+────────────────────────
+ssh devbox                ← remote agents no tab shows, same tag
 ▶   2h scratch
 ```
+
+**The header is keys, not rows** (fzf's `--header`, then a line holding a
+space, since fzf may drop an empty last line). The sidebar takes no key, so it
+names the keys for the sidebar and the tabs it lists: `SUPER+b` and
+`prefix + w`. A header is never clicked, stays put while the list scrolls, and
+leaves `pos()` counting rows only. It is fixed, so a refusal (below) goes in
+the footer: `change-header` would have wiped the keys.
 
 **Nothing is indented.** At 40 cells, four of them on every agent row was a
 tenth of the width. A tab row and an agent row are told apart without it: a
 tab's title has no glyph in front (below), an agent row always starts with one.
-Space does the grouping, instead of a `── window N ──` heading, which cost a
-row and said only a number: one blank row between the tabs of a window, two
-between groups (a WezTerm window, a remote host, agents no tab shows), so a
-window ends with a wider gap than a tab does. A blank row is a heading row to
-the keys: `j`/`k` stop on it and `enter` there does nothing.
+One blank row goes between the tabs of a window, and a dim rule (`─`, padded
+past the edge like the band) between groups (a WezTerm window, a remote host,
+agents no tab shows). The rule replaced two blank rows: a wider gap was meant to
+mark where a window ends and did not read as one, and the rule costs one row
+less. It is not a `── window N ──` heading either, which said only a number.
+A blank row and the rule are heading rows: a click on them does nothing.
+
+**A tab with one agent row is that row**, under the tab's title: glyph, age,
+title, `+N`, note. A separate tab row above it said nothing the agent row did
+not, and cost a line per tab. The merged row is still a tab row (`T`), so it is
+bold and banded as the tab is, and its key carries the agent's tmux window
+and pane, so a click goes to the agent, as a click on the agent row did. One
+row means one bundle, so a tab with two agents in one directory merges too
+(`+1`). It shows the tab's title, not the agent's window name: the row stands
+for the tab, and the two differ only when the session shows another window.
+A second agent row splits it back. The row's key changes then, so a tick that
+splits or merges the row the cursor is on has nothing to track it by (where fzf
+leaves the cursor then is unverified); the next tick tracks whatever row the
+cursor is on. The suite covers rows added above, not this.
 
 **No gap between rows, and the age is dim.** fzf's `--gap` (an empty line
 after every row) was tried and dropped: it turned the one blank row between
 tabs into three and set each tab apart from its own agents, so the list read
-as broken in odd places and showed half as many rows. The blank heading rows
-are the only spacing, as the diagram above draws it. The age is dimmed like the note: it sets the order, and once the
+as broken in odd places and showed half as many rows. The heading rows (a blank
+one between tabs, the rule between groups) are the only spacing, as the
+diagram above draws it. The age is dimmed like the note: it sets the order, and once the
 rows are ordered it is the least read thing on them. "Dim" is a fixed grey
 (256-colour 244), not the faint attribute `ESC[2m`, which left the text
 looking undimmed in the sidebar.
@@ -97,7 +109,45 @@ of the remote session it shows (below). "Changed" is `@claude_since`,
 the time of the last state change, read from the `since` and `blocked` fields
 `--actors` carries for this purpose: parsing them back out of the age or the
 glyph, or keeping a copy of `BLOCKED_STATES`, would drift. Groups do not move:
-windows in their own order, then hosts, then agents no tab shows.
+windows in their own order, then hosts, then agents no tab shows, **except
+that the window this sidebar is in goes first**. The windows
+you are not in are the ones you scroll for; your own neighbours should not be.
+The snapshot is shared by every sidebar, so it does not choose: each row is
+written behind the index of its group, and `render` puts the reader's group
+first and adds the rule between groups. A sidebar never changes
+window, so its own order is stable and the view does not jump.
+
+**Only this tab's row is marked** (bold, no `▸`: the band already says it), **and its block is on grey.**
+The block is the tab and the agents under it, the session the sidebar sits
+beside, on the band grey (`BAND_SGR`) across the whole width: it says where you
+are. A bar in front of every row of the session was tried first, and read as a
+stray line down the left edge more than as "here". The gutter is a space: fzf
+draws `▌` down every row there by default, which read as a stray white line
+too.
+
+fzf colours only its cursor's row, so the band is drawn into the rows' text:
+`render` gives every key its block id at the end (`t<tab>`, `h<host>`, and
+`h~` for "no tab"), paints this tab's block, re-opens the grey after each reset
+inside a row, and pads it past the edge for fzf to cut (`--ellipsis=''`).
+**`--ellipsis=''` holds for every row**, not only banded ones: a long note is
+cut at the pane's edge with no sign that it goes on. fzf has one ellipsis for
+all rows, and the band's padding would otherwise end each grey row in `··`.
+
+**The key's last field is who the row is, not its state**: the agent's
+directory (what the row bundles), or its own pane when it has none. The tick
+tracks the undrawn cursor by its whole key, which keeps the view where it was
+across a rebuild; with the state in the key, the agent under the cursor
+changing state (the commonest rebuild) lost the row. The key also holds the
+bundle's lead window and pane, which `--go` needs, so a different agent of the
+directory becoming the lead still changes it.
+
+**The mouse wheel is fzf's own.** Binding it differently was tried twice: to
+`up`/`down` (the cursor walked a row per notch), and to `offset-up`/
+`offset-down` with `--scroll-off=0`, first for "N more above / below" labels on
+rules over and under the list (since dropped), then to move the screen and not
+the selection. Neither helped while the cursor was drawn, since fzf carries it
+along at the edge whatever the wheel does; the fix was to stop drawing it
+(above).
 
 **Agents working in one directory are one row** (`bundles`), keyed by the `dir`
 field (`pane_current_path`). Several panes on one worktree are one piece of
@@ -111,11 +161,13 @@ would cost a `git` process per pane per tick. A subagent shares its pane's
 directory, so it folds into its conversation's row. An agent with no `dir` (tmux
 could not tell) is a row of its own, never one bundle of "no directory".
 
-**An ssh tab is drawn as the tab bar draws it**: purple on purple
-(wezterm.lua's `SSH_TAB_ACTIVE`), padded by a space, with the `≫` dropped
-because the colour says it. The test is the tab bar's too, a `≫` in the title.
-The `≫ host` heading over remote agents gets the same colours. The colours are
-written twice, in wezterm.lua and in `ssh_label`, each naming the other.
+**An ssh tab is its title behind an `ssh` tag**, unpadded so it costs three cells and one space, in the tab bar's colours,
+purple on purple (wezterm.lua's `SSH_TAB_ACTIVE`), with the `≫` dropped
+because the tag says it. Only the tag is coloured: the whole title in purple,
+as it once was, drew more eye than any other row, and a red tag, tried next,
+louder still. The test is the tab bar's, a `≫` in the title. The `ssh host`
+heading over remote agents carries the same tag. The colours are written twice,
+in wezterm.lua and in `ssh_tag`, each naming the other.
 
 ## One pane per tab, because WezTerm has no other kind
 
@@ -130,8 +182,8 @@ and nothing else.
 Consequences worth knowing:
 
 - **Each tab's sidebar is its own process**, so moving between tabs does not
-  carry the cursor. It does not need to: each sidebar starts on, and marks
-  (`▸`), the tab it is in.
+  carry the scroll position. It does not need to: each sidebar starts with,
+  and bands, the tab it is in.
 - **A sidebar pane is recognised by its title (`agent-sidebar`) or its
   `agent_sidebar` user var**, both set by the script on start, and in the gap
   before that by the pane id wezterm.lua recorded at split time. Without that
@@ -163,8 +215,10 @@ it was built at:
   default `REFRESH` of 2 — not forever. The ten seconds are a floor for a
   sub-second `REFRESH`, whose whole-second part is 0.
 
-Nothing in the snapshot depends on which tab asks; each sidebar adds only its
-own `▸` while reading it.
+Nothing in the snapshot depends on which tab asks. Each sidebar, reading it,
+puts its own window's group first, adds the rule between groups and
+marks its tab (`render`); anything per-reader belongs there, never in
+`build_rows`.
 
 **The rows are not corrected against `claude agents --json`** here
 (`tmux-agents.md`, "The rows are corrected"): that call is ~140ms of node per
@@ -172,19 +226,21 @@ tick, forever. The launchd `tmux-agents --sync` writes the correction back onto
 the pane options every 5s, and the sidebar reads those, so it lags the live
 state by at most one sync.
 
-## Keeping the cursor still
+## Keeping the view still
 
 fzf ≥ 0.73's `every(N)` event drives the refresh (`reload-sync`, so the list is
-replaced only when complete), and `--track --id-nth 1` keeps the cursor on the
-same row **by its key** across reloads, however rows come and go above it.
-Index-based tracking would slide the cursor onto a neighbour every time an agent
-appeared. `--sync` makes `start` wait for
-the first list, so `pos()` lands on this tab's row. CI pins fzf 0.74.3.
+replaced only when complete), and its `track-current` with `--id-nth 1` keeps
+the (undrawn) cursor on the same row **by its key** across that rebuild,
+however rows come and go above it; fzf keeps the cursor on screen, so the view
+stays where it was. Index-based tracking would slide it onto a neighbour, and
+the view with it, every time an agent appeared. `--sync` makes `start` wait
+for the first list, so `pos()` puts the cursor on this tab's row. CI pins fzf
+0.74.3.
 
-**It never exits on its own.** enter, click, esc, ctrl-c and ctrl-q are all
-bound to actions that keep fzf running; a sidebar that closed on enter would be
-a picker. The one deliberate exit is a changed script, after which the sidebar
-replaces itself in the same pane ([below](#a-changed-script-restarts-every-sidebar)).
+**It never exits on its own.** A click goes somewhere and every key does
+nothing (`DEAD_KEYS`); a sidebar that closed on enter would be a picker. The
+one deliberate exit is a changed script, after which the sidebar replaces
+itself in the same pane ([below](#a-changed-script-restarts-every-sidebar)).
 If fzf exits otherwise the script loops (with a 1s pause, so a broken fzf cannot
 spin) rather than let the pane close, which wezterm.lua would only replace a
 second later.
@@ -201,10 +257,12 @@ for picking files, and its `--accept-nth=-1` drops the hidden key while its
 ## Going to a row
 
 The key hidden in field 1 is `kind|tab|wezterm pane|tty|host|tmux window|tmux
-pane|state`. `--go`:
+pane|who|block` (`who` and `block`: above, under the band). `--go` reads the
+first seven:
 
-1. for an agent, `select-window` + `select-pane` on its tmux pane first, so the
-   tab is already showing it when it comes up. That changes the session's
+1. for an agent (its own row, or a tab merged with its one agent: any row whose
+   key names a tmux pane), `select-window` + `select-pane` on its tmux pane
+   first, so the tab is already showing it when it comes up. That changes the session's
    current window, which only this tab's client shows: one tab = one session;
 2. `activate-tab`, then `activate-pane` on the tab's own pane, so the keyboard
    leaves the sidebar, as an IDE's file list hands focus to the editor;
@@ -221,7 +279,7 @@ CLI tries to *start* a mux server before admitting there is none — measured at
 where there is no WezTerm to find. It costs nothing when one is running.
 
 A row with no tab (an agent in a session no tab shows) is refused in the
-header: there is nowhere to go, and `C-q w` is the key that attaches a tab to
+footer: there is nowhere to go, and `C-q w` is the key that attaches a tab to
 it. It does not fall back to `switch-client`, which would repoint the tab you
 are sitting in and leave two clients on one session — the state
 [tmux-session-swap](tmux-session-swap.md) exists to prevent.
@@ -242,7 +300,7 @@ going to one focuses that ssh pane, leaving the remote tmux where it is.
 
 The match needs an agent in the window in view. A tab whose remote window has
 none, or whose window name two remote sessions share, matches nothing rather
-than guessing, and its session's agents stay under a `≫ host` heading with
+than guessing, and its session's agents stay under a `ssh host` heading with
 those of sessions no tab shows. Going to one of those raises the first local
 pane connected to that host.
 
@@ -278,19 +336,52 @@ The WezTerm fixture lists tab 1's **sidebar pane first**, so a version that took
 "the first pane of the tab" as the tab's own picks the sidebar; removing the
 sidebar filter fails three cases. The snapshot cases count `wezterm cli list`
 calls, because a second sidebar rebuilding within a tick shows up nowhere else.
-The pane section runs the sidebar in a pane, presses enter and esc, and asserts
-**the same fzf pid** is still running: that it does not exit is the feature, and
-a live pane cannot show it, since the script restarts fzf in a loop. Confirmed
-by binding enter to `accept`: the pane survives, the pid changes, the case fails.
+The pane section runs the sidebar in a pane and sends it, one at a time with a
+pause after each, every key fzf ends on by default (enter, esc, ctrl-c, ctrl-g,
+ctrl-q, ctrl-d), and asserts after each that **the same fzf pid** is still
+running, and after all that nothing was raised: a live pane cannot show the
+first, since the script restarts fzf in a loop. One at a time because an esc
+with more bytes right behind it reaches fzf as one escape sequence; removing
+esc alone from `DEAD_KEYS` fails its case (confirmed). The same screen must
+have no background but this tab's band (its three rows) and the ssh tags', and
+no `▌` anywhere: no cursor, no pointer, no gutter.
 
-The last section runs a second sidebar and puts a newer file behind the same
-symlink. That copy's hint is edited, so what comes up can be told to be the new
-script: a mere new fzf would also come from the old loop restarting it, which
+A second pane, six lines tall, as tab 7's sidebar (foxtrot, the fifteenth
+row): it must start with its own tab in view (`start:pos`; starting at row 1
+fails it), and every key that would move the cursor (arrows, page keys, their
+ctrl spellings, tab, ctrl-l) must leave the screen exactly as it was. Then
+four agents are added above; once a tick has rebuilt the list, its tab must
+still be in view, kept by the same fzf (dropping `--id-nth` fails it,
+confirmed: tracked by whole lines, the ages and the band change and lose the
+row).
+
+india is a tab with one agent, in a window the session is not showing: its
+row must be the tab's title with the agent's glyph and age, marked and banded
+from its own sidebar, and a click on it must bring the agent's window forward.
+A second agent added to it must split it back into a tab row and two agent
+rows. The rule is checked as dim and wider than any pane. The tall pane's
+first three lines must be the keys, a blank line and the first row.
+
+The band is checked headless: `--rows` must put exactly this tab's block on
+grey, padded past the edge and re-opened after the dimmed age; an ssh tab's
+sidebar greys its own block, and one with no tab of its own, or with a tab not
+listed, greys nothing. The click is checked headless too (`--go` with the keys
+the list built); tmux cannot deliver a click or a wheel report to fzf (one
+written into a pane with `send-keys -l` reached fzf as nothing), so neither is
+driven: the running fzf's arguments must bind a click to `--go {1}`, a double
+click to nothing, and leave the wheel unbound.
+
+The sections run one sidebar at a time, each killing its session before the
+next starts. `fzf_pid` finds a sidebar's fzf by its refresh, and each section
+still gives its sidebar a refresh of its own (named in the section), as a guard
+should an fzf outlive its session.
+
+The last section runs another sidebar and puts a newer file behind the same
+symlink. That copy's mark on this tab's row is edited (`NEW` in front), so what comes
+up can be told to be the new script: a mere new fzf would also come from the old loop restarting it, which
 is what dropping the `exec` does (confirmed: two cases fail). It checks the pane
-is not dead and that the new fzf then stays. Its refresh of 1, against the first
-sidebar's 60, is what `fzf_pid` tells their fzf processes apart by: change either
-and it matches both. The section must stay last, since it leaves the symlink on
-the copy.
+is not dead and that the new fzf then stays. The section must stay last, since
+it leaves the symlink on the copy.
 
 The lock cases age the lock past ten ticks while the snapshot is not, which is
 the case a lock judged by the snapshot's age never reaped.

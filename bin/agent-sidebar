@@ -2,25 +2,24 @@
 # agent-sidebar: an always-on, clickable list of every WezTerm tab in every
 # window, with the Claude Code agents each tab's tmux session holds nested under
 # it. Runs in a narrow pane wezterm.lua splits off the left of every tab
-# (C-q b opens it and moves into it; SUPER+b toggles it, SUPER+e moves focus in
-# and out).
+# (SUPER+b shows or hides it). Mouse only: a click goes to the row, the wheel
+# scrolls; no key does anything, and no cursor is drawn.
 #
 # Usage:
 #   agent-sidebar                 the sidebar itself (fzf, never exits on its own;
 #                                 replaces itself when this script changes)
 #   agent-sidebar --tick          fzf every REFRESH: reload, or end fzf once the
 #                                 script changed
-#   agent-sidebar --rows          what --tick reloads with: the list, marked for this tab
-#   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
-#   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
-#   agent-sidebar --focus-main    ctrl-c: back to this tab's pane
-#   agent-sidebar --prefix        ctrl-q: hand C-q to the tmux in this tab
+#   agent-sidebar --rows          what --tick reloads with: the list, marked for
+#                                 this tab, its block on grey
+#   agent-sidebar --go <key>      click: raise that tab (and agent)
 #
 # Every tab has a sidebar of its own, because WezTerm splits panes inside a tab
 # and has no window-level one. So the expensive half — reading WezTerm, tmux and
 # every agent — is done once per REFRESH for all of them, into a snapshot file
-# the others only read; each sidebar adds just its own "you are here" mark. See
-# bin/agent-sidebar.md.
+# the others only read. Nothing in it depends on which tab asks; each sidebar,
+# reading it, puts its own window's group first, adds the rule between groups
+# and marks its tab. See bin/agent-sidebar.md.
 
 set -eo pipefail
 
@@ -32,7 +31,7 @@ readonly TITLE='agent-sidebar'
 # The two lookups every jq program here makes on `wezterm cli list`, written
 # once: which panes are a tab's own (not a sidebar), and which tab a pane is in.
 # A copy that missed a change to how a sidebar is recognised would resolve the
-# sidebar's own pane, and ctrl-q would hand C-q to the sidebar instead of the tab.
+# sidebar's own pane as a tab's.
 # shellcheck disable=SC2016 # jq variables, expanded by jq, not the shell
 readonly JQ_PANES='
   def own_panes($sidebar): map(select(.title != $sidebar));
@@ -40,20 +39,24 @@ readonly JQ_PANES='
 '
 # Seconds between refreshes. Overridable for the test (bin/testing.md rule 2).
 readonly REFRESH=${AGENT_SIDEBAR_REFRESH:-2}
-readonly HINT='j/k ⏎ go  / filter  esc'
-# Navigation is vim-like: the input is hidden and these keys move and act. `/`
-# shows the input and unbinds them, so they type into the filter; leaving the
-# filter (esc, or going somewhere) hides it and binds them again. Typing that
-# filters at once would make j/k impossible, and a list you mostly walk is
-# walked more than it is searched.
-readonly NAV_KEYS='j,k,g,G,/'
-# Leaving does not clear the query, because it cannot: measured on fzf 0.74,
-# neither clear-query nor change-query() took effect from here, before or after
-# hide-input, and the old query reappeared on the next `/`. So search() shows
-# the whole list again with the stale query left hidden, and `/` clears it
-# AFTER show-input (cleared before, it is ignored too). The pane cases that
-# filter twice are what found both halves.
-readonly LEAVE_FILTER="hide-input+search()+rebind($NAV_KEYS)"
+# This tab's block (its row and its agents) is drawn on this grey (render),
+# always: it says where you are.
+readonly BAND_SGR=$'\033[48;2;79;88;94m' # #4f585e
+# Keys and clicks fzf would act on by default, each bound to nothing (fzf's
+# DEFAULT BINDINGS, 0.74): a click into the sidebar leaves the keyboard there.
+# A stray enter (accept) or esc (abort) would end fzf; a stray arrow or page
+# key would move the undrawn cursor, and the view with it, since fzf keeps the
+# cursor on screen. Letters and line-editing keys do nothing under --no-input.
+# The plain wheel stays fzf's own: it is the one way to scroll.
+readonly DEAD_KEYS='enter,double-click,esc,ctrl-c,ctrl-g,ctrl-q,ctrl-d,ctrl-z,up,down,ctrl-j,ctrl-k,ctrl-n,ctrl-p,alt-up,alt-down,pgup,pgdn,tab,btab,ctrl-l,ctrl-/,alt-/,right-click,shift-left-click,shift-right-click,shift-scroll-up,shift-scroll-down'
+# The keys the sidebar leads with (fzf's --header), then a blank line. The
+# sidebar takes no key itself, so these are where to go from it: SUPER+b
+# (wezterm.lua) and prefix + w (.tmux.conf, prefix C-q); a change to either
+# is not picked up here. A header, not a row: never clicked, it stays put
+# while the list scrolls and leaves pos() counting rows only. The line under
+# it is a space, not empty, as fzf may drop an empty last line. Fixed, so a
+# refusal goes in the footer (go).
+readonly HEADER=$'⌘b hide · C-q w switch session\n '
 
 self=$0
 case $self in
@@ -75,14 +78,18 @@ wez() { wezterm cli --no-auto-start "$@"; }
 # --- build the snapshot -------------------------------------------------------
 
 # build_rows — every tab and its agents (those sharing a directory as one), one
-# fzf row each: a hidden key, a tab, then what is shown. Shared by every
-# sidebar, so nothing here may depend on which tab is asking.
+# fzf row each, except that a tab with one agent row is that one row: a hidden
+# key, a tab, then what is shown. Shared by every sidebar, so nothing here may
+# depend on which tab is asking.
 #
-# Key: kind|tab|wezterm pane|tty|host|tmux window|tmux pane|state
-#   H  a heading, which does nothing
-#   T  a tab
-#   A  an agent; for a remote one, the tmux window/pane are the LOCAL pane
-#      holding its ssh connection, since that is what a jump can focus
+# Key: kind|tab|wezterm pane|tty|host|tmux window|tmux pane|who, and render
+# adds |block. `who` is the agent's directory, or its pane when it has none.
+#   H  a heading or blank row, which does nothing
+#   T  a tab; when it stands for its one agent, the host, tmux window, tmux
+#      pane and who are that agent's, as on an A row, and a click goes there
+#   A  an agent
+# On any row naming a tmux pane, a remote agent's tmux window/pane are the
+# LOCAL pane holding its ssh connection, since that is what a jump can focus.
 build_rows() {
   local panes clients ssh actors
   panes=$(wez list --format json 2>/dev/null) || panes='[]'
@@ -119,13 +126,15 @@ build_rows() {
     # names, so it must leave the bare window name and nothing else: a glyph
     # it misses unmatches, silently, an ssh tab whose title carries it.
     def bare_title: sub("^(🛑|🟢|▶ |≫ )+"; "");
-    # What is typed there lands on another machine: drawn as wezterm.lua draws
-    # an ssh tab (SSH_TAB_ACTIVE, the purple of the tmux SSH status), so the
-    # sidebar and the tab bar say it the same way. Padded by a space, as the
-    # tab is, so the colour reads as a label rather than a stray highlight.
-    def ssh_label($s): esc + "[38;2;214;153;182;48;2;70;63;72m " + $s + " " + esc + "[0m";
+    # What is typed there lands on another machine: said by a tag in front,
+    # in the colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE, the purple
+    # of the tmux SSH status), so the sidebar and the tab bar say it the same
+    # way. Only the tag: the whole title in that colour drew more eye than any
+    # other row, which a reminder should not. The title itself is left as every
+    # other tab title is. A red tag was tried and was louder still.
+    def ssh_tag: esc + "[38;2;214;153;182;48;2;70;63;72mssh" + esc + "[0m ";
     # The same test wezterm.lua makes: set-titles-string marks an ssh pane "≫".
-    def tab_text: bare_title as $t | if contains("≫") then ssh_label($t) else $t end;
+    def tab_text: bare_title as $t | if contains("≫") then ssh_tag + $t else $t end;
 
     (lines($clients) | map({(.[0]): .[1]}) | add // {}) as $session_of_tty
     | lines($actors) as $actors
@@ -186,38 +195,62 @@ build_rows() {
             ($a[13] // "") as $d
             | (if $d == "" then null else (map(.[0][13] // "") | index($d)) end) as $i
             | if $i == null then . + [[$a]] else .[$i] += [$a] end);
-      def agent($b; $tab; $twin; $tpane):
+      # An agent row, kind A, named by its label or window; or, kind T, a
+      # tab whose one agent row this is, named by the tab (merged below).
+      def agent_row($kind; $b; $tab; $twin; $tpane; $name):
         $b[0] as $a
         | ($b | length - 1) as $more
-        | ([ "A", ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
-             ($tab.tty_name // ""), $a[3], $twin, $tpane, $a[10] ] | join("|"))
+        # The last field is who the row is, not its state: fzf keeps the
+        # cursor on a row by its whole key across a rebuild, and a state in
+        # it changed the key every time the agent under the cursor changed
+        # state. The directory is what the row stands for (bundles); an
+        # agent with none is its own pane. Remote agents share their local
+        # tmux window and pane, so this is also what tells them apart.
+        | ((if ($a[13] // "") != "" then $a[13] else $a[9] end) | gsub("[|\t]"; " ")) as $who
+        | ([ $kind, ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
+             ($tab.tty_name // ""), $a[3], $twin, $tpane, $who ] | join("|"))
           # The age is dimmed like the note: it orders the rows, and once they
           # are ordered it is the least read thing on them.
           + "\t" + $a[1]
           + " " + dim($a[2] | short_age | lpad3) + " "
-          + (if $a[7] != "" then $a[7] else $a[6] end)
+          + $name
           + (if $more > 0 then " +" + ($more | tostring) else "" end)
           + (if $a[8] != "" then "  " + dim($a[8]) else "" end);
+      def agent($b; $tab; $twin; $tpane):
+        agent_row("A"; $b; $tab; $twin; $tpane; ($b[0] | if .[7] != "" then .[7] else .[6] end));
 
     # The list is groups of rows: one per WezTerm window, one per remote host,
     # one for agents no tab shows. Nothing is indented, because 40 cells are
     # too few to spend on it: a tab row is a bare title and an agent row starts
-    # with its glyph, which tells them apart. Space does the grouping: one
-    # blank row between the tabs of a window, two between groups, so a window
-    # ends with a wider gap than a tab does.
+    # with its glyph, which tells them apart. One blank row between the tabs
+    # of a window here, and a rule between groups in render, so where a
+    # window ends is drawn, not left to a gap of a different size.
+    #
+    # Each row is printed behind the index of its group, which render reads
+    # to put the window this sidebar is in first: the order of the groups is
+    # the one thing each sidebar chooses for itself.
     "H|||||||\t" as $blank
     | claimed as $claimed
     | def spaced($n): reduce .[] as $b ([]; if length == 0 then $b else . + [range($n) | $blank] + $b end);
     ($tabs | map(.window_id) | uniq) as $windows
     | [ $windows[] as $w
         | [ $tabs | map(select(.window_id == $w)) | sort_by(rank(tab_agents(.)))[] as $tab
-            | [ ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
-                   "", "", "", "" ] | join("|")) + "\t" + ($tab.title | tab_text),
-                ( local_agents($tab) | bundles[] | agent(.; $tab; .[0][5]; .[0][9]) ),
-                # A remote agent jumps to the ssh pane, the local pane a jump
-                # can focus; the remote tmux is left on whatever it shows.
-                ( remote_session($tab) as $r | select($r != null)
-                  | remote_agents($tab) | bundles[] | agent(.; $tab; $r.win; $r.pane) ) ] ]
+            # Each agent row of the tab, with the tmux window and pane a click
+            # brings forward. A remote agent jumps to the ssh pane, the local
+            # pane a jump can focus; the remote tmux is left as it is.
+            | ( [ local_agents($tab) | bundles[] | {b: ., win: .[0][5], pane: .[0][9]} ]
+                + [ remote_session($tab) as $r | select($r != null)
+                    | remote_agents($tab) | bundles[] | {b: ., win: $r.win, pane: $r.pane} ] ) as $rows
+            # A tab with one agent row is that row, under the tab title: a
+            # line of its own for the tab said nothing the agent row did not.
+            # It stays a T row, so it is marked and banded as the tab, and it
+            # carries the agent tmux window and pane, so a click goes there.
+            | if ($rows | length) == 1
+              then [ $rows[0] | agent_row("T"; .b; $tab; .win; .pane; ($tab.title | tab_text)) ]
+              else [ ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
+                        "", "", "", "" ] | join("|")) + "\t" + ($tab.title | tab_text) ]
+                   + [ $rows[] | agent(.b; $tab; .win; .pane) ]
+              end ]
         | spaced(1) ]
     # Remote agents no ssh tab is matched to, under their host: a jump goes to
     # the first local pane connected to that host. (No apostrophes in this
@@ -225,17 +258,20 @@ build_rows() {
     + [ ($actors | map(select(.[3] != "" and ((.[3] + "\t" + .[4]) as $k | $claimed | index($k) | not)))) as $rest
         | ($rest | map(.[3]) | uniq)[] as $host
         | ($ssh_panes | map(select(.[0] == $host)) | .[0]) as $sp
-        | [ "H|||||||\t" + ssh_label("≫ " + $host),
+        # The host rides in the heading key: render names the block by it.
+        | [ "H||||" + $host + "|||\t" + ssh_tag + $host,
             ( $rest | map(select(.[3] == $host)) | bundles[]
               | agent(.; ($tab_of_session[$sp[1] // ""] // {}); ($sp[2] // ""); ($sp[3] // "")) ) ] ]
     # Agents in a session no tab shows: listed so nothing running is hidden,
     # though there is nowhere to jump (C-q w attaches a tab to it).
     + [ [ $actors[] | select(.[3] == "" and ($tab_of_session[.[4]] == null)) ] as $loose
         | if ($loose | length) > 0
-          then [ "H|||||||\t" + dim("no tab") ] + [ $loose | bundles[] | agent(.; {}; .[0][5]; .[0][9]) ]
+          # "~" stands in for a host: render names a heading block by its
+          # host field, and an empty one would leave this block no id (never
+          # banded). No ssh host is spelled "~".
+          then [ "H||||~|||\t" + dim("no tab") ] + [ $loose | bundles[] | agent(.; {}; .[0][5]; .[0][9]) ]
           else empty end ]
-    # Two blank rows between groups, never before the first.
-    | spaced(2)[]
+    | to_entries[] | (.key | tostring) as $g | .value[] | $g + "\t" + .
   ' <<<"$panes"
 }
 
@@ -295,69 +331,87 @@ refresh_snapshot() {
   fi
 }
 
-# render [pos] — the snapshot, with this tab's row marked. With `pos`, prints
-# only the 1-based index of that row instead, for the cursor's start position.
+# render [pos] — the snapshot as this sidebar shows it: the group (WezTerm
+# window) it is in first, then the rest in their own order, a rule between
+# groups; this tab's row marked, and its block on the band grey. With
+# `pos`, prints only the 1-based index of this tab's row instead, where fzf
+# puts its (undrawn) cursor at start.
+#
+# This tab's block is its row and the agents under it: the session the sidebar
+# sits beside, drawn on grey across the whole width so it reads as "you are
+# here". fzf colours only its cursor's row, so the band is in the text: every
+# reset inside a row re-opens it, and the row is padded with spaces that fzf
+# cuts at the pane's edge (--ellipsis=''); 200 is wider than any sidebar pane
+# (40 cells).
+#
+# Every row's key gains the id of its block (`t<tab>` for a tab and its
+# agents, `h<host>` for a heading and its rows, nothing for a blank row or the rule), which
+# is how the band finds its rows.
+#
+# Only the tab row is marked. A bar in front of every row of this session was
+# tried, and read as a stray line down the left edge more than as "here".
 render() {
-  awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" '
-    BEGIN { OFS = FS }
+  local band=""
+  [ -z "${AGENT_SIDEBAR_TAB:-}" ] || band="t$AGENT_SIDEBAR_TAB"
+  awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" -v band="$band" \
+    -v bg="$BAND_SGR" '
     NR == 1 { next }
     {
+      # Prefixed so the id is never numeric: "0" against an unset mine
+      # compares equal as numbers, and window 0 was dropped from a sidebar
+      # whose tab is not listed.
+      g = "g" $1
+      row = substr($0, length($1) + 2)
+      if (!(g in size)) order[++groups] = g
+      rows[g, ++size[g]] = row
+      split($2, k, "|")
+      if (k[1] == "T" && k[2] == own) mine = g
+    }
+    # (No apostrophes in this program: it is one single-quoted string.)
+    function out(r, k, at, key, d) {
       n++
-      split($1, k, "|")
+      split(r, k, "|")
+      if (k[1] == "T") block = "t" k[2]
+      else if (k[1] == "H") block = (k[5] == "" ? "" : "h" k[5])
+      at = index(r, "\t")
+      key = substr(r, 1, at - 1) "|" block
+      d = substr(r, at + 1)
       if (k[1] == "T" && k[2] == own) {
         if (mode == "pos") { print n; exit }
-        $2 = "\033[1m▸ " $2 "\033[0m"
+        # Bold re-opened after each reset, as the band is below: a tab
+        # merged with its agent has a dimmed age before its title.
+        gsub(/\033\[0m/, "\033[0m\033[1m", d)
+        d = "\033[1m" d "\033[0m"
       }
-      if (mode != "pos") print
+      if (band != "" && block == band) {
+        gsub(/\033\[0m/, "\033[0m" bg, d)
+        d = bg d pad "\033[0m"
+      }
+      if (mode != "pos") print key "\t" d
+    }
+    function group(g, i) {
+      if (shown++) out("H|||||||\t" rule)
+      for (i = 1; i <= size[g]; i++) out(rows[g, i])
+    }
+    END {
+      pad = sprintf("%200s", "")
+      # The rule between groups: as wide as the pad, for fzf to cut at the
+      # pane edge, and dim, as the age is, so it divides without drawing
+      # the eye. (sprintf pads with spaces only, hence the loop.)
+      for (i = 0; i < 200; i++) rule = rule "─"
+      rule = "\033[38;5;244m" rule "\033[0m"
+      if (mine != "") group(mine)
+      for (i = 1; i <= groups; i++) if (order[i] != mine) group(order[i])
     }
   ' "$snapshot"
 }
 
 # --- actions ------------------------------------------------------------------
 
-# This tab's real pane: wezterm.lua splits the sidebar off as the leftmost
-# top-level pane, so the one to its right is it.
-focus_main() {
-  wez activate-pane-direction --pane-id "${WEZTERM_PANE:-}" Right >/dev/null 2>&1 || true
-}
-
-# own_main — the pane id of this tab's own (non-sidebar) pane, or nothing.
-own_main() {
-  wez list --format json 2>/dev/null |
-    jq -r --arg me "${WEZTERM_PANE:-}" --arg t "$TITLE" "$JQ_PANES"'
-      tab_of($me) as $tab
-      | own_panes($t) | map(select(.tab_id == $tab)) | .[0]
-      | .pane_id // empty' || true
-}
-
-# esc — leave the filter when one is open, otherwise hand focus back. fzf
-# exports the input state to the commands it runs; hidden means navigating.
-# An fzf too old to export FZF_INPUT_STATE reads as hidden, so esc in a filter
-# would leave the sidebar instead of the filter; --no-input needs a newer fzf
-# than that anyway, and CI pins 0.74, which has both.
-on_esc() {
-  if [ "${FZF_INPUT_STATE:-hidden}" != hidden ]; then
-    printf '%s\n' "$LEAVE_FILTER"
-    return 0
-  fi
-  focus_main
-}
-
-# prefix — ctrl-q in the sidebar. fzf cannot read a two-key chord, so the
-# chord is handed over whole: focus moves to this tab's pane and C-q is sent
-# there, so the next key reaches tmux as the second half. Every C-q binding
-# then works from the sidebar too, C-q b included (it lands back here).
-send_prefix() {
-  local main
-  main=$(own_main)
-  [ -n "$main" ] || return 0
-  wez activate-pane --pane-id "$main" >/dev/null 2>&1 || true
-  printf '\021' | wez send-text --no-paste --pane-id "$main" >/dev/null 2>&1 || true
-}
-
-# go <key> — raise the row's tab, focus its pane, and for an agent bring its
-# tmux pane forward. Prints fzf actions: a refusal goes in the header, where it
-# is seen; success puts the hint back.
+# go <key> — a click: raise the row's tab, focus its pane, and for an agent
+# (a row of its own, or a tab's one agent on the tab's row) bring its tmux
+# pane forward. Prints fzf actions: a refusal goes in the footer, where it is
+# seen and leaves the keys in the header; success clears it.
 go() {
   local kind tab wpane tty twin tpane
   IFS='|' read -r kind tab wpane tty _ twin tpane _ <<<"$1"
@@ -366,13 +420,13 @@ go() {
     *) return 0 ;;
   esac
   if [ -z "$tab" ]; then
-    printf 'change-header(no tab shows that session — C-q w attaches one)\n'
+    printf 'change-footer(no tab shows that session — C-q w attaches one)\n'
     return 0
   fi
   # The tmux side first, so the tab is already showing the agent when it is
   # raised. select-window moves the session's current window, which is what
   # this tab's client shows: one tab = one session, so no other tab changes.
-  if [ "$kind" = A ] && [ -n "$tpane" ]; then
+  if [ -n "$tpane" ]; then
     tmux select-window -t "$twin" 2>/dev/null || true
     tmux select-pane -t "$tpane" 2>/dev/null || true
   fi
@@ -384,7 +438,7 @@ go() {
   if [ -n "$tty" ] && [ -w "$tty" ]; then
     printf '\033]1337;SetUserVar=focus_window=MQ==\007' >"$tty" 2>/dev/null || true
   fi
-  printf 'change-header(%s)+%s\n' "$HINT" "$LEAVE_FILTER"
+  printf 'change-footer()\n'
 }
 
 # stamp — when this script last changed on disk. A running sidebar keeps the
@@ -399,7 +453,7 @@ tick() {
   if [ -n "${AGENT_SIDEBAR_STAMP:-}" ] && [ "$(stamp)" != "$AGENT_SIDEBAR_STAMP" ]; then
     echo 'become(true)'
   else
-    printf 'reload-sync(%s --rows)\n' "$self"
+    printf 'track-current+reload-sync(%s --rows)\n' "$self"
   fi
 }
 
@@ -417,21 +471,9 @@ case ${1:-} in
     go "${2:-}"
     exit 0
     ;;
-  --focus-main)
-    focus_main
-    exit 0
-    ;;
-  --esc)
-    on_esc
-    exit 0
-    ;;
-  --prefix)
-    send_prefix
-    exit 0
-    ;;
   '') ;;
   *)
-    echo "usage: ${0##*/} [--rows | --tick | --go <key> | --esc | --focus-main | --prefix]" >&2
+    echo "usage: ${0##*/} [--rows | --tick | --go <key>]" >&2
     exit 2
     ;;
 esac
@@ -466,32 +508,35 @@ export AGENT_SIDEBAR_STAMP
 while :; do
   refresh_snapshot
   pos=$(render pos)
-  # --track with --id-nth 1 keeps the cursor on the same row (by its key)
-  # across every reload, however rows come and go above it. --sync makes
-  # `start` wait for the first list, so pos() lands on this tab's row.
+  # fzf always has a cursor; here it is never drawn (no pointer, no bg+, no
+  # bold), because nothing but a click acts on a row. A drawn cursor was
+  # dragged along by the wheel (fzf keeps it on screen and has no setting
+  # against that), which read as the selection scrolling; undrawn, the wheel
+  # reads as the screen scrolling. It starts on this tab's row (--sync makes
+  # `start` wait for the first list, so pos() lands there), and the tick's
+  # track-current (with --id-nth 1) keeps it on that row by its key across a
+  # rebuild, so the view stays where it was however rows come and go above.
   # /bin/bash for the bindings: fzf runs them through $SHELL otherwise, and
   # `zsh -c` rebuilds PATH, which hides anything placed on it (bin/agent-sidebar.md).
-  # --no-input starts in navigation (see NAV_KEYS); `/` shows the input.
   # No --gap: an empty line after every row turned the blank row between tabs
-  # into three, and a tab and its agents read as apart. The blank heading rows
-  # (build_rows) are the only spacing, so it falls only between groups.
+  # into three, and a tab and its agents read as apart. The only spacing is
+  # rows: a blank one between tabs (build_rows), a rule between groups (render).
+  # The gutter is a space: fzf draws it as a column of ▌ down every row by
+  # default, which read as a stray white line. --ellipsis='' because the band
+  # rows are padded past the edge, and the cut would otherwise end each in "··".
+  # The mouse wheel is fzf's own. The header: see HEADER.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
-    --id-nth=1 --track --sync \
+    --id-nth=1 --sync \
     --no-sort --layout=reverse --no-multi --no-input \
-    --info=hidden --no-scrollbar --prompt='/ ' --pointer='▌' \
-    --header="$HINT" \
+    --info=hidden --no-scrollbar --pointer=' ' --gutter=' ' \
+    --ellipsis='' \
+    --header="$HEADER" \
+    --color='bg+:-1,fg+:-1:regular,gutter:-1,pointer:-1' \
     --with-shell='/bin/bash -c' \
     --bind="start:pos(${pos:-1})" \
     --bind="every($REFRESH):transform($self --tick)" \
-    --bind="j:down,k:up,g:first,G:last" \
-    --bind="/:show-input+clear-query+unbind($NAV_KEYS)" \
-    --bind="enter:transform($self --go {1})" \
     --bind="left-click:transform($self --go {1})" \
-    --bind="double-click:ignore" \
-    --bind="esc:transform($self --esc)" \
-    --bind="ctrl-c:$LEAVE_FILTER+execute-silent($self --focus-main)" \
-    --bind="ctrl-g:$LEAVE_FILTER+execute-silent($self --focus-main)" \
-    --bind="ctrl-q:execute-silent($self --prefix)" \
+    --bind="$DEAD_KEYS:ignore" \
     >/dev/null || true
   # The script changed (tick ended fzf for it): start over from the new one,
   # in this same pane. exec, because this loop is the old script still.
