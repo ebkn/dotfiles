@@ -725,6 +725,19 @@ else
   fail "prefix + w leads an ssh pane, the window and the session holding it with the host, names the window by its remote title, and marks nothing else" \
     "$tree_got"
 fi
+# The other side of those conditions: a window with no ssh pane is its name and
+# nothing else, and a session with none carries no ssh styling at all. A
+# condition that came out always true would leave an empty purple prefix, which
+# the host count above cannot see.
+local_win_name=$(tmux -L "$socket" display-message -p -t "$local_win" '#{window_name}')
+if [ "$(row "$local_win" @tree_window)" = "$local_win_name" ] &&
+  ! grep -qF '#[fg=#d699b6]' <<<"$(row view_plain: @tree_session)"; then
+  pass "prefix + w writes a window with no ssh pane as its name, and a session with none without ssh styling"
+else
+  fail "prefix + w writes a window with no ssh pane as its name, and a session with none without ssh styling" \
+    "local window: [$(row "$local_win" @tree_window)] (name: $local_win_name)" \
+    "plain session: [$(row view_plain: @tree_session)]"
+fi
 # Only what the tree does not show is written: no counts, an attached session
 # a green dot alone, a detached one spelled out. Session rows are expanded by
 # list-sessions, in each session's own context: display-message -t would

@@ -212,11 +212,14 @@ assert_eq "unknown subcommand: says how to call it" "usage" "$(case "$out" in *U
 # The x workaround is a file beside the script, found through the link
 # bin/init/links.sh makes. Called by its real path, as everywhere else here,
 # a lookup that ignored the link would still pass.
+# `kill 0` with nothing pending is defined only in that file: it must run,
+# quietly and successfully, rather than fail as an unknown command.
 mkdir -p "$DIR/linked"
 ln -s "$SCRIPT" "$DIR/linked/tmux-session-swap"
-out=$("$DIR/linked/tmux-session-swap" wobble 2>&1)
-assert_eq "through a link: the workaround file is found, and usage shows" "usage" \
-  "$(case "$out" in Usage*) echo usage ;; *) echo "broken: $out" ;; esac)"
+out=$("$DIR/linked/tmux-session-swap" kill 0 2>&1)
+rc=$?
+assert_eq "through a link: the workaround file is found (kill runs, exit 0)" "0" "$rc"
+assert_eq "through a link: and says nothing" "" "$out"
 
 # --- more than one client on the chosen session ------------------------------
 #
