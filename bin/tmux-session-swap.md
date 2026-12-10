@@ -100,8 +100,8 @@ ordinary pick into a kill prompt. The target waits for the `y` in
 That command is parsed by tmux, which expands `$` and formats inside double
 quotes, and then by a shell, and a session name may hold anything either one
 acts on. That makes `kill` safe for any name `go` receives, but not every name
-gets that far: the `w` template, `run-shell 'tmux-session-swap go "%%"'`,
-already breaks on a `'` and expands a `$`. Such a session is reached neither by
+gets that far: the chooser's template, built by `open_chooser` as
+`run-shell '<script> go "%%"'`, already breaks on a `'` and expands a `$`. Such a session is reached neither by
 the swap nor by `x`. The tree closes and nothing happens.
 
 `go` asks with `confirm-before -b`. Without `-b` the CLI waits for the answer,
@@ -116,6 +116,9 @@ fails loudly when it is left half-removed. The rest stays green and dead:
 - in `bin/tmux-session-swap`: `pick-kill`, `kill`, `confirm_kill`, `pane_mode`,
   `KILL_FILE`/`KILL_TARGET_FILE`, the `rm` of the kill in `arm`, the kill
   branch of `go`, and their lines in the header and the usage message;
+- the "again after a kill" reasons given for `open`: in `.tmux.conf` above the
+  `w` binding, in `open_chooser`'s comment, and under "Why it is two commands"
+  here. `open` itself stays, with its own test section;
 - the root `x` readback in `bin/tmux-conf.test.sh`, and its bullet in
   [tmux-conf.md](tmux-conf.md);
 - the `pick-kill` section of `bin/tmux-session-swap.test.sh`;

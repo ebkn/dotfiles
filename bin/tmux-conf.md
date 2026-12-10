@@ -95,7 +95,7 @@ expand one in a pane's context and a test can read it back. The tree itself
 cannot be captured (tree-mode has no screen `capture-pane` reads).
 
 **ssh is marked `≫ host`, in the ssh purple, on every row that holds it**: the
-ssh pane, its window and its session. Its title is the remote's (`🟢swe-en-talk`),
+ssh pane, its window and its session. Its title is the remote's (`🟢notes`),
 which on its own reads like a local pane, so a tab that is an ssh connection
 could not be told apart. The window and session rows find it with `#{P:…}` and
 `#{W:#{P:…}}` loops over `@ssh_host`. An ssh pane row drops the directory,
@@ -281,8 +281,8 @@ What it asserts:
   legitimately exceed a narrow width.
 - The `prefix + w` binding hands `tmux-session-swap open` the picking client's
   tty and pane — see [tmux-session-swap](tmux-session-swap.md).
-- `@tree_pane`, `@tree_window` and `@tree_session` mark ssh with `≫ host` on
-  an ssh session's rows and on no row of a plain one.
+- `@tree_pane`, `@tree_window` and `@tree_session` mark the ssh pane, the window
+  and the session holding it with `≫ host`, and no other row.
 - The root `x` sends tree-mode through `pick-kill` and sends `x` on everywhere
   else — the tmux 3.8 choose-tree crash workaround, see
   [tmux-session-swap](tmux-session-swap.md#x-in-the-chooser-is-routed-through-enter-pick-kill).
