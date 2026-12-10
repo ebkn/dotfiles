@@ -336,15 +336,22 @@ tmux send-keys -K -c "$ttyA" n
 assert_status "x on a session row: n kills nothing" 1 wait_until 1 gone victim
 assert_eq "x on a session row: n leaves no kill pending" "none" \
   "$([ -f "$XDG_STATE_HOME/tmux-session-swap/kill" ] && echo pending || echo none)"
-# A no is not the end of the chooser either: it comes back as after a y.
+# A no is not the end of the chooser either: it comes back as after a y, on
+# this client's pane. This is also the case that guards client_pane: right
+# after an n, tmux's own current pane is another session's, so reading the
+# pane with display-message -c (expanded against that) reopened it there.
 assert_status "x on a session row: after n the chooser opens again" 0 wait_until 5 reopened
+# The answer consumed the target either way: a later stray yes has nothing
+# left to kill. An absence, so a bounded wait.
+"$SCRIPT" kill 1
+assert_status "x on a session row: after n, a later yes kills nothing" 1 wait_until 1 gone victim
 # Any key but y is a no: the key is never the command, only compared.
 open_tree "$paneA" victim
 "$SCRIPT" pick-kill "$paneA" "$ttyA"
-wait_until 5 go_done
+assert_status "x on a session row: go has asked again" 0 wait_until 5 go_done
 tmux send-keys -K -c "$ttyA" q
 assert_status "x on a session row: a key other than y kills nothing" 1 wait_until 1 gone victim
-assert_status "and the chooser opens again" 0 wait_until 5 reopened
+assert_status "x on a session row: after another key the chooser opens again" 0 wait_until 5 reopened
 
 "$SCRIPT" arm "$ttyA"
 open_tree "$paneA" victim
