@@ -544,6 +544,22 @@ assert_eq "and a click brings the ssh pane's window forward" \
 cp "$remote_rows.orig" "$remote_rows"
 rm -f "$snap"
 
+# A local agent beside the ssh pane: the tab holds both kinds, so the tag moves
+# off the tab title onto each remote agent row, and the rows are one list in
+# the usual order (the blocked remote one before the newer local one).
+mkdir -p "$dirs/r-local"
+tmux new-window -d -t remote -n r-local -c "$dirs/r-local" "$IDLE"
+agent remote:r-local busy 10
+out=$(remote_shown)
+assert_eq "a tab with local and ssh agents tags the remote rows, not the tab" \
+  "🛑 N ssh remote-title +1  which one?
+▶ N r-local
+▶ N ssh remote-a
+🟢 N ssh remote-b" "$(under "remote-title" "$out" | sed -E 's/ +$//')"
+assert_status "and the tab title has no tag" 1 grep -qx "ssh remote-title" <<<"$out"
+tmux kill-window -t remote:r-local
+rm -f "$snap"
+
 # --- the tick: reload, or restart for a changed script ------------------------
 
 started=$(date -r "$bin/agent-sidebar" +%s)

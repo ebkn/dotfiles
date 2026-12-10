@@ -169,6 +169,13 @@ louder still. The test is the tab bar's, a `≫` in the title. The `ssh host`
 heading over remote agents carries the same tag. The colours are written twice,
 in wezterm.lua and in `ssh_tag`, each naming the other.
 
+**A tab holding both local and remote agents tags the rows, not the tab.** Its
+title carries `≫` only because the pane in view is the ssh one, so a tag there
+would claim the local agents too. Instead the title is shown bare and each
+remote agent row has the tag in front of its name; the local ones have none. The
+rows are one list in the usual blocked-then-newest order, local and remote
+interleaved, rather than local first.
+
 ## One pane per tab, because WezTerm has no other kind
 
 WezTerm splits panes inside a tab; there is no window-level panel. So the
