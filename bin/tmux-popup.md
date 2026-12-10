@@ -58,13 +58,18 @@ path.
 ## Why the command `cd`s itself instead of trusting `-c`
 
 `new-session -c "$PWD"` is not enough. The tmux server has a working directory
-of its own: the directory of the shell that first ran `tmux` (see the comment
-at `.zshrc`'s tmux line). When that directory is deleted later, for example a git
-worktree removed after merging, tmux 3.8 ignores `-c` for every new process.
-The process gets `PWD=.` and stays in the dead directory. `t` then showed tig
-for the deleted worktree's repository, not for the one the tab was in. This
-was measured on a live server. Plain splits are affected the same way, and
-only a server restart fixes those.
+of its own: the directory of the client that started it. When that directory is
+deleted later, for example a git worktree removed after merging, tmux 3.8
+ignores `-c` for every new process: `spawn_pane()` only `chdir`s when `getcwd()`
+on its own directory succeeds. The process gets `PWD=.` and stays in the dead
+directory. `t` then showed tig for the deleted worktree's repository, not for
+the one the tab was in. This was measured on a live server.
+
+`.zshrc` now starts the server from `~`, which closes this for plain splits and
+windows too. A server that is already running in a dead directory stays broken
+until it restarts, and a server started some other way (a script running
+`tmux` with no server up) can still land anywhere. So the popup keeps its own
+`cd`.
 
 So the session's command is wrapped in `sh -c 'cd "$1" … exec "$@"'`. A
 process can `cd` to an absolute path from a dead directory, so the popup lands

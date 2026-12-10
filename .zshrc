@@ -3,11 +3,14 @@ ENABLE_CORRECTION="true"
 # Start Tmux
 # /opt/homebrew/bin is added in .zshenv (needed by non-interactive shells too)
 # tmuxを自動起動し、tmux終了時にシェルも終了する
-# When no server is running, this starts one, and the server keeps this shell's
+# When no server is running, this starts one, and the server keeps the client's
 # cwd for its whole life. If that directory is deleted later (a removed
-# worktree), tmux ignores -c for new processes; bin/tmux-popup.md ("Why the
-# command cds itself") depends on this line.
-[[ -z "$TMUX" ]] && tmux -u && exit
+# worktree), tmux 3.8 ignores -c for every new pane: spawn_pane() only chdirs
+# when getcwd() on its own cwd succeeds, so splits open in the dead directory
+# with PWD unset. So the client runs from ~, which never goes away, and -c
+# still opens the first session where this shell is. See bin/tmux-popup.md
+# ("Why the command cds itself").
+[[ -z "$TMUX" ]] && (_tmux_dir=$PWD; builtin cd -q ~ && tmux -u new-session -c "$_tmux_dir") && exit
 
 # Resolve this file's own directory rather than assuming ~/dotfiles, so a
 # checkout anywhere -- a git worktree in particular -- loads *its own* modules.
