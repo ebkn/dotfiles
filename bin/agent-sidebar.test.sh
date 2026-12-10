@@ -18,11 +18,13 @@
 #     are one row, shown as the one the order puts first, with +N for the rest;
 #     never across groups, and never for agents with no directory.
 #   * that a sidebar never lists itself or another sidebar.
-#   * that enter goes where the row says — the tab raised, focus on its pane,
+#   * that a click goes where the row says — the tab raised, focus on its pane,
 #     an agent's own tmux window brought forward — and refuses where it cannot.
 #   * that the expensive half runs once per tick however many sidebars ask.
-#   * that the sidebar does not exit on enter or esc, which is what makes it a
-#     sidebar rather than a picker.
+#   * that no key does anything: the sidebar does not exit on any, which is
+#     what makes it a sidebar rather than a picker, and no cursor is drawn.
+#   * that a sidebar starts with its own tab in view, and keeps it in view as
+#     rows come and go above it.
 #
 # Real tmux, real tmux-agents, real fzf; `wezterm` and `ssh` are stubs (there is
 # no GUI in a container, and no remote).
@@ -510,14 +512,14 @@ assert_eq "nor does one whose tab is not listed" "" \
 # --- a click -------------------------------------------------------------------
 
 : >"$work/wez.log"
-out=$(agent-sidebar --go "T|2|2|$beta_tty||||")
+out=$(agent-sidebar --go "$(grep "^T|2|" <<<"$keys")")
 wez=$(cat "$work/wez.log")
 assert_contains "a tab row raises that tab" "$wez" "activate-tab --tab-id 2"
 assert_contains "and focuses its pane, leaving the sidebar" "$wez" "activate-pane --pane-id 2"
 assert_eq "and clears a refusal left in the header" "change-header()" "$out"
 
 : >"$work/wez.log"
-agent-sidebar --go "A|1|1|$alpha_tty||$a_other_win|$a_other_pane|waiting" >/dev/null
+agent-sidebar --go "$(grep -F "|$a_other_pane|" <<<"$keys")" >/dev/null
 assert_eq "an agent row brings its own tmux window forward" \
   "$a_other_win" "$(tmux display-message -p -t alpha: '#{window_id}')"
 assert_contains "and raises the tab showing its session" "$(cat "$work/wez.log")" "activate-tab --tab-id 1"
@@ -527,7 +529,7 @@ tmux select-window -t alpha:a-main
 # that window without raising it; the user var written to its tty is what makes
 # wezterm.lua raise the window.
 : >"$work/wez.log"
-agent-sidebar --go "T|4|4|$plain_tty||||" >/dev/null
+agent-sidebar --go "$(grep "^T|4|" <<<"$keys")" >/dev/null
 assert_contains "a tab in another window is raised" "$(cat "$work/wez.log")" "activate-tab --tab-id 4"
 assert_contains "and its window is asked to come forward" \
   "$(cat "$plain_tty")" $'\033]1337;SetUserVar=focus_window='
@@ -543,11 +545,11 @@ assert_eq "a remote agent's row brings forward the local window holding its ssh 
 assert_contains "in the tab showing that session" "$(cat "$work/wez.log")" "activate-tab --tab-id 3"
 
 : >"$work/wez.log"
-out=$(agent-sidebar --go "A|||||@1|%1|busy")
+out=$(agent-sidebar --go "$(grep "|h~$" <<<"$keys" | tail -1)")
 assert_contains "an agent no tab shows is refused, saying why" "$out" "no tab shows that session"
 assert_eq "and nothing is raised" "" "$(cat "$work/wez.log")"
 
-out=$(agent-sidebar --go "H|||||||")
+out=$(agent-sidebar --go "$(grep "|hbox$" <<<"$keys" | head -1)")
 assert_eq "a heading does nothing" "" "$out$(cat "$work/wez.log")"
 
 # --- the sidebar itself: real fzf, in a pane ----------------------------------
@@ -593,18 +595,24 @@ fzf_pid() { # [refresh]
 
 # Mouse only: a click into the sidebar leaves the keyboard there, so every key
 # must do nothing. Those fzf acts on by default (enter accepts, esc and the
-# ctrl keys abort) would end fzf; the rest (letters, `/`) must not filter or
-# go anywhere either. Sent one at a time, since an esc sent with what follows
-# reaches fzf as one escape sequence.
+# ctrl keys abort) would end fzf: each is sent on its own and checked on its
+# own, with a pause after it, since an esc with more bytes right behind it
+# reaches fzf as one escape sequence (esc then ctrl-c read as ctrl-alt-c). The
+# rest (letters, `/`) must not filter or go anywhere either. The pauses are
+# not waits for a state: nothing is meant to happen, so there is none.
 before_pid=$(fzf_pid)
+assert_status "fixture: fzf was found" 1 test -z "$before_pid"
 : >"$work/wez.log"
-for key in Enter Escape C-c C-g C-q C-d C-z Tab j k g G / x q; do
+for key in Enter Escape C-c C-g C-q C-d C-z Tab; do
+  tmux send-keys -t side "$key"
+  sleep 0.4
+  assert_eq "$key does not end the sidebar: the same fzf is still running" "$before_pid" "$(fzf_pid)"
+done
+for key in j k g G / x q; do
   tmux send-keys -t side "$key"
 done
-sleep 1 # nothing to wait for: the cases below assert that nothing happened
-assert_status "fixture: fzf was found" 1 test -z "$before_pid"
-assert_eq "no key ends the sidebar: the same fzf is still running" "$before_pid" "$(fzf_pid)"
-assert_eq "and none goes anywhere" "" "$(cat "$work/wez.log")"
+sleep 0.5
+assert_eq "no key goes anywhere" "" "$(cat "$work/wez.log")"
 assert_status "nor filters the list" 0 showing "beta-title"
 assert_not_contains "nor opens a filter prompt" "$(tmux capture-pane -p -t side | head -1)" "/"
 
@@ -620,7 +628,51 @@ other_bg=$(sed -e "s/$(printf '\033')\[48;2;79;88;94m//g" -e "s/$(printf '\033')
   grep -c "$(printf '\033')\[48;" || true)
 assert_eq "and no other background: no row is drawn as the cursor's" "0" "$other_bg"
 assert_not_contains "nor a pointer or gutter line" "$(strip <<<"$side_screen")" "▌"
+
+# A click and a double click cannot be sent through tmux (a mouse report
+# written into the pane reached fzf as nothing), so their bindings are read
+# off the running fzf: a click goes to the row, and a double click, fzf's
+# default accept, is one of the keys bound to nothing.
+side_args=$(ps -o args= -p "$(fzf_pid)")
+assert_contains "a click goes to the clicked row (binding read, click not driven)" \
+  "$side_args" "left-click:transform($bin/agent-sidebar --go {1})"
+assert_contains "and a double click does nothing (binding read)" "$side_args" ",double-click:ignore"
 tmux kill-session -t side
+
+# --- the start and the tick keep this tab in view ------------------------------
+
+# The cursor is not drawn, but fzf keeps it on screen, so where it sits decides
+# what is in view. A pane too short for the list (a line of header room and
+# five rows), as tab 7's sidebar: foxtrot is the fifteenth row, below the
+# first screen. It must start in view (start:pos puts the cursor on this
+# tab's row), and stay in view when a tick's rebuild adds a row above it
+# (track-current, by the key that --id-nth picks: tracked by whole lines, the
+# ages and the band would change it and lose the row).
+# Its refresh (2) is its own (see fzf_pid), short enough for the tick case.
+tmux new-session -d -s low -x 60 -y 6 \
+  "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=7 AGENT_SIDEBAR_REFRESH=2 agent-sidebar"
+# shellcheck disable=SC2329 # invoked by name through wait_until
+low_showing() { grep -qF "$1" <<<"$(tmux capture-pane -p -t low)"; }
+assert_status "a sidebar starts with its own tab in view, however far down" \
+  0 wait_until 10 low_showing "▸ foxtrot-title"
+assert_status "fixture: the first rows are scrolled out of view" 1 low_showing "alpha-title"
+# Four rows above (four agents, each in a directory of its own, so not one
+# bundle): more than the rows below foxtrot on screen, so a view that stayed
+# at its index would lose it.
+for n in 1 2 3 4; do
+  mkdir -p "$dirs/a-new$n"
+  tmux new-window -d -t alpha -n "a-new$n" -c "$dirs/a-new$n" "$IDLE"
+  agent "alpha:a-new$n" busy 1
+done
+# The new agents are off screen above, so the tick that adds them shows
+# nowhere here; the rebuilt snapshot is what can be waited for.
+# shellcheck disable=SC2329 # invoked by name through wait_until
+snapshot_has_new() { grep -qF 'a-new4' "$snap"; }
+assert_status "fixture: a tick rebuilt the list with the new agents" 0 wait_until 10 snapshot_has_new
+sleep 2.5 # past the next tick of this sidebar, which loads that rebuild
+assert_status "and rows added above it keep its own tab in view" 0 low_showing "▸ foxtrot-title"
+for n in 1 2 3 4; do tmux kill-window -t "alpha:a-new$n"; done
+tmux kill-session -t low
 
 # --- a changed script restarts a running sidebar -----------------------------
 
