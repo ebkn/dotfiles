@@ -13,7 +13,7 @@
 #   agent-sidebar --rows [key]    what --tick reloads with: the list, marked for this
 #                                 tab, its block on grey but for the key's row
 #   agent-sidebar --band [key]    --rows on the rows this sidebar shows, no rebuild
-#   agent-sidebar --focus <key>   fzf on every cursor move: redraw for that key
+#   agent-sidebar --focus <key>   fzf on every cursor move: redraw when it changes the band
 #   agent-sidebar --unband        `/`: draw with no band while the filter is open
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
 #   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
@@ -357,6 +357,14 @@ load_rows() {
   render "" "${1:-}"
 }
 
+# band_block — the block id drawn on the band grey: this sidebar's own tab
+# (`t<tab>`), or nothing when it has none. render draws it and on_focus
+# decides by it which moves need a redraw: that skip holds only while the
+# band is fixed per sidebar and the cursor's row is the one part of the
+# drawing that depends on the cursor. Change what is banded here, and check
+# on_focus still redraws for every move that changes it.
+band_block() { [ -z "${AGENT_SIDEBAR_TAB:-}" ] || printf 't%s' "$AGENT_SIDEBAR_TAB"; }
+
 # render [pos] [cursor key] — the rows (`shown`, else the snapshot) as this
 # sidebar shows them: the group
 # (WezTerm window) it is in first, then the rest in their own order, two blank
@@ -387,8 +395,8 @@ load_rows() {
 # Only the tab row is marked. A bar in front of every row of this session was
 # tried, and read as a stray line down the left edge more than as "here".
 render() {
-  local cur=${2:-} band="" src=$snapshot
-  [ -z "${AGENT_SIDEBAR_TAB:-}" ] || band="t$AGENT_SIDEBAR_TAB"
+  local cur=${2:-} band src=$snapshot
+  band=$(band_block)
   ! filter_open || band=""
   if [ -n "$shown" ] && [ -f "$shown" ]; then src=$shown; fi
   awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" -v band="$band" \
@@ -516,7 +524,8 @@ go() {
 # this tab's block needs a redraw; elsewhere the key is only noted. A list
 # drawn for no key (start, or after `/`) is redrawn whatever the row. A reload
 # keeps the cursor on the same key and fzf then reports focus again; comparing
-# with the key last drawn for is what ends that, rather than looping on reloads.
+# with the key last focused (the file holds it, redrawn for or not) is what
+# ends that, rather than looping on reloads.
 #
 # From the rows this sidebar shows (--band, no rebuild), and untracked: fzf
 # blocks the cursor while a tracked reload searches, and `jjjj` moved one row.
@@ -531,21 +540,26 @@ go() {
 # the query could land on a row of the half-matched list. `/` clears the band
 # as it opens (--unband) and leaving the filter redraws it (LEAVE_FILTER).
 on_focus() {
-  local last="" mine="t${AGENT_SIDEBAR_TAB:-}"
+  local last="" mine
+  mine=$(band_block)
   ! filter_open || return 0
   if [ -n "${AGENT_SIDEBAR_FOCUS:-}" ]; then
     IFS= read -r last <"$AGENT_SIDEBAR_FOCUS" 2>/dev/null || true
     [ "$1" != "$last" ] || return 0
     printf '%s\n' "$1" >"$AGENT_SIDEBAR_FOCUS"
-    if [ -n "$last" ] && [ "${1##*|}" != "$mine" ] && [ "${last##*|}" != "$mine" ]; then
+    # No band (no tab of its own): nothing a move could change. Otherwise
+    # only moves touching the band's block. An empty `mine` must not be
+    # compared: blank rows have an empty block id too.
+    if [ -n "$last" ] && { [ -z "$mine" ] ||
+      { [ "${1##*|}" != "$mine" ] && [ "${last##*|}" != "$mine" ]; }; }; then
       return 0
     fi
   fi
   printf 'reload-sync(%s --band {1})\n' "$self"
 }
 
-# unband — `/`: draw the list with no band, and forget the key it was drawn
-# for, so the first focus after the filter closes draws it again. `/` runs it
+# unband — `/`: draw the list with no band, and forget the key last focused,
+# so the first focus after the filter closes draws it again. `/` runs it
 # after show-input, so that render, which leaves the band out while the input
 # shows, sees it shown whenever fzf starts the reload. (Run before show-input
 # it did not draw the band back in the filter case either, on fzf 0.74.3: the
@@ -663,8 +677,8 @@ while :; do
   # The tick's track-current (with --id-nth 1) keeps the cursor on the same
   # row, by its key, across a rebuild, however rows come and go above it.
   # Only the tick tracks, not --track for every reload: fzf blocks cursor
-  # movement while a tracked reload searches, and the band redraw that runs
-  # on every move then put the cursor back, so `jjjj` moved one row. The band
+  # movement while a tracked reload searches, and the band redraw on a cursor
+  # move then put the cursor back, so `jjjj` moved one row. The band
   # redraw changes no row's place, so the index fzf keeps is the right one.
   # --sync makes `start` wait for the first list, so pos() lands on this
   # tab's row.

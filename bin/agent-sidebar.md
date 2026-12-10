@@ -255,9 +255,10 @@ fzf ≥ 0.73's `every(N)` event drives the refresh (`reload-sync`, so the list i
 replaced only when complete), and its `track-current` with `--id-nth 1` keeps
 the cursor on the same row **by its key** across that rebuild, however rows come
 and go above it. Index-based tracking would slide the cursor onto a neighbour
-every time an agent appeared. Only the tick tracks: the band redraw on every
-move does not (see "This tab's block is on grey" above). `--sync` makes `start` wait for
-the first list, so `pos()` lands on this tab's row. CI pins fzf 0.74.3.
+every time an agent appeared. Only the tick tracks: the band redraw on a
+cursor move does not (see "This tab's block is on grey" above). `--sync` makes
+`start` wait for the first list, so `pos()` lands on this tab's row. CI pins
+fzf 0.74.3.
 
 **It never exits on its own.** enter, click, esc, ctrl-c and ctrl-q are all
 bound to actions that keep fzf running; a sidebar that closed on enter would be
@@ -374,7 +375,8 @@ the cursor is on the next tab and this tab's whole block is grey — the case
 that caught the tracked reload swallowing keys. The same pane checks the
 cursor's row as the one line in `bg+`, reaching the right edge
 (`capture-pane -N`; that is what `--highlight-line` adds), and that `▌` appears
-on that line only, not down a gutter. Two tick cases in that pane pin the tracking: an agent appearing in
+on that line only, not down a gutter. Two tick cases in that pane pin the
+tracking: an agent appearing in
 the block above the cursor (dropping `track-current` from the tick fails it,
 confirmed by mutation), and the agent under the cursor changing state, whose
 key must not change with it. Headless, `--band` runs on a crafted, stale
@@ -382,11 +384,14 @@ snapshot: it must rebuild nothing, and with a repeated key leave only the
 first row plain; with `AGENT_SIDEBAR_SHOWN` pointing at crafted rows, it must
 draw those rather than the snapshot, and `--rows` must make them the
 snapshot's (the multi-sidebar case, which one pane cannot stage); and with the
-filter open, `--rows` must put no row on grey. In the band pane, `/` must take
-the grey off the screen and
-esc bring it back: that return runs through a transform nested in the one esc
-is bound to, which only a running fzf shows it executes. The filter's
-no-redraw rule is also checked headless (`--focus`
+filter open, `--rows` must put no row on grey. In a pane of its own (`filt`),
+`/` must take the grey off the screen and esc bring it back: that return runs
+through a transform nested in the one esc is bound to, which only a running
+fzf shows it executes. Its refresh (57) is far past the waits, because in the
+band pane a 2-second tick took the grey off anyway and hid a `/` that left it
+on; and it sends `/` alone, because a typed letter could filter this tab's
+rows away and hide a band left on. The filter's no-redraw rule is also checked
+headless (`--focus`
 with the input shown, `--unband`, and `--esc` ending in `--focus {1}`). The
 mouse wheel is not driven: a wheel report written into a pane with
 `send-keys -l` reached fzf as nothing.

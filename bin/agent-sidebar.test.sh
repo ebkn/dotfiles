@@ -522,7 +522,7 @@ assert_eq "an ssh tab's sidebar greys its own block: the tab and its remote agen
 ▶ N remote-a
 🟢 N remote-b" "$(AGENT_SIDEBAR_TAB=3 agent-sidebar --rows "$d_new_key" | grey_rows)"
 
-# --band draws from the snapshot as it is: it runs on every cursor move, and a
+# With no `shown` set, --band draws the snapshot as it is: it runs on cursor moves, and a
 # rebuild there would cost a wezterm, tmux and agent read per keystroke. A
 # crafted, stale snapshot shows both that nothing is rebuilt and what a
 # repeated key does: only the first row is left plain for the cursor (the
