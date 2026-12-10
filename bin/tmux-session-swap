@@ -46,6 +46,11 @@ session_of() {
   tmux display-message -p -t "$1" '#{session_name}' 2>/dev/null
 }
 
+# The session a client is on; empty once it has detached.
+client_session() {
+  tmux list-clients -f "#{==:#{client_tty},$1}" -F '#{client_session}' 2>/dev/null
+}
+
 # tty of every client on a session, one per line.
 clients_on() {
   tmux list-clients -f "#{==:#{client_session},$1}" -F '#{client_tty}' 2>/dev/null
@@ -140,13 +145,18 @@ case "${1:-}" in
     rm -f "$KILL_TARGET_FILE"
     # Only the three verbs confirm_kill writes are run.
     case "$verb" in
-      kill-session | kill-window | kill-pane) tmux "$verb" -t "$tgt" 2>/dev/null ;;
+      kill-session | kill-window | kill-pane) ;;
       *) exit 0 ;;
     esac
-    # Back into the chooser, so the next row can be killed without w again.
-    # On the client's pane as it is now: killing its own session moved it.
-    # A client that went with the kill (detached) has no pane, and gets none.
-    [ -n "$tty" ] || exit 0
+    before=""
+    [ -n "$tty" ] && before=$(client_session "$tty")
+    tmux "$verb" -t "$tgt" 2>/dev/null
+    # Back into the chooser, so the next row can be killed without w again --
+    # but only for a client still on the session it asked from. One whose own
+    # session went with the kill is on its way out (detached, its tab closing),
+    # and for a moment tmux still answers with the pane it had before: a
+    # chooser opened there lands in another session, maybe another tab.
+    [ -n "$before" ] && [ "$(client_session "$tty")" = "$before" ] || exit 0
     pane=$(tmux display-message -p -c "$tty" '#{pane_id}' 2>/dev/null)
     [ -n "$pane" ] && open_chooser "$tty" "$pane"
     ;;

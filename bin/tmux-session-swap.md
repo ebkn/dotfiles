@@ -74,11 +74,13 @@ disagree.
 What this costs, compared with the native `x`:
 
 - **The tree closes on `x`**, before the question, where the native one stayed
-  open around it. After a `y`, `kill` reopens it (through `open`, on the
-  client's pane as it is after the kill), so rows can be killed one after
-  another. A `n` still leaves you out of the chooser: `confirm-before` runs
-  nothing on a no. A client whose own session was killed and that detached
-  with it gets no chooser.
+  open around it. After a `y`, `kill` reopens it (through `open`), so rows can
+  be killed one after another. A `n` still leaves you out of the chooser:
+  `confirm-before` runs nothing on a no. **Only a client still on the session
+  it asked from gets the chooser back.** Killing its own session detaches it
+  (its tab closes), and for a moment after the kill tmux still answers
+  `display-message -c` with the pane it had before, in another session: the
+  test caught a chooser opening there, which on a real setup is another tab.
 - **On 3.8, `x` cannot be typed into the tree's search or filter prompt.** 3.8
   draws those inside the pane too, so the root `x` catches the key, and nothing
   tells a format or `capture-pane -M` (tree-mode has no `get_screen`) that a

@@ -272,6 +272,13 @@ open_tree() {
   wait_until 5 is_tree "$1"
 }
 gone() { ! tmux has-session -t "=$1" 2>/dev/null; }
+# The chooser a kill reopens, armed. The reopen runs after the kill, from a
+# run-shell -b, so each kill case waits for it before the next arranges
+# anything: arriving late, its arm would drop the next case's pending kill.
+# On the client's pane as it is then, which is not always paneA: a pick moves
+# the client.
+client_pane() { tmux display-message -p -t "$ttyA" '#{pane_id}'; }
+reopened() { is_tree "$(client_pane)" && [ -f "$XDG_STATE_HOME/tmux-session-swap/armed" ]; }
 # answer_until <tty> <key> <cmd...> -- press <key> on the client until <cmd>
 # holds. Nothing tells a test that confirm-before's prompt is up (no format
 # shows a client's prompt), and a y with no prompt open only reaches the idle
@@ -348,6 +355,7 @@ tmux send-keys -t "$paneA" Down Down
 "$SCRIPT" pick-kill "$paneA" "$ttyA"
 pane_gone() { ! tmux list-panes -a -F '#{pane_id}' | grep -qx "$vpane"; }
 assert_status "x on a pane row: y kills that pane" 0 answer_until "$ttyA" y pane_gone
+assert_status "fixture: the chooser reopened after the pane kill" 0 wait_until 5 reopened
 assert_eq "x on a pane row: its window and session survive" "1" \
   "$(tmux list-panes -t "=victim:$vwin" -F x | wc -l | tr -d ' ')"
 
@@ -359,6 +367,7 @@ open_tree "$paneA" victim
 tmux send-keys -t "$paneA" Down
 "$SCRIPT" pick-kill "$paneA" "$ttyA"
 assert_status "x on a window row: y kills that window" 0 answer_until "$ttyA" y window_gone
+assert_status "fixture: the chooser reopened after the window kill" 0 wait_until 5 reopened
 assert_eq "x on a window row: the session keeps its other window" "1" \
   "$(tmux list-windows -t '=victim:' -F x | wc -l | tr -d ' ')"
 
@@ -397,6 +406,11 @@ for odd in "it's" 'cost$HOME'; do
   wait_until 5 not_tree "$paneA"
   "$SCRIPT" go "=$odd:"
   assert_status "an odd name ($odd): y kills that session" 0 answer_until "$ttyA" y gone "$odd"
+  assert_status "fixture: the chooser reopened after killing $odd" 0 wait_until 5 reopened
+  # Not on paneA (the client is on calm since the stale case), so open_tree
+  # would not close it: left open, it would count against the case below.
+  tmux send-keys -t "$(client_pane)" q
+  wait_until 5 not_tree "$(client_pane)"
 done
 
 # Not covered: pick-kill's branch for an Enter swallowed by the tree's own
@@ -416,5 +430,14 @@ open_tree "$paneA" alpha
 assert_status "x on the chooser's own session: y kills it" 0 answer_until "$ttyA" y gone alpha
 assert_status "x on the chooser's own session: the server is still up" 0 \
   tmux has-session -t '=bravo'
+# The client went with its session (detach-on-destroy is on here), so it has
+# no pane for the chooser to come back on, and none is opened anywhere else.
+# An absence, so a bounded wait of its own, as for the n above.
+reopened_anywhere() {
+  tmux list-panes -a -F '#{pane_mode}' | grep -qx tree-mode ||
+    [ -f "$XDG_STATE_HOME/tmux-session-swap/armed" ]
+}
+assert_status "x on the chooser's own session: a client gone with it gets no chooser" 1 \
+  wait_until 1 reopened_anywhere
 
 test_summary

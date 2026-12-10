@@ -688,24 +688,42 @@ fi
 
 # prefix + w marks what is ssh: a remote pane's title reads like a local one,
 # so without the mark a tab that is an ssh connection cannot be told apart in
-# the chooser. Each row kind is its own option, read here in the context of an
-# ssh session and a plain one; the mark must show on every row of the first
-# and none of the second. A lost #{P:} or #{W:} loop just drops it, silently.
-tree_rows() { # <session> -- pane, window and session rows, one per line
-  local o
-  for o in @tree_pane @tree_window @tree_session; do
-    tmux -L "$socket" display-message -p -t "$1:" "#{E:$o}"
-  done
-}
-ssh_rows=$(tree_rows view_ssh)
-plain_rows=$(tree_rows view_plain)
-marked=$(grep -c '≫ box' <<<"$ssh_rows")
-unmarked=$(grep -c '≫' <<<"$plain_rows")
-if [ "$marked" = 3 ] && [ "$unmarked" = 0 ]; then
-  pass "prefix + w marks an ssh pane, its window and its session with ≫ host, and nothing else"
+# the chooser. Each row kind is its own option, expanded here in a row's
+# context. The ssh pane is NOT the active one, and its window is not the
+# session's active window: in that layout only the #{P:} and #{W:} loops find
+# it, where the active pane alone would answer a plain #{?@ssh_host,...}.
+row() { tmux -L "$socket" display-message -p -t "$1" "#{E:$2}"; }
+tmux -L "$socket" new-session -d -s tree_ssh
+ssh_win=$(tmux -L "$socket" display-message -p -t tree_ssh: '#{window_id}')
+ssh_pane=$(tmux -L "$socket" display-message -p -t tree_ssh: '#{pane_id}')
+tmux -L "$socket" set-option -p -t "$ssh_pane" @ssh_host box
+local_pane=$(tmux -L "$socket" split-window -d -P -F '#{pane_id}' -t "$ssh_pane")
+tmux -L "$socket" select-pane -t "$local_pane"
+tmux -L "$socket" new-window -t tree_ssh:
+tree_got="pane=[$(row "$ssh_pane" @tree_pane)]
+local pane=[$(row "$local_pane" @tree_pane)]
+window=[$(row "$ssh_win" @tree_window)]
+session=[$(row tree_ssh: @tree_session)]
+plain session=[$(row view_plain: @tree_session)]"
+if [ "$(grep -c '≫ box' <<<"$tree_got")" = 3 ] &&
+  grep -q '^pane=.*≫ box' <<<"$tree_got" &&
+  grep -q '^window=.*≫ box' <<<"$tree_got" &&
+  grep -q '^session=.*≫ box' <<<"$tree_got"; then
+  pass "prefix + w marks an ssh pane, the window and the session holding it with ≫ host, and nothing else"
 else
-  fail "prefix + w marks an ssh pane, its window and its session with ≫ host, and nothing else" \
-    "ssh rows:" "$ssh_rows" "plain rows:" "$plain_rows"
+  fail "prefix + w marks an ssh pane, the window and the session holding it with ≫ host, and nothing else" \
+    "$tree_got"
+fi
+tmux -L "$socket" kill-session -t tree_ssh
+# choose-tree renders @tree_format, which only picks one of the three by row
+# kind; a swapped branch would draw every row with the wrong one. The tree
+# cannot be captured, so what tmux parsed is read back.
+tree_format=$(tmux -L "$socket" show-options -gv @tree_format)
+if [ "$tree_format" = '#{?pane_format,#{E:@tree_pane},#{?window_format,#{E:@tree_window},#{E:@tree_session}}}' ]; then
+  pass "@tree_format draws a pane row with @tree_pane, a window row with @tree_window, else @tree_session"
+else
+  fail "@tree_format draws a pane row with @tree_pane, a window row with @tree_window, else @tree_session" \
+    "got: $tree_format"
 fi
 
 # The tab title WezTerm reads. Two features count on what it contains: the
