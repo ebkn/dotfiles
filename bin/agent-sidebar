@@ -374,7 +374,7 @@ render() {
         # Bold re-opened after each reset, as the band is below: a tab
         # merged with its agent has a dimmed age before its title.
         gsub(/\033\[0m/, "\033[0m\033[1m", d)
-        d = "\033[1m▸ " d "\033[0m"
+        d = "\033[1m" d "\033[0m"
       }
       if (band != "" && block == band) {
         gsub(/\033\[0m/, "\033[0m" bg, d)

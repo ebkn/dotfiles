@@ -37,7 +37,7 @@ click elsewhere.
 ```
 ⌘b hide · C-q w switch session  ← the header: keys, not rows
                           ← and a blank line under it
-▸ dotfiles                ← the tab this sidebar is in; its window comes first
+dotfiles                  ← the tab this sidebar is in; its window comes first
 🛑  3m dotfiles +1  Bash: rm -rf …  ← +1: one more agent in this directory
 🟢 12m tests
                           ← one blank row: the next tab
@@ -71,7 +71,7 @@ A blank row and the rule are heading rows: a click on them does nothing.
 **A tab with one agent row is that row**, under the tab's title: glyph, age,
 title, `+N`, note. A separate tab row above it said nothing the agent row did
 not, and cost a line per tab. The merged row is still a tab row (`T`), so it is
-marked `▸` and banded as the tab is, and its key carries the agent's tmux window
+bold and banded as the tab is, and its key carries the agent's tmux window
 and pane, so a click goes to the agent, as a click on the agent row did. One
 row means one bundle, so a tab with two agents in one directory merges too
 (`+1`). It shows the tab's title, not the agent's window name: the row stands
@@ -116,7 +116,7 @@ written behind the index of its group, and `render` puts the reader's group
 first and adds the rule between groups. A sidebar never changes
 window, so its own order is stable and the view does not jump.
 
-**Only this tab's row is marked** (`▸`, bold), **and its block is on grey.**
+**Only this tab's row is marked** (bold, no `▸`: the band already says it), **and its block is on grey.**
 The block is the tab and the agents under it, the session the sidebar sits
 beside, on the band grey (`BAND_SGR`) across the whole width: it says where you
 are. A bar in front of every row of the session was tried first, and read as a
@@ -182,7 +182,7 @@ Consequences worth knowing:
 
 - **Each tab's sidebar is its own process**, so moving between tabs does not
   carry the scroll position. It does not need to: each sidebar starts with,
-  and marks (`▸`), the tab it is in.
+  and bands, the tab it is in.
 - **A sidebar pane is recognised by its title (`agent-sidebar`) or its
   `agent_sidebar` user var**, both set by the script on start, and in the gap
   before that by the pane id wezterm.lua recorded at split time. Without that
@@ -216,7 +216,7 @@ it was built at:
 
 Nothing in the snapshot depends on which tab asks. Each sidebar, reading it,
 puts its own window's group first, adds the rule between groups and
-marks its tab with `▸` (`render`); anything per-reader belongs there, never in
+marks its tab (`render`); anything per-reader belongs there, never in
 `build_rows`.
 
 **The rows are not corrected against `claude agents --json`** here
@@ -376,7 +376,7 @@ still gives its sidebar a refresh of its own (named in the section), as a guard
 should an fzf outlive its session.
 
 The last section runs another sidebar and puts a newer file behind the same
-symlink. That copy's mark on this tab's row is edited (`NEW▸`), so what comes
+symlink. That copy's mark on this tab's row is edited (`NEW` in front), so what comes
 up can be told to be the new script: a mere new fzf would also come from the old loop restarting it, which
 is what dropping the `exec` does (confirmed: two cases fail). It checks the pane
 is not dead and that the new fzf then stays. The section must stay last, since

@@ -285,7 +285,7 @@ assert_eq "every tab of every window, each agent under the tab showing its sessi
 # one blank row between the tabs of a window, a rule between groups, none
 # before the first. india's one agent is on its tab's row, under the tab's
 # title, not the agent's window name (i-main).
-want_shown="▸ alpha-title
+want_shown="alpha-title
 🛑 N a-other +1  needs permission
 ▶ N a-main
 
@@ -320,8 +320,11 @@ assert_eq "every row as drawn: no indent, a blank row between tabs, a rule betwe
 
 assert_not_contains "a sidebar pane is never listed as a tab" "$shown" "agent-sidebar"
 # Exact rows, so a glyph left anywhere in front of the name fails.
-assert_eq "this tab is marked, and its row drops the glyphs its agent rows show" \
-  "▸ alpha-title" "$(grep -F 'alpha-title' <<<"$shown")"
+assert_eq "this tab's row drops the glyphs its agent rows show" \
+  "alpha-title" "$(grep -F 'alpha-title' <<<"$shown")"
+# No ▸ in front: the band says where you are. The row is bold, nothing more.
+assert_contains "this tab's row is bold" "$(grep -F 'alpha-title' <<<"$rows")" $'\033[1malpha-title'
+assert_not_contains "another tab's row is not" "$(grep -F 'beta-title' <<<"$rows")" $'\033[1m'
 assert_eq "another tab is not marked" "beta-title" "$(grep -F 'beta-title' <<<"$shown")"
 assert_eq "an ssh tab drops them too, behind its tag (below)" \
   " ssh  remote-title" "$(grep -m1 -F 'remote-title' <<<"$shown")"
@@ -354,7 +357,7 @@ assert_eq "and runs past the pane's edge" "1" \
 # as a tab), and goes where the agent is (the click case below).
 india_row=$(AGENT_SIDEBAR_TAB=8 agent-sidebar --rows | grep -F 'india-title')
 assert_eq "its own sidebar marks it, glyph and all" \
-  "▸ ▶ N india-title" "$(strip <<<"$india_row" | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
+  "▶ N india-title" "$(strip <<<"$india_row" | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
 assert_contains "and draws it on the band" "$india_row" $'\033[48;2;79;88;94m'
 # Bold re-opened after each reset inside it, or the dimmed age would end the
 # mark's bold before the title.
@@ -385,7 +388,7 @@ tabs_from() { # <tab> — the tab and heading rows of the list, in order
 assert_eq "the WezTerm window this sidebar is in is listed first" \
   " ssh  remote-title
 ▶ N india-title
-▸ plain-title
+plain-title
 alpha-title
 delta-title
 echo-title
@@ -534,7 +537,7 @@ assert_eq "and ends fzf once the script has changed since" \
 # a row, or the dimmed age would end it halfway.
 band=$'\033[48;2;79;88;94m'
 grey_rows() { grep -F "$band" | strip | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /'; }
-assert_eq "this tab's whole block is on grey, and nothing else" "▸ alpha-title
+assert_eq "this tab's whole block is on grey, and nothing else" "alpha-title
 🛑 N a-other +1  needs permission
 ▶ N a-main" "$(grey_rows <<<"$rows")"
 assert_eq "the grey runs past the pane's edge, for fzf to cut" "1" \
@@ -542,7 +545,7 @@ assert_eq "the grey runs past the pane's edge, for fzf to cut" "1" \
 assert_contains "and survives the reset after the dimmed age" \
   "$(grep -F 'a-other' <<<"$rows" | head -1)" $'\033[0m'"$band a-other"
 assert_eq "an ssh tab's sidebar greys its own block: the tab and its remote agents" \
-  "▸  ssh  remote-title
+  " ssh  remote-title
 🛑 N remote-title +1  which one?
 ▶ N remote-a
 🟢 N remote-b" "$(AGENT_SIDEBAR_TAB=3 agent-sidebar --rows | grey_rows)"
@@ -627,7 +630,7 @@ assert_status "the sidebar draws the list" 0 wait_until 10 showing "beta-title"
 assert_eq "the keys head the sidebar, a blank line under them" \
   "⌘b hide · C-q w switch session
 
-▸ alpha-title" "$(tmux capture-pane -p -t side | head -3 | sed -E 's/^ +//; s/ +$//')"
+alpha-title" "$(tmux capture-pane -p -t side | head -3 | sed -E 's/^ +//; s/ +$//')"
 
 # No empty screen line but the blank heading rows: a tab's agent is drawn on
 # the line right under the tab (delta's tab and its newest agent are next to
@@ -675,7 +678,7 @@ assert_eq "nor does any go anywhere" "" "$(cat "$work/wez.log")"
 # band (exactly its three rows) and the ssh tags' purple.
 side_screen=$(tmux capture-pane -p -e -N -t side)
 assert_eq "this tab's band is drawn on its three rows" \
-  "▸ alpha-title
+  "alpha-title
 🛑 N a-other +1  needs permission
 ▶ N a-main" "$(grep -F "$band" <<<"$side_screen" | strip | sed -E 's/^ +//; s/ +$//; s/ *[0-9]+[smhd] / N /')"
 other_bg=$(sed -e "s/$(printf '\033')\[48;2;79;88;94m//g" -e "s/$(printf '\033')\[48;2;70;63;72m//g" <<<"$side_screen" |
@@ -715,7 +718,7 @@ tmux new-session -d -s low -x 60 -y 6 \
 # shellcheck disable=SC2329 # invoked by name through wait_until
 low_showing() { grep -qF "$1" <<<"$(tmux capture-pane -p -t low)"; }
 assert_status "a sidebar starts with its own tab in view, however far down" \
-  0 wait_until 10 low_showing "▸ foxtrot-title"
+  0 wait_until 10 low_showing "foxtrot-title"
 assert_status "fixture: the first rows are scrolled out of view" 1 low_showing "alpha-title"
 
 # The keys that would move fzf's cursor, and so the view, since fzf keeps the
@@ -745,7 +748,7 @@ assert_status "fixture: a tick rebuilt the list with the new agents" 0 wait_unti
 # The tick that rebuilt the snapshot is the reload that loads it; the pause
 # only lets fzf draw what it has loaded.
 sleep 1
-assert_status "and rows added above it keep its own tab in view" 0 low_showing "▸ foxtrot-title"
+assert_status "and rows added above it keep its own tab in view" 0 low_showing "foxtrot-title"
 # A restarted fzf would put it back in view through start:pos, passing the
 # case above without the tracking; it must be the same fzf.
 assert_eq "kept by the same fzf, not a restarted one" "$low_pid" "$(fzf_pid 2)"
@@ -777,13 +780,13 @@ newer="$work/agent-sidebar.newer"
 # Its mark on this tab's row differs, so what comes up can be told to be the
 # new script: render draws that mark in each sidebar, not in the shared
 # snapshot an older build may still hold.
-sed 's/"\\033\[1m▸ "/"\\033[1mNEW▸ "/' "$repo/bin/agent-sidebar" >"$newer"
-assert_contains "fixture: the copy marks this tab differently" "$(cat "$newer")" 'NEW▸ '
+sed 's/"\\033\[1m" d/"\\033[1mNEW " d/' "$repo/bin/agent-sidebar" >"$newer"
+assert_contains "fixture: the copy marks this tab differently" "$(cat "$newer")" 'NEW " d'
 chmod +x "$newer"
 touch -d "@$(($(date +%s) + 120))" "$newer"
 ln -sfn "$newer" "$bin/agent-sidebar"
 assert_status "after the script changes, the next tick starts a new fzf" 0 wait_until 10 side2_fzf_other_than "$old_pid"
-assert_status "which is the new script's" 0 wait_until 10 side2_showing "NEW▸ alpha-title"
+assert_status "which is the new script's" 0 wait_until 10 side2_showing "NEW alpha-title"
 assert_status "and draws the list" 0 wait_until 10 side2_showing "beta-title"
 assert_eq "in the same pane, not a dead one" "0" "$(tmux display-message -p -t side2 '#{pane_dead}')"
 new_pid=$(fzf_pid 1)
