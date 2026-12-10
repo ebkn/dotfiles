@@ -566,11 +566,35 @@ rm -f "$snap"
 # untagged, and the remote agents carry the tag.
 local_pane=$(tmux split-window -d -P -F '#{pane_id}' -t "$ssh_pane" "$IDLE")
 tmux rename-window -t remote:r-main "≫,r-loc"
+mixed_all="🛑 N ssh remote-title +1  which one?
+▶ N ssh remote-a
+🟢 N ssh remote-b"
 out=$(remote_shown)
 assert_eq "a window mixing ssh and local panes is its local name, its remote rows tagged" \
-  "🛑 N ssh remote-title +1  which one?
-▶ N ssh remote-a
-🟢 N ssh remote-b" "$(under "r-loc" "$out" | sed -E 's/ +$//')"
+  "$mixed_all" "$(under "r-loc" "$out" | sed -E 's/ +$//')"
+assert_not_contains "and nothing shows the window name raw" "$out" "≫,r-loc"
+# With the local pane active the tab title is that window name itself, the
+# case first seen drawn as "ssh ≫,dotfiles".
+sed -i.bak 's/"≫ 🛑remote-title"/"≫,r-loc"/' "$work/wez.json"
+out=$(remote_shown)
+assert_eq "the same with the local pane active, whose tab title is the window name" \
+  "$mixed_all" "$(under "r-loc" "$out" | sed -E 's/ +$//')"
+assert_not_contains "and the window name is not drawn raw there either" "$out" "≫,r-loc"
+mv "$work/wez.json.bak" "$work/wez.json"
+# The ssh pane matches no remote agent: the tab is the local name alone, with
+# no row for the ssh pane, and the agents stay under their host.
+tmux select-pane -t "$ssh_pane" -T "🟢remote-idle"
+out=$(remote_shown)
+assert_status "an unmatched ssh pane in a mixed window leaves the local name" 0 grep -qx "r-loc" <<<"$out"
+assert_eq "and no row under it" "" "$(under "r-loc" "$out")"
+tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
+# One remote agent: merged into the tab it would be drawn as the local name,
+# untagged, so it stays a row of its own under the tab, with its tag.
+head -2 "$remote_rows.orig" >"$remote_rows"
+out=$(remote_shown)
+assert_eq "a mixed window with one remote agent keeps it a tagged row under the tab" \
+  "🛑 N ssh remote-title  which one?" "$(under "r-loc" "$out" | sed -E 's/ +$//')"
+cp "$remote_rows.orig" "$remote_rows"
 tmux kill-pane -t "$local_pane"
 tmux rename-window -t remote:r-main r-main
 rm -f "$snap"

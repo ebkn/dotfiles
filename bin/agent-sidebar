@@ -271,7 +271,9 @@ build_rows() {
             # line of its own for the tab said nothing the agent row did not.
             # It stays a T row, so it is marked and banded as the tab, and it
             # carries the agent tmux window and pane, so a click goes there.
-            | if ($rows | length) == 1
+            # Not a remote one in a mixed tab: the title there is untagged, so
+            # merged it would lose the tag that says it is typed elsewhere.
+            | if ($rows | length) == 1 and (($mixed and $rows[0].ssh) | not)
               then [ $rows[0] | agent_row("T"; .b; $tab; .win; .pane; $title) ]
               else [ ([ "T", ($tab.tab_id | tostring), ($tab.pane_id | tostring), $tab.tty_name,
                         "", "", "", "" ] | join("|")) + "\t" + $title ]

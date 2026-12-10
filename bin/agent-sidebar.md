@@ -181,7 +181,8 @@ The title of a mixed window is its local pane names alone, with no tag and no
 `ssh ≫,dotfiles`. It is read from tmux (`window_active`, `window_name` on the
 `list-panes -a` call already made) rather than from the tab title, which is the
 remote title while the ssh pane is the active one. An ssh pane with no matched
-agent gets no row of its own. A tab mixed only by its agents keeps its title,
+agent gets no row of its own. A mixed tab whose one agent row is remote does
+not merge it into the tab row: merged, it would be drawn as the untagged title. A tab mixed only by its agents keeps its title,
 without the tag.
 
 ## One pane per tab, because WezTerm has no other kind
