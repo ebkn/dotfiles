@@ -11,6 +11,7 @@
 #   agent-sidebar --tick          fzf every REFRESH: reload, or end fzf once the
 #                                 script changed
 #   agent-sidebar --rows          what --tick reloads with: the list, marked for this tab
+#   agent-sidebar --view          fzf on every move: the "more above / below" labels
 #   agent-sidebar --go <key>      enter / click: raise that tab (and agent)
 #   agent-sidebar --esc           esc: leave the filter, else back to this tab's pane
 #   agent-sidebar --focus-main    ctrl-c: back to this tab's pane
@@ -54,6 +55,13 @@ readonly NAV_KEYS='j,k,g,G,/'
 # AFTER show-input (cleared before, it is ignored too). The pane cases that
 # filter twice are what found both halves.
 readonly LEAVE_FILTER="hide-input+search()+rebind($NAV_KEYS)"
+# The scroll labels (view) model fzf's scrolling, so both read these: the
+# rows fzf keeps between the cursor and an edge, and the lines of FZF_LINES
+# that are not the list: the header and the rule under it. The rule under the
+# list is the outer --border, which FZF_LINES leaves out (measured on 0.74.3:
+# counting it made every label one row off; the short-pane cases catch that).
+readonly SCROLL_OFF=3
+readonly CHROME_LINES=2
 
 self=$0
 case $self in
@@ -119,13 +127,15 @@ build_rows() {
     # names, so it must leave the bare window name and nothing else: a glyph
     # it misses unmatches, silently, an ssh tab whose title carries it.
     def bare_title: sub("^(🛑|🟢|▶ |≫ )+"; "");
-    # What is typed there lands on another machine: drawn as wezterm.lua draws
-    # an ssh tab (SSH_TAB_ACTIVE, the purple of the tmux SSH status), so the
-    # sidebar and the tab bar say it the same way. Padded by a space, as the
-    # tab is, so the colour reads as a label rather than a stray highlight.
-    def ssh_label($s): esc + "[38;2;214;153;182;48;2;70;63;72m " + $s + " " + esc + "[0m";
+    # What is typed there lands on another machine: said by a tag in front,
+    # in the colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE, the purple
+    # of the tmux SSH status), so the sidebar and the tab bar say it the same
+    # way. Only the tag: the whole title in that colour drew more eye than any
+    # other row, which a reminder should not. The title itself is left as every
+    # other tab title is. A red tag was tried and was louder still.
+    def ssh_tag: esc + "[38;2;214;153;182;48;2;70;63;72m ssh " + esc + "[0m ";
     # The same test wezterm.lua makes: set-titles-string marks an ssh pane "≫".
-    def tab_text: bare_title as $t | if contains("≫") then ssh_label($t) else $t end;
+    def tab_text: bare_title as $t | if contains("≫") then ssh_tag + $t else $t end;
 
     (lines($clients) | map({(.[0]): .[1]}) | add // {}) as $session_of_tty
     | lines($actors) as $actors
@@ -203,8 +213,12 @@ build_rows() {
     # one for agents no tab shows. Nothing is indented, because 40 cells are
     # too few to spend on it: a tab row is a bare title and an agent row starts
     # with its glyph, which tells them apart. Space does the grouping: one
-    # blank row between the tabs of a window, two between groups, so a window
-    # ends with a wider gap than a tab does.
+    # blank row between the tabs of a window here, two between groups in
+    # render, so a window ends with a wider gap than a tab does.
+    #
+    # Each row is printed behind the index of its group, which render reads
+    # to put the window this sidebar is in first: the order of the groups is
+    # the one thing each sidebar chooses for itself.
     "H|||||||\t" as $blank
     | claimed as $claimed
     | def spaced($n): reduce .[] as $b ([]; if length == 0 then $b else . + [range($n) | $blank] + $b end);
@@ -225,7 +239,7 @@ build_rows() {
     + [ ($actors | map(select(.[3] != "" and ((.[3] + "\t" + .[4]) as $k | $claimed | index($k) | not)))) as $rest
         | ($rest | map(.[3]) | uniq)[] as $host
         | ($ssh_panes | map(select(.[0] == $host)) | .[0]) as $sp
-        | [ "H|||||||\t" + ssh_label("≫ " + $host),
+        | [ "H|||||||\t" + ssh_tag + $host,
             ( $rest | map(select(.[3] == $host)) | bundles[]
               | agent(.; ($tab_of_session[$sp[1] // ""] // {}); ($sp[2] // ""); ($sp[3] // "")) ) ] ]
     # Agents in a session no tab shows: listed so nothing running is hidden,
@@ -234,8 +248,7 @@ build_rows() {
         | if ($loose | length) > 0
           then [ "H|||||||\t" + dim("no tab") ] + [ $loose | bundles[] | agent(.; {}; .[0][5]; .[0][9]) ]
           else empty end ]
-    # Two blank rows between groups, never before the first.
-    | spaced(2)[]
+    | to_entries[] | (.key | tostring) as $g | .value[] | $g + "\t" + .
   ' <<<"$panes"
 }
 
@@ -295,20 +308,42 @@ refresh_snapshot() {
   fi
 }
 
-# render [pos] — the snapshot, with this tab's row marked. With `pos`, prints
-# only the 1-based index of that row instead, for the cursor's start position.
+# render [pos] — the snapshot as this sidebar shows it: the group (WezTerm
+# window) it is in first, then the rest in their own order, two blank rows
+# between groups; and this tab's row marked. With `pos`, prints only the
+# 1-based index of that row instead, for the cursor's start position.
+#
+# Only the tab row is marked. A bar in front of every row of this session was
+# tried, and read as a stray line down the left edge more than as "here".
 render() {
   awk -F"$TAB" -v own="${AGENT_SIDEBAR_TAB:-}" -v mode="${1:-}" '
-    BEGIN { OFS = FS }
     NR == 1 { next }
     {
+      g = $1
+      row = substr($0, length(g) + 2)
+      if (!(g in size)) order[++groups] = g
+      rows[g, ++size[g]] = row
+      split($2, k, "|")
+      if (k[1] == "T" && k[2] == own) mine = g
+    }
+    # (No apostrophes in this program: it is one single-quoted string.)
+    function out(r, k, at) {
       n++
-      split($1, k, "|")
+      split(r, k, "|")
       if (k[1] == "T" && k[2] == own) {
         if (mode == "pos") { print n; exit }
-        $2 = "\033[1m▸ " $2 "\033[0m"
+        at = index(r, "\t")
+        r = substr(r, 1, at) "\033[1m▸ " substr(r, at + 1) "\033[0m"
       }
-      if (mode != "pos") print
+      if (mode != "pos") print r
+    }
+    function group(g, i) {
+      if (shown++) { out("H|||||||\t"); out("H|||||||\t") }
+      for (i = 1; i <= size[g]; i++) out(rows[g, i])
+    }
+    END {
+      if (mine != "") group(mine)
+      for (i = 1; i <= groups; i++) if (order[i] != mine) group(order[i])
     }
   ' "$snapshot"
 }
@@ -387,6 +422,63 @@ go() {
   printf 'change-header(%s)+%s\n' "$HINT" "$LEAVE_FILTER"
 }
 
+# view — fzf, whenever the cursor or the list changes: label the rule over the
+# list with how many rows are scrolled off above, and the one under it with how
+# many are below, so the list reads as continuing past either edge.
+#
+# fzf exports the cursor (FZF_POS), the row count and its own height, but not
+# how far it has scrolled. So the offset is worked out here the way fzf works
+# it out (terminal.go, constrain): from the last offset, move it just enough to
+# keep the cursor SCROLL_OFF rows from either edge. That holds because every
+# move of the view is a move of the cursor, which fires `focus`, or a change of
+# the list, which fires `result`: the mouse wheel is bound to up/down for this.
+# Only one-line rows are modelled, which is what this list has (no --gap, no
+# --wrap). The offset is kept in a file per sidebar between calls.
+view() {
+  local off="" count cy height so prev above below
+  if [ -n "${AGENT_SIDEBAR_VIEW:-}" ]; then
+    IFS= read -r off <"$AGENT_SIDEBAR_VIEW" 2>/dev/null || true
+  fi
+  case $off in '' | *[!0-9]*) off=0 ;; esac
+  count=${FZF_MATCH_COUNT:-0}
+  cy=$((${FZF_POS:-1} - 1))
+  # The list is what CHROME_LINES and, while the filter is open, the input
+  # line leave of FZF_LINES.
+  height=$((${FZF_LINES:-0} - CHROME_LINES))
+  [ "${FZF_INPUT_STATE:-hidden}" = hidden ] || height=$((height - 1))
+  [ "$height" -ge 1 ] || height=1
+
+  [ "$cy" -lt "$count" ] || cy=$((count - 1))
+  [ "$cy" -ge 0 ] || cy=0
+  local min=$((cy - height + 1)) max=$((count - height))
+  [ "$min" -ge 0 ] || min=0
+  [ "$max" -le "$cy" ] || max=$cy
+  [ "$max" -ge 0 ] || max=0
+  [ "$off" -ge "$min" ] || off=$min
+  [ "$off" -le "$max" ] || off=$max
+  so=$((height / 2))
+  [ "$so" -le "$SCROLL_OFF" ] || so=$SCROLL_OFF
+  while :; do
+    prev=$off
+    if [ $((cy - off)) -lt "$so" ] && [ "$off" -gt "$min" ]; then off=$((off - 1)); fi
+    if [ $((cy - off)) -ge $((height - so)) ] && [ "$off" -lt "$max" ]; then off=$((off + 1)); fi
+    [ "$off" != "$prev" ] || break
+  done
+  [ -z "${AGENT_SIDEBAR_VIEW:-}" ] || printf '%s\n' "$off" >"$AGENT_SIDEBAR_VIEW"
+
+  above=$off
+  below=$((count - off - height))
+  [ "$below" -ge 0 ] || below=0
+  printf 'change-header-label(%s)+change-border-label(%s)\n' \
+    "$(more "$above" above)" "$(more "$below" below)"
+}
+
+# more <n> <where> — a scroll label, or nothing when no row is hidden there.
+more() {
+  [ "$1" -gt 0 ] || return 0
+  printf ' ⋯ %s more %s ⋯ ' "$1" "$2"
+}
+
 # stamp — when this script last changed on disk. A running sidebar keeps the
 # fzf options it started with for as long as it lives (days), while every
 # reload runs the script anew: after an edit the rows were current but the
@@ -413,6 +505,10 @@ case ${1:-} in
     tick
     exit 0
     ;;
+  --view)
+    view
+    exit 0
+    ;;
   --go)
     go "${2:-}"
     exit 0
@@ -431,7 +527,7 @@ case ${1:-} in
     ;;
   '') ;;
   *)
-    echo "usage: ${0##*/} [--rows | --tick | --go <key> | --esc | --focus-main | --prefix]" >&2
+    echo "usage: ${0##*/} [--rows | --tick | --view | --go <key> | --esc | --focus-main | --prefix]" >&2
     exit 2
     ;;
 esac
@@ -463,9 +559,17 @@ export AGENT_SIDEBAR_STAMP
 # which the exec after it handles. If it exits otherwise (a crash, a signal)
 # the pane would close and wezterm.lua would split a new one a second later.
 # Looping here keeps the same pane; the sleep keeps a broken fzf from spinning.
+# Where view keeps the scroll offset between calls: one file per pane, so a
+# sidebar restarted in the same pane starts it again rather than adding one.
+mkdir -p "$cache_dir"
+AGENT_SIDEBAR_VIEW="$cache_dir/view-${WEZTERM_PANE:-$$}"
+export AGENT_SIDEBAR_VIEW
+
 while :; do
   refresh_snapshot
   pos=$(render pos)
+  # A new fzf starts at the top.
+  printf '0\n' >"$AGENT_SIDEBAR_VIEW"
   # --track with --id-nth 1 keeps the cursor on the same row (by its key)
   # across every reload, however rows come and go above it. --sync makes
   # `start` wait for the first list, so pos() lands on this tab's row.
@@ -475,14 +579,27 @@ while :; do
   # No --gap: an empty line after every row turned the blank row between tabs
   # into three, and a tab and its agents read as apart. The blank heading rows
   # (build_rows) are the only spacing, so it falls only between groups.
+  # The cursor's row is lit across its whole width (--highlight-line, bg+):
+  # the pointer alone, one cell in the gutter, was easy to lose.
+  # The rule over the list (--header-border=line, between the header and the
+  # list, where a label touches the first row) and the one under it
+  # (--border=bottom) are always drawn, so the list's height never changes;
+  # view only writes on them.
   render | fzf --ansi --delimiter="$TAB" --with-nth=2.. \
     --id-nth=1 --track --sync \
     --no-sort --layout=reverse --no-multi --no-input \
     --info=hidden --no-scrollbar --prompt='/ ' --pointer='▌' \
+    --highlight-line --color='bg+:#475258,gutter:-1,pointer:#e69875,label:#859289' \
     --header="$HINT" \
+    --header-border=line --border=bottom --border-label-pos=0:bottom \
+    --scroll-off="$SCROLL_OFF" \
     --with-shell='/bin/bash -c' \
     --bind="start:pos(${pos:-1})" \
     --bind="every($REFRESH):transform($self --tick)" \
+    --bind="focus:transform($self --view)" \
+    --bind="result:transform($self --view)" \
+    --bind="resize:transform($self --view)" \
+    --bind="scroll-up:up,scroll-down:down" \
     --bind="j:down,k:up,g:first,G:last" \
     --bind="/:show-input+clear-query+unbind($NAV_KEYS)" \
     --bind="enter:transform($self --go {1})" \

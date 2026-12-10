@@ -159,8 +159,8 @@ end)
 local SSH_TAB_MARK = '≫'
 -- Everforest dark hard: purple (#d699b6) on bg_purple (#463f48) for the tab in
 -- front; a dimmed pair for the ones behind, so "which tab am I in" still reads
--- after "which of these are remote". bin/agent-sidebar draws ssh tabs in
--- SSH_TAB_ACTIVE too (ssh_label), as an escape sequence: change both together.
+-- after "which of these are remote". bin/agent-sidebar tags ssh tabs in
+-- SSH_TAB_ACTIVE too (ssh_tag), as an escape sequence: change both together.
 local SSH_TAB_ACTIVE = { bg = '#463f48', fg = '#d699b6' }
 local SSH_TAB_INACTIVE = { bg = '#332c36', fg = '#a88fa3' }
 

@@ -46,19 +46,23 @@ found by the pane cases that filter twice:
   on the next `/`. `/` clears it after `show-input`, where it works.
 
 ```
-▸ dotfiles                ← the tab this sidebar is in
+j/k ⏎ go  / filter  esc
+────────────────────────  ← "⋯ N more above ⋯" here once scrolled
+▸ dotfiles                ← the tab this sidebar is in; its window comes first
 🛑  3m dotfiles +1  Bash: rm -rf …  ← +1: one more agent in this directory
                           ← one blank row: the next tab
 api-server
 🟢 12m api-server
                           ← two blank rows: the next WezTerm window
 
- notes                    ← an ssh tab, in the tab bar's ssh purple
+
+ ssh  notes               ← an ssh tab: a tag in the tab bar's ssh purple
 ▶  40s notes              ← the agents of the remote session it shows
 
 
- ≫ devbox                 ← remote agents no tab shows, same colours
+ ssh  devbox              ← remote agents no tab shows, same tag
 ▶   2h scratch
+── ⋯ 12 more below ⋯ ───  ← the rows past the bottom edge
 ```
 
 **Nothing is indented.** At 40 cells, four of them on every agent row was a
@@ -97,7 +101,21 @@ of the remote session it shows (below). "Changed" is `@claude_since`,
 the time of the last state change, read from the `since` and `blocked` fields
 `--actors` carries for this purpose: parsing them back out of the age or the
 glyph, or keeping a copy of `BLOCKED_STATES`, would drift. Groups do not move:
-windows in their own order, then hosts, then agents no tab shows.
+windows in their own order, then hosts, then agents no tab shows, **except
+that the window this sidebar is in goes first**. The windows
+you are not in are the ones you scroll for; your own neighbours should not be.
+The snapshot is shared by every sidebar, so it does not choose: each row is
+written behind the index of its group, and `render` puts the reader's group
+first and adds the two blank rows between groups. A sidebar never changes
+window, so its own order is stable and the cursor does not jump.
+
+**Only this tab's row is marked** (`▸`, bold). A bar in front of every row of
+its session was tried, and read as a stray line down the left edge more than as
+"here"; with this window at the top and the cursor lit, the tab row is enough.
+
+**The cursor's row is lit across its whole width** (`--highlight-line`, `bg+`)
+with an orange pointer: the default pointer, one cell in the gutter, was easy to
+lose among rows that already carry colour.
 
 **Agents working in one directory are one row** (`bundles`), keyed by the `dir`
 field (`pane_current_path`). Several panes on one worktree are one piece of
@@ -111,11 +129,36 @@ would cost a `git` process per pane per tick. A subagent shares its pane's
 directory, so it folds into its conversation's row. An agent with no `dir` (tmux
 could not tell) is a row of its own, never one bundle of "no directory".
 
-**An ssh tab is drawn as the tab bar draws it**: purple on purple
-(wezterm.lua's `SSH_TAB_ACTIVE`), padded by a space, with the `≫` dropped
-because the colour says it. The test is the tab bar's too, a `≫` in the title.
-The `≫ host` heading over remote agents gets the same colours. The colours are
-written twice, in wezterm.lua and in `ssh_label`, each naming the other.
+**An ssh tab is its title behind an ` ssh ` tag** in the tab bar's colours,
+purple on purple (wezterm.lua's `SSH_TAB_ACTIVE`), with the `≫` dropped
+because the tag says it. Only the tag is coloured: the whole title in purple,
+as it once was, drew more eye than any other row, and a red tag, tried next,
+louder still. The test is the tab bar's, a `≫` in the title. The `ssh host`
+heading over remote agents carries the same tag. The colours are written twice,
+in wezterm.lua and in `ssh_tag`, each naming the other.
+
+## The list continues past either edge
+
+A rule runs over the list (under the hint) and another under it, and when rows
+are scrolled off, the rule on that side says how many: `⋯ 4 more above ⋯`,
+`⋯ 12 more below ⋯`. fzf's scrollbar said only that the list was longer, in
+one cell at the right edge, and was off.
+
+fzf exports the cursor (`FZF_POS`), the row count and its own height to a
+binding, but **not how far it has scrolled**. So `--view`, bound to `focus`,
+`result` and `resize`, works the offset out as fzf does (`constrain` in
+terminal.go): from the last one, kept in a file per pane, it moves just enough
+to keep the cursor `SCROLL_OFF` rows from either edge. That holds while every
+scroll is a cursor move; the mouse wheel is bound to `up`/`down` for that, and
+`offset-up`/`offset-down` must stay unbound. It models one-line rows only, which
+is one more reason the list has no `--gap`.
+
+Both rules are always drawn, so the list's height never changes with the
+labels. The one over the list is `--header-border=line`, which sits right on
+the first row; `--list-border=top` put its rule above the hint instead. The one
+under it is the outer `--border=bottom`, which **`FZF_LINES` leaves out**
+(measured on 0.74.3): `CHROME_LINES` is the hint and its rule only, and
+counting the bottom rule put every label one row off.
 
 ## One pane per tab, because WezTerm has no other kind
 
@@ -242,7 +285,7 @@ going to one focuses that ssh pane, leaving the remote tmux where it is.
 
 The match needs an agent in the window in view. A tab whose remote window has
 none, or whose window name two remote sessions share, matches nothing rather
-than guessing, and its session's agents stay under a `≫ host` heading with
+than guessing, and its session's agents stay under a `ssh host` heading with
 those of sessions no tab shows. Going to one of those raises the first local
 pane connected to that host.
 
@@ -282,6 +325,13 @@ The pane section runs the sidebar in a pane, presses enter and esc, and asserts
 **the same fzf pid** is still running: that it does not exit is the feature, and
 a live pane cannot show it, since the script restarts fzf in a loop. Confirmed
 by binding enter to `accept`: the pane survives, the pid changes, the case fails.
+
+The scroll labels are checked against a real fzf in a pane too short for the
+list: at the top, at the bottom, and after moving back up from the bottom, the
+labels must count exactly the rows the screen leaves out, and the first row
+shown must be the one after those counted above. A wrong `CHROME_LINES` shifts
+every count (this is how `FZF_LINES` leaving out the bottom rule was found);
+only the last position exercises the scroll-off model.
 
 The last section runs a second sidebar and puts a newer file behind the same
 symlink. That copy's hint is edited, so what comes up can be told to be the new

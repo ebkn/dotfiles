@@ -270,7 +270,6 @@ assert_eq "every tab of every window, each agent under the tab showing its sessi
 # The whole screen, ages masked (they move with the clock): no row indented,
 # one blank row between the tabs of a window, two between groups, none before
 # the first.
-pad=" " # the space an ssh label is padded with, which an editor would trim
 want_shown="▸ alpha-title
 🛑 N a-other +1  needs permission
 ▶ N a-main
@@ -288,7 +287,7 @@ beta-title
 foxtrot-title
 
 
- remote-title${pad}
+ ssh  remote-title
 🛑 N remote-title +1  which one?
 ▶ N remote-a
 🟢 N remote-b
@@ -296,7 +295,7 @@ foxtrot-title
 plain-title
 
 
- ≫ box${pad}
+ ssh  box
 ▶ N far-win
 
 
@@ -310,15 +309,16 @@ assert_not_contains "a sidebar pane is never listed as a tab" "$shown" "agent-si
 assert_eq "this tab is marked, and its row drops the glyphs its agent rows show" \
   "▸ alpha-title" "$(grep -F 'alpha-title' <<<"$shown")"
 assert_eq "another tab is not marked" "beta-title" "$(grep -F 'beta-title' <<<"$shown")"
-assert_eq "an ssh tab drops them too, behind its mark (padded as a label, below)" \
-  " remote-title " "$(grep -m1 -F 'remote-title' <<<"$shown")"
-# The colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE): fg, then bg.
-ssh_colour=$'\033[38;2;214;153;182;48;2;70;63;72m'
-assert_contains "an ssh tab is drawn in the ssh tab's colours" \
-  "$(grep -m1 -F 'remote-title' <<<"$rows")" "$ssh_colour remote-title "
-assert_contains "and so is the host its remote agents are listed under" \
-  "$(grep -F '≫ box' <<<"$rows")" "$ssh_colour ≫ box "
-assert_not_contains "a local tab is not" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_colour"
+assert_eq "an ssh tab drops them too, behind its tag (below)" \
+  " ssh  remote-title" "$(grep -m1 -F 'remote-title' <<<"$shown")"
+# The tag alone is in the colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE:
+# fg, then bg); the title after it is drawn as any other title is.
+ssh_tag=$'\033[38;2;214;153;182;48;2;70;63;72m ssh \033[0m '
+assert_eq "an ssh tab is its title behind an ssh tag in the ssh tab's colours" \
+  "${ssh_tag}remote-title" "$(grep -m1 -F 'remote-title' <<<"$rows" | cut -f2)"
+assert_eq "and so is the host its remote agents are listed under" \
+  "${ssh_tag}box" "$(grep -F 'box' <<<"$rows" | grep -v '^A' | cut -f2)"
+assert_not_contains "a local tab has no tag" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_tag"
 assert_contains "an agent row shows glyph, age, window and how many more agents share its directory" \
   "$shown" "🛑  5m a-other +1  needs permission"
 # The age is dimmed, as the note is; the window name, which says what the agent
@@ -326,6 +326,32 @@ assert_contains "an agent row shows glyph, age, window and how many more agents 
 assert_contains "the age is dimmed" "$(grep -F 'a-other' <<<"$rows")" $'🛑 \033[38;5;244m 5m\033[0m a-other'
 # Hours past a day become days, so the age keeps to three cells.
 assert_contains "an age of a day or more is shown in days" "$shown" " 3d remote-b"
+
+# --- the window this sidebar is in comes first -----------------------------------
+
+# Tab 4 is in the second WezTerm window: from there, that window's group is at
+# the top, and the first window follows two blank rows later, its tabs in their
+# own order. The hosts and "no tab" keep their place after the windows.
+# Shared snapshot, so this reads the same build as above.
+tabs_from() { # <tab> — the tab and heading rows of the list, in order
+  AGENT_SIDEBAR_TAB=$1 agent-sidebar --rows | strip | awk -F'\t' '$1 ~ /^T/ || ($1 ~ /^H/ && $2 != "")' | cut -f2
+}
+assert_eq "the WezTerm window this sidebar is in is listed first" \
+  " ssh  remote-title
+▸ plain-title
+alpha-title
+delta-title
+echo-title
+beta-title
+foxtrot-title
+ ssh  box
+no tab" "$(tabs_from 4)"
+assert_eq "and is spaced from the next by two blank rows, as any group is" \
+  "T|4|4|$plain_tty||||
+H|||||||
+H|||||||
+T|1|1|$alpha_tty||||" \
+  "$(AGENT_SIDEBAR_TAB=4 agent-sidebar --rows | strip | cut -f1 | grep -A3 '^T|4|')"
 
 # --- one build per tick, shared ----------------------------------------------
 
@@ -390,8 +416,8 @@ box_all="🛑 N remote-title +1  which one?
 tmux select-pane -t "$ssh_pane" -T "🟢remote-idle"
 out=$(remote_shown)
 assert_eq "an ssh tab whose remote window has no agent lists no agents" \
-  "" "$(under " remote-title " "$out")"
-assert_eq "and its session's agents stay under the host" "$box_all" "$(under " ≫ box " "$out")"
+  "" "$(under " ssh  remote-title" "$out")"
+assert_eq "and its session's agents stay under the host" "$box_all" "$(under " ssh  box" "$out")"
 tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
 
 # Two sessions with an agent in a window of that name: either could be the one
@@ -399,12 +425,12 @@ tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
 printf 'box\ttwin-sess\t@14\t%%14\tremote-title\tbusy\t%s\t\t\t\t/srv/twin\n' "$((now - 50))" >>"$remote_rows"
 out=$(remote_shown)
 assert_eq "an ssh tab whose window name two remote sessions share lists no agents" \
-  "" "$(under " remote-title " "$out")"
+  "" "$(under " ssh  remote-title" "$out")"
 assert_eq "and both sessions stay under the host" "🛑 N remote-title +1  which one?
 ▶ N far-win
 ▶ N remote-title
 ▶ N remote-a
-🟢 N remote-b" "$(under " ≫ box " "$out")"
+🟢 N remote-b" "$(under " ssh  box" "$out")"
 cp "$remote_rows.orig" "$remote_rows"
 
 # Two agents behind the title, both in the tab's own session (a second pane in
@@ -415,7 +441,7 @@ assert_eq "two agents in the window the title names, in one session, still match
   "🛑 N remote-title +1  which one?
 ▶ N remote-title
 ▶ N remote-a
-🟢 N remote-b" "$(under " remote-title " "$out")"
+🟢 N remote-b" "$(under " ssh  remote-title" "$out")"
 cp "$remote_rows.orig" "$remote_rows"
 
 # A window of that name on another host is not a rival: the tab is connected
@@ -425,8 +451,8 @@ out=$(remote_shown)
 assert_eq "a same-named window on another host does not unmatch the tab" \
   "🛑 N remote-title +1  which one?
 ▶ N remote-a
-🟢 N remote-b" "$(under " remote-title " "$out")"
-assert_eq "and that host keeps its own agent" "▶ N remote-title" "$(under " ≫ yonder " "$out")"
+🟢 N remote-b" "$(under " ssh  remote-title" "$out")"
+assert_eq "and that host keeps its own agent" "▶ N remote-title" "$(under " ssh  yonder" "$out")"
 cp "$remote_rows.orig" "$remote_rows"
 rm -f "$snap"
 
@@ -617,6 +643,65 @@ assert_contains "and moves focus there" "$(cat "$work/wez.log")" "activate-pane 
 
 assert_status "fixture: fzf was found" 1 test -z "$before_pid"
 assert_eq "and the same fzf is still running after all of it" "$before_pid" "$(fzf_pid)"
+
+# --- the list continues past either edge ------------------------------------
+
+# fzf does not say how far it has scrolled, so view works it out the way fzf
+# does. These cases check that against the screen of a real fzf too short for
+# the list: the labels must count exactly the rows the screen does not show,
+# and the first row shown must be the one after those counted above. A wrong
+# height (CHROME_LINES) shifts both counts; a wrong scroll-off model shows only
+# after moving back up from the bottom, which is the last case.
+# Its refresh (59) keeps fzf_pid from matching the other sidebars.
+tmux new-session -d -s short -x 60 -y 12 \
+  "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=10 AGENT_SIDEBAR_REFRESH=59 agent-sidebar"
+short() { tmux capture-pane -p -t short; }
+# shellcheck disable=SC2329 # invoked by name through wait_until
+short_showing() {
+  case "$(short)" in *"$1"*) return 0 ;; esac
+  return 1
+}
+# One row as text to compare: the gutter, the indent fzf draws and the ages
+# (which move with the clock) taken off.
+norm() { sed -E 's/^▌//; s/^ +//; s/ *[0-9]+[smhd] / N /'; }
+list=$(agent-sidebar --rows | strip | cut -f2 | norm)
+total=$(wc -l <<<"$list" | tr -d ' ')
+height=$((12 - 3)) # the pane, less the header and the rules over and under the list
+# shellcheck disable=SC2329 # invoked by name through wait_until
+labels_say() { # <above> <below>: both labels, as the screen shows them
+  local s top bottom
+  s=$(short)
+  top=$(sed -n 2p <<<"$s")
+  bottom=$(tail -1 <<<"$s")
+  if [ "$1" -gt 0 ]; then
+    case $top in *"⋯ $1 more above ⋯"*) ;; *) return 1 ;; esac
+  else
+    case $top in *more*) return 1 ;; esac
+  fi
+  if [ "$2" -gt 0 ]; then
+    case $bottom in *"⋯ $2 more below ⋯"*) ;; *) return 1 ;; esac
+  else
+    case $bottom in *more*) return 1 ;; esac
+  fi
+}
+first_shown() { short | sed -n 3p | norm; }
+
+assert_status "fixture: the short sidebar draws the list" 0 wait_until 10 short_showing "alpha-title"
+assert_status "at the top, nothing is above and the rest is counted below" \
+  0 wait_until 5 labels_say 0 $((total - height))
+tmux send-keys -t short G
+assert_status "at the bottom, the rest is counted above and nothing below" \
+  0 wait_until 5 labels_say $((total - height)) 0
+# Back up from the bottom: fzf keeps three rows between the cursor and the top
+# edge. From the last of nine rows, five presses bring the cursor to the
+# fourth row and the view stays; each of the next three scrolls it by one.
+tmux send-keys -t short k k k k k k k k
+above=$((total - height - 3))
+assert_status "after moving back up, the labels follow the view" \
+  0 wait_until 5 labels_say "$above" 3
+assert_eq "and the first row on screen is the one after those counted above" \
+  "$(sed -n "$((above + 1))p" <<<"$list")" "$(first_shown)"
+tmux kill-session -t short
 
 # --- a changed script restarts a running sidebar -----------------------------
 
