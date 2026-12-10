@@ -35,30 +35,51 @@ row or a heading goes nowhere, and leaves the keyboard in the sidebar until you
 click elsewhere.
 
 ```
+⌘b hide · C-q w switch session  ← the header: keys, not rows
+                          ← and a blank line under it
 ▸ dotfiles                ← the tab this sidebar is in; its window comes first
 🛑  3m dotfiles +1  Bash: rm -rf …  ← +1: one more agent in this directory
+🟢 12m tests
                           ← one blank row: the next tab
-api-server
-🟢 12m api-server
-                          ← two blank rows: the next WezTerm window
-
-
+🟢 12m api-server         ← a tab with one agent: one row, the tab's title
+────────────────────────  ← a rule: the next WezTerm window
  ssh  notes               ← an ssh tab: a tag in the tab bar's ssh purple
 ▶  40s notes              ← the agents of the remote session it shows
-
-
+▶  2m  docs
+────────────────────────
  ssh  devbox              ← remote agents no tab shows, same tag
 ▶   2h scratch
 ```
 
+**The header is keys, not rows** (fzf's `--header`, then a line holding a
+space, since fzf may drop an empty last line). The sidebar takes no key, so it
+names the keys for the sidebar and the tabs it lists: `SUPER+b` and
+`prefix + w`. A header is never clicked, stays put while the list scrolls, and
+leaves `pos()` counting rows only. It is fixed, so a refusal (below) goes in
+the footer: `change-header` would have wiped the keys.
+
 **Nothing is indented.** At 40 cells, four of them on every agent row was a
 tenth of the width. A tab row and an agent row are told apart without it: a
 tab's title has no glyph in front (below), an agent row always starts with one.
-Space does the grouping, instead of a `── window N ──` heading, which cost a
-row and said only a number: one blank row between the tabs of a window, two
-between groups (a WezTerm window, a remote host, agents no tab shows), so a
-window ends with a wider gap than a tab does. A blank row is a heading row: a
-click on it does nothing.
+One blank row goes between the tabs of a window, and a dim rule (`─`, padded
+past the edge like the band) between groups (a WezTerm window, a remote host,
+agents no tab shows). The rule replaced two blank rows: a wider gap was meant to
+mark where a window ends and did not read as one, and the rule costs one row
+less. It is not a `── window N ──` heading either, which said only a number.
+A blank row and the rule are heading rows: a click on them does nothing.
+
+**A tab with one agent row is that row**, under the tab's title: glyph, age,
+title, `+N`, note. A separate tab row above it said nothing the agent row did
+not, and cost a line per tab. The merged row is still a tab row (`T`), so it is
+marked `▸` and banded as the tab is, and its key carries the agent's tmux window
+and pane, so a click goes to the agent, as a click on the agent row did. One
+row means one bundle, so a tab with two agents in one directory merges too
+(`+1`). It shows the tab's title, not the agent's window name: the row stands
+for the tab, and the two differ only when the session shows another window.
+A second agent row splits it back. The row's key changes then, so a tick that
+splits or merges the row the cursor is on has nothing to track it by (where fzf
+leaves the cursor then is unverified); the next tick tracks whatever row the
+cursor is on. The suite covers rows added above, not this.
 
 **No gap between rows, and the age is dim.** fzf's `--gap` (an empty line
 after every row) was tried and dropped: it turned the one blank row between
@@ -92,7 +113,7 @@ that the window this sidebar is in goes first**. The windows
 you are not in are the ones you scroll for; your own neighbours should not be.
 The snapshot is shared by every sidebar, so it does not choose: each row is
 written behind the index of its group, and `render` puts the reader's group
-first and adds the two blank rows between groups. A sidebar never changes
+first and adds the rule between groups. A sidebar never changes
 window, so its own order is stable and the view does not jump.
 
 **Only this tab's row is marked** (`▸`, bold), **and its block is on grey.**
@@ -194,7 +215,7 @@ it was built at:
   sub-second `REFRESH`, whose whole-second part is 0.
 
 Nothing in the snapshot depends on which tab asks. Each sidebar, reading it,
-puts its own window's group first, adds the two blank rows between groups and
+puts its own window's group first, adds the rule between groups and
 marks its tab with `▸` (`render`); anything per-reader belongs there, never in
 `build_rows`.
 
@@ -238,8 +259,9 @@ The key hidden in field 1 is `kind|tab|wezterm pane|tty|host|tmux window|tmux
 pane|who|block` (`who` and `block`: above, under the band). `--go` reads the
 first seven:
 
-1. for an agent, `select-window` + `select-pane` on its tmux pane first, so the
-   tab is already showing it when it comes up. That changes the session's
+1. for an agent (its own row, or a tab merged with its one agent: any row whose
+   key names a tmux pane), `select-window` + `select-pane` on its tmux pane
+   first, so the tab is already showing it when it comes up. That changes the session's
    current window, which only this tab's client shows: one tab = one session;
 2. `activate-tab`, then `activate-pane` on the tab's own pane, so the keyboard
    leaves the sidebar, as an IDE's file list hands focus to the editor;
@@ -256,7 +278,7 @@ CLI tries to *start* a mux server before admitting there is none — measured at
 where there is no WezTerm to find. It costs nothing when one is running.
 
 A row with no tab (an agent in a session no tab shows) is refused in the
-header: there is nowhere to go, and `C-q w` is the key that attaches a tab to
+footer: there is nowhere to go, and `C-q w` is the key that attaches a tab to
 it. It does not fall back to `switch-client`, which would repoint the tab you
 are sitting in and leave two clients on one session — the state
 [tmux-session-swap](tmux-session-swap.md) exists to prevent.
@@ -331,6 +353,13 @@ four agents are added above; once a tick has rebuilt the list, its tab must
 still be in view, kept by the same fzf (dropping `--id-nth` fails it,
 confirmed: tracked by whole lines, the ages and the band change and lose the
 row).
+
+india is a tab with one agent, in a window the session is not showing: its
+row must be the tab's title with the agent's glyph and age, marked and banded
+from its own sidebar, and a click on it must bring the agent's window forward.
+A second agent added to it must split it back into a tab row and two agent
+rows. The rule is checked as dim and wider than any pane. The tall pane's
+first three lines must be the keys, a blank line and the first row.
 
 The band is checked headless: `--rows` must put exactly this tab's block on
 grey, padded past the edge and re-opened after the dimmed age; an ssh tab's

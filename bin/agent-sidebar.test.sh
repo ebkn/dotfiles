@@ -114,7 +114,7 @@ agent() { # <target> <state> <age> [note]
 # directory would all fold together. The exceptions are the bundling cases,
 # each named where it is set up.
 dirs="$work/dirs"
-mkdir -p "$dirs"/a-main "$dirs"/a-other "$dirs"/d-old "$dirs"/d-new "$dirs"/e-new "$dirs"/g-main
+mkdir -p "$dirs"/a-main "$dirs"/a-other "$dirs"/d-old "$dirs"/d-new "$dirs"/e-new "$dirs"/g-main "$dirs"/i-main
 
 # alpha: two agents in two windows, the blocked one in the window NOT shown.
 tmux -f /dev/null new-session -d -s alpha -n a-main -c "$dirs/a-main" "$IDLE"
@@ -148,6 +148,12 @@ agent echo:e-new stalled 100
 # In a-other's directory, which bundles only within a tab: echo keeps it.
 tmux new-window -d -t echo -n e-old -c "$dirs/a-other" "$IDLE"
 agent echo:e-old busy 200
+# india: a tab with a single agent, which is one row with its tab. Its window
+# is not the one in view, so the row is told to be the agent's by the click
+# (below), and to be the tab's by the title it shows.
+tmux new-session -d -s india -n i-shell "$IDLE"
+tmux new-window -d -t india -n i-main -c "$dirs/i-main" "$IDLE"
+agent india:i-main busy 50
 # remote: a myssh pane connected to `box`.
 tmux new-session -d -s remote -n r-main "$IDLE"
 ssh_pane=$(pane_of remote:r-main)
@@ -188,14 +194,17 @@ attach() {
 tty_of() { tmux list-clients -F '#{client_session} #{client_tty}' | awk -v s="$1" '$1 == s { print $2 }'; }
 # shellcheck disable=SC2329 # invoked by name through wait_until
 client_count() { [ "$(tmux list-clients | wc -l)" -eq "$1" ]; }
-for s in alpha beta delta echo remote; do attach "$s"; done
-assert_status "fixture: five clients attached" 0 wait_until 10 client_count 5
+for s in alpha beta delta echo india remote; do attach "$s"; done
+assert_status "fixture: six clients attached" 0 wait_until 10 client_count 6
 
 alpha_tty=$(tty_of alpha)
 beta_tty=$(tty_of beta)
 delta_tty=$(tty_of delta)
 echo_tty=$(tty_of echo)
+india_tty=$(tty_of india)
 remote_tty=$(tty_of remote)
+i_main_win=$(tmux display-message -p -t india:i-main '#{window_id}')
+i_main_pane=$(pane_of india:i-main)
 
 # Two WezTerm windows. Tab 1 carries a sidebar (pane 10) beside its real pane,
 # listed FIRST, so "the first pane of the tab" alone would pick the sidebar.
@@ -221,6 +230,7 @@ cat >"$work/wez.json" <<JSON
   {"window_id": 0, "tab_id": 1, "pane_id": 10, "title": "agent-sidebar", "tty_name": "/dev/null"},
   {"window_id": 0, "tab_id": 1, "pane_id": 1, "title": "🛑▶ alpha-title", "tty_name": "$alpha_tty"},
   {"window_id": 1, "tab_id": 4, "pane_id": 4, "title": "plain-title", "tty_name": "$plain_tty"},
+  {"window_id": 1, "tab_id": 8, "pane_id": 8, "title": "▶ india-title", "tty_name": "$india_tty"},
   {"window_id": 1, "tab_id": 3, "pane_id": 3, "title": "≫ 🛑remote-title", "tty_name": "$remote_tty"}
 ]
 JSON
@@ -233,7 +243,8 @@ plain=$(strip <<<"$rows")
 keys=$(cut -f1 <<<"$plain")
 # Padding the band carries past the edge is not part of what is shown. The
 # band itself is asserted only under "this tab's block on grey" below.
-shown=$(cut -f2 <<<"$plain" | sed -E 's/ +$//')
+# The rule between groups runs past the edge too, and is shown as three cells.
+shown=$(cut -f2 <<<"$plain" | sed -E 's/ +$//; s/^(─)+$/───/')
 
 # --- the list ----------------------------------------------------------------
 
@@ -253,18 +264,17 @@ T|2|2|$beta_tty|||||t2
 H||||||||
 T|7|7|$foxtrot_tty|||||t7
 H||||||||
-H||||||||
 T|3|3|$remote_tty|||||t3
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|/srv/work|t3
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|%11|t3
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|%12|t3
 H||||||||
-T|4|4|$plain_tty|||||t4
+T|8|8|$india_tty||$i_main_win|$i_main_pane|$dirs/i-main|t8
 H||||||||
+T|4|4|$plain_tty|||||t4
 H||||||||
 H||||box||||hbox
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|/srv/far|hbox
-H||||||||
 H||||||||
 H||||~||||h~
 A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|$dirs/g-main|h~"
@@ -272,8 +282,9 @@ assert_eq "every tab of every window, each agent under the tab showing its sessi
   "$want_keys" "$keys"
 
 # The whole screen, ages masked (they move with the clock): no row indented,
-# one blank row between the tabs of a window, two between groups, none before
-# the first.
+# one blank row between the tabs of a window, a rule between groups, none
+# before the first. india's one agent is on its tab's row, under the tab's
+# title, not the agent's window name (i-main).
 want_shown="▸ alpha-title
 🛑 N a-other +1  needs permission
 ▶ N a-main
@@ -289,23 +300,22 @@ echo-title
 beta-title
 
 foxtrot-title
-
-
+───
  ssh  remote-title
 🛑 N remote-title +1  which one?
 ▶ N remote-a
 🟢 N remote-b
 
+▶ N india-title
+
 plain-title
-
-
+───
  ssh  box
 ▶ N far-win
-
-
+───
 no tab
 ▶ N g-main +2"
-assert_eq "every row as drawn: no indent, a blank row between tabs, two between groups" \
+assert_eq "every row as drawn: no indent, a blank row between tabs, a rule between groups" \
   "$want_shown" "$(sed -E 's/ *[0-9]+[smhd] / N /' <<<"$shown")"
 
 assert_not_contains "a sidebar pane is never listed as a tab" "$shown" "agent-sidebar"
@@ -331,18 +341,50 @@ assert_contains "an agent row shows glyph, age, window and how many more agents 
 assert_contains "the age is dimmed" "$(AGENT_SIDEBAR_TAB='' agent-sidebar --rows | grep -F 'a-other' | head -1)" $'🛑 \033[38;5;244m 5m\033[0m a-other'
 # Hours past a day become days, so the age keeps to three cells.
 assert_contains "an age of a day or more is shown in days" "$shown" " 3d remote-b"
+# The rule is dimmed, as the age is, and runs past the pane's edge for fzf to
+# cut: no width is known here, and a short one would end mid-pane.
+rule=$(awk -F'\t' '$2 ~ /─/ { print $2; exit }' <<<"$rows")
+assert_contains "the rule between groups is dimmed" "$rule" $'\033[38;5;244m─'
+assert_eq "and runs past the pane's edge" "1" \
+  "$(strip <<<"$rule" | awk '{ print (gsub(/─/, "") >= 200) }')"
+
+# --- a tab with one agent is one row -------------------------------------------
+
+# The merged row is the tab's (its key is a T row, so it is marked and banded
+# as a tab), and goes where the agent is (the click case below).
+india_row=$(AGENT_SIDEBAR_TAB=8 agent-sidebar --rows | grep -F 'india-title')
+assert_eq "its own sidebar marks it, glyph and all" \
+  "▸ ▶ N india-title" "$(strip <<<"$india_row" | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
+assert_contains "and draws it on the band" "$india_row" $'\033[48;2;79;88;94m'
+# Bold re-opened after each reset inside it, or the dimmed age would end the
+# mark's bold before the title.
+assert_contains "and the title after the dimmed age is still bold" \
+  "$india_row" $'\033[1m india-title'
+# A second agent in that tab, in another directory: two rows, so the tab gets
+# its own row back and the agents go under it.
+mkdir -p "$dirs/i-two"
+tmux new-window -d -t india -n i-two -c "$dirs/i-two" "$IDLE"
+agent india:i-two busy 5
+rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
+assert_eq "a second agent splits it back into a tab row and its agents" "india-title
+▶ N i-two
+▶ N i-main" "$(agent-sidebar --rows | strip | awk -F'\t' '$1 ~ /^[TA]\|8\|/ { print $2 }' | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
+tmux kill-window -t india:i-two
+rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
 
 # --- the window this sidebar is in comes first -----------------------------------
 
 # Tab 4 is in the second WezTerm window: from there, that window's group is at
-# the top, and the first window follows two blank rows later, its tabs in their
-# own order. The hosts and "no tab" keep their place after the windows.
-# Shared snapshot, so this reads the same build as above.
+# the top, and the first window follows a rule later, its tabs in their own
+# order. The hosts and "no tab" keep their place after the windows.
 tabs_from() { # <tab> — the tab and heading rows of the list, in order
-  AGENT_SIDEBAR_TAB=$1 agent-sidebar --rows | strip | awk -F'\t' '$1 ~ /^T/ || ($1 ~ /^H/ && $2 != "")' | cut -f2 | sed -E 's/ +$//'
+  AGENT_SIDEBAR_TAB=$1 agent-sidebar --rows | strip |
+    awk -F'\t' '$1 ~ /^T/ || ($1 ~ /^H/ && $2 != "" && $2 !~ /^─/)' | cut -f2 |
+    sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /'
 }
 assert_eq "the WezTerm window this sidebar is in is listed first" \
   " ssh  remote-title
+▶ N india-title
 ▸ plain-title
 alpha-title
 delta-title
@@ -351,12 +393,11 @@ beta-title
 foxtrot-title
  ssh  box
 no tab" "$(tabs_from 4)"
-assert_eq "and is spaced from the next by two blank rows, as any group is" \
+assert_eq "and is set off from the next by a rule, as any group is" \
   "T|4|4|$plain_tty|||||t4
 H||||||||
-H||||||||
 T|1|1|$alpha_tty|||||t1" \
-  "$(AGENT_SIDEBAR_TAB=4 agent-sidebar --rows | strip | cut -f1 | grep -A3 '^T|4|')"
+  "$(AGENT_SIDEBAR_TAB=4 agent-sidebar --rows | strip | cut -f1 | grep -A2 '^T|4|')"
 # A sidebar whose tab is not in the list (its tab could not be read) has no
 # window to put first: every group keeps the shared order, nothing is marked.
 assert_eq "a sidebar whose tab is not listed keeps the shared order" \
@@ -366,6 +407,7 @@ echo-title
 beta-title
 foxtrot-title
  ssh  remote-title
+▶ N india-title
 plain-title
  ssh  box
 no tab" "$(tabs_from 99)"
@@ -421,8 +463,8 @@ remote_shown() {
   rm -f "$snap"
   agent-sidebar --rows | strip | cut -f2 | sed -E 's/ *[0-9]+[smhd] / N /'
 }
-# The rows under a heading or tab, up to the next blank row.
-under() { awk -v h="$1" '$0 == h { on = 1; next } on && $0 == "" { exit } on' <<<"$2"; }
+# The rows under a heading or tab, up to the next blank row or rule.
+under() { awk -v h="$1" '$0 == h { on = 1; next } on && ($0 == "" || $0 ~ /^─/) { exit } on' <<<"$2"; }
 box_all="🛑 N remote-title +1  which one?
 ▶ N far-win
 ▶ N remote-a
@@ -516,7 +558,8 @@ out=$(agent-sidebar --go "$(grep "^T|2|" <<<"$keys")")
 wez=$(cat "$work/wez.log")
 assert_contains "a tab row raises that tab" "$wez" "activate-tab --tab-id 2"
 assert_contains "and focuses its pane, leaving the sidebar" "$wez" "activate-pane --pane-id 2"
-assert_eq "and clears a refusal left in the header" "change-header()" "$out"
+# The footer, not the header: the header holds the keys, and must keep them.
+assert_eq "and clears a refusal left in the footer" "change-footer()" "$out"
 
 : >"$work/wez.log"
 agent-sidebar --go "$(grep -F "|$a_other_pane|" <<<"$keys")" >/dev/null
@@ -524,6 +567,15 @@ assert_eq "an agent row brings its own tmux window forward" \
   "$a_other_win" "$(tmux display-message -p -t alpha: '#{window_id}')"
 assert_contains "and raises the tab showing its session" "$(cat "$work/wez.log")" "activate-tab --tab-id 1"
 tmux select-window -t alpha:a-main
+
+# india's one row stands for its agent as well as its tab: a click goes to the
+# agent's window, not to whatever window the session was showing.
+: >"$work/wez.log"
+agent-sidebar --go "$(grep "^T|8|" <<<"$keys")" >/dev/null
+assert_eq "a tab merged with its one agent brings the agent's window forward" \
+  "$i_main_win" "$(tmux display-message -p -t india: '#{window_id}')"
+assert_contains "and raises its tab" "$(cat "$work/wez.log")" "activate-tab --tab-id 8"
+tmux select-window -t india:i-shell
 
 # Tab 4 is in the other WezTerm window. activate-tab alone switches tabs inside
 # that window without raising it; the user var written to its tty is what makes
@@ -568,6 +620,14 @@ showing() {
   return 1
 }
 assert_status "the sidebar draws the list" 0 wait_until 10 showing "beta-title"
+
+# The keys for the sidebar and the tabs it lists, at the top and off the list (a
+# header, not a row: nothing to click, and it stays put while the list
+# scrolls), then one blank line, then the first row.
+assert_eq "the keys head the sidebar, a blank line under them" \
+  "⌘b hide · C-q w switch session
+
+▸ alpha-title" "$(tmux capture-pane -p -t side | head -3 | sed -E 's/^ +//; s/ +$//')"
 
 # No empty screen line but the blank heading rows: a tab's agent is drawn on
 # the line right under the tab (delta's tab and its newest agent are next to
