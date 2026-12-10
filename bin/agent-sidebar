@@ -11,7 +11,7 @@
 #   agent-sidebar --tick          fzf every REFRESH: reload, or end fzf once the
 #                                 script changed
 #   agent-sidebar --rows [key]    what --tick reloads with: the list, marked for this
-#                                 tab, the block of the cursor's key on grey
+#                                 tab, its block on grey but for the key's row
 #   agent-sidebar --band [key]    --rows on the rows this sidebar shows, no rebuild
 #   agent-sidebar --focus <key>   fzf on every cursor move: redraw for that key
 #   agent-sidebar --unband        `/`: draw with no band while the filter is open
@@ -672,8 +672,8 @@ while :; do
   # No --gap: an empty line after every row turned the blank row between tabs
   # into three, and a tab and its agents read as apart. The blank heading rows
   # (build_rows) are the only spacing, so it falls only between groups.
-  # The cursor's row is lit across its whole width (--highlight-line, bg+)
-  # inside the band render draws for its block (focus). The gutter is a space:
+  # The cursor's row is lit across its whole width (--highlight-line, bg+);
+  # render leaves it out of this tab's band (focus). The gutter is a space:
   # fzf draws it as a column of ▌ down every row by default, which read as a
   # stray white line. --ellipsis='' because the band rows are padded past the
   # edge, and the cut would otherwise end each in "··".

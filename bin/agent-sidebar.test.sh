@@ -229,7 +229,8 @@ strip() { sed $'s/\033\\[[0-9;]*m//g'; }
 rows=$(agent-sidebar --rows)
 plain=$(strip <<<"$rows")
 keys=$(cut -f1 <<<"$plain")
-# Padding the band carries past the edge is not part of what is shown.
+# Padding the band carries past the edge is not part of what is shown. The
+# band itself is asserted only under "this tab's block on grey" below.
 shown=$(cut -f2 <<<"$plain" | sed -E 's/ +$//')
 
 # --- the list ----------------------------------------------------------------
@@ -476,8 +477,8 @@ started=$(date -r "$bin/agent-sidebar" +%s)
 assert_eq "and ends fzf once the script has changed since" \
   "become(true)" "$(AGENT_SIDEBAR_STAMP=$((started - 1)) agent-sidebar --tick)"
 # Tracked by key across the rebuild (the pane case "an agent appearing above"
-# shows it holds), and for that key, so its block stays grey.
-assert_eq "while the script is unchanged, a tick reloads, tracking the cursor's row and drawing its band" \
+# shows it holds), and drawn for that key, whose row is left out of the band.
+assert_eq "while the script is unchanged, a tick reloads, tracking the cursor's row and drawing for it" \
   "track-current+reload-sync($bin/agent-sidebar --rows {1})" \
   "$(AGENT_SIDEBAR_STAMP=$started agent-sidebar --tick)"
 
@@ -501,6 +502,10 @@ assert_eq "with the cursor elsewhere, this tab's whole block is on grey" \
 assert_eq "wherever else: under a heading, the same rows" "$alpha_block" \
   "$(agent-sidebar --rows "$(grep '|hbox$' <<<"$keys" | tail -1)" | grey_rows)"
 assert_eq "and with no cursor at all" "$alpha_block" "$(agent-sidebar --rows | grey_rows)"
+assert_eq "a sidebar with no tab of its own greys nothing" "" \
+  "$(AGENT_SIDEBAR_TAB='' agent-sidebar --rows "$d_new_key" | grey_rows)"
+assert_eq "nor does one whose tab is not listed" "" \
+  "$(AGENT_SIDEBAR_TAB=99 agent-sidebar --rows "$d_new_key" | grey_rows)"
 assert_eq "the grey runs past the pane's edge, for fzf to cut" "1" \
   "$(grep -F 'alpha-title' <<<"$banded" | strip | cut -f2 | awk '{ print (length($0) >= 200) }')"
 assert_contains "and survives the reset after the dimmed age" \
@@ -570,6 +575,12 @@ assert_eq "a move between rows of other blocks redraws nothing" "" \
 assert_eq "a move into this tab's block redraws" "$redraw" "$(agent-sidebar --focus "$a_other_key")"
 assert_eq "so does a move inside it" "$redraw" "$(agent-sidebar --focus "$(grep '^T|1|' <<<"$keys")")"
 assert_eq "and a move out of it" "$redraw" "$(agent-sidebar --focus "$d_new_key")"
+# A sidebar with no tab of its own has no block to redraw for: after its first
+# draw, no move asks for another.
+: >"$AGENT_SIDEBAR_FOCUS"
+assert_eq "with no tab of its own, the first focus draws" "$redraw" \
+  "$(AGENT_SIDEBAR_TAB='' agent-sidebar --focus "$d_new_key")"
+assert_eq "and no move after it redraws" "" "$(AGENT_SIDEBAR_TAB='' agent-sidebar --focus "$a_other_key")"
 # While the filter is open, no redraw: each letter typed moves the focus, and
 # a redraw made fzf match the query again under an enter typed right after.
 # In the order a person goes: `/`, a move while typing, then leaving on that
@@ -836,18 +847,26 @@ delta_shows() { [ "$(tmux display-message -p -t delta: '#{window_name}')" = "$1"
 assert_status "and enter still goes to that agent" 0 wait_until 5 delta_shows d-new
 tmux set-option -p -t "$(pane_of delta:d-new)" @claude_state stalled
 
+tmux kill-session -t band
+
 # The filter, in a real fzf: `/` must take the grey off the screen, and esc
 # must bring it back. That return runs through a transform nested in the
 # transform esc is bound to, which only a running fzf can show it executes.
+# A session of its own with a refresh (57) far past the waits: in the band
+# pane (2) the next tick took the grey off anyway, so `/` drawing it straight
+# back (--unband run before show-input) passed unseen.
+tmux new-session -d -s filt -x 60 -y 80 \
+  "env PATH='$PATH' TMPDIR='$TMPDIR' WEZTERM_PANE=10 AGENT_SIDEBAR_REFRESH=57 agent-sidebar"
 # shellcheck disable=SC2329 # invoked by name through wait_until
-grey_any() { grep -qF "$band" <<<"$(band_screen)"; }
+grey_any() { grep -qF "$band" <<<"$(tmux capture-pane -p -e -t filt)"; }
 # shellcheck disable=SC2329 # invoked by name through wait_until
 grey_none() { ! grey_any; }
-tmux send-keys -t band / x
+assert_status "fixture: the sidebar draws this tab's band" 0 wait_until 10 grey_any
+tmux send-keys -t filt / x
 assert_status "opening the filter takes the band off" 0 wait_until 5 grey_none
-tmux send-keys -t band Escape
-assert_status "and leaving it puts a band back" 0 wait_until 5 grey_any
-tmux kill-session -t band
+tmux send-keys -t filt Escape
+assert_status "and leaving it puts the band back" 0 wait_until 5 grey_any
+tmux kill-session -t filt
 
 # --- the edge of the view: j/k move the cursor, the wheel the screen ----------
 
