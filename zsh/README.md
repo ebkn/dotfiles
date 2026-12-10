@@ -223,7 +223,7 @@ or gets the flag on its own line here, with the reason.
 | `rm.test.zsh`, `fd.test.zsh` | the two `alias.zsh` wrappers |
 | `git-worktree.test.zsh` | `gw()` and `gdmerged()` — see [git.md](git.md) |
 | `update.test.zsh` | which releases and uptimes `update-all`'s warning speaks on, that `update-all` still ends with it, the order of its lazy.nvim and Go steps, the guard on its restore, the list of failed pin steps, that npm runs with install scripts off, and that the Go install leaves `tailscale.com` out on WSL only (`update-all::is_wsl`) |
-| `plugin.test.zsh` | that every plugin and zinit carry a commit pin, no ice has `depth`, and zinit is held at its pin |
+| `plugin.test.zsh` | that every plugin and zinit carry a commit pin, no ice has `depth`, and zinit is held at its pin; and that no ice makes zinit `cd` the shell (`atload`/`atinit` carry `nocd`, no `multisrc`) |
 
 After changing shell config, verify with a new shell session or
 `source ~/.zshrc`. Startup profiling can be enabled by uncommenting the `zprof`
@@ -319,3 +319,12 @@ zinit's. `depth` fails on any line that is not a comment.
 Confirmed red against the unpinned `plugin.zsh` and `update.zsh`, against a
 start that skips the HEAD comparison (git is run while pinned), and against one
 that always fetches.
+
+The `nocd` and `multisrc` checks are not about pins. zinit runs those ices
+from inside the plugin's directory, and a tmux split taken in that instant
+opens there (`#{pane_current_path}` is the shell's cwd). They read
+`plugin.zsh` as text, because `wait` defers loading to zle, where a script
+cannot follow it. A zinit bump that adds another place where zinit `cd`s goes
+unnoticed; the comment above the checks lists the ones it knows about.
+Confirmed red against a `\`-continued ice without `nocd` and an inline
+`zi … for` whose only `nocd` is in a comment.

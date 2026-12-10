@@ -1,5 +1,6 @@
 #!/usr/bin/env zsh
-# Unit tests for the supply-chain pins in zsh/plugin.zsh.
+# Unit tests for the supply-chain pins in zsh/plugin.zsh, and for the rule
+# that no ice there makes zinit cd the shell (see the nocd checks below).
 #
 # Every plugin and zinit itself run inside every shell with the user's keys and
 # tokens in reach, so each is pinned to a commit and moves only when its SHA in
