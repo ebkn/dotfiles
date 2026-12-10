@@ -234,11 +234,17 @@ local function add_sidebar(tab)
   main:activate()
 end
 
-local function close_pane(mux_window, pane)
-  local gui = mux_window:gui_window()
-  if gui then
-    gui:perform_action(act.CloseCurrentPane { confirm = false }, pane)
-  end
+-- Closes exactly this pane, by id. Not CloseCurrentPane through
+-- perform_action: that closes the window's *focused* pane whatever pane it is
+-- handed, so turning the sidebar off (one call per tab) closed the tmux pane
+-- of the focused tab again and again, tab after tab, detaching their sessions.
+-- --no-auto-start: should the GUI socket not be found, fail rather than
+-- start a mux server of its own.
+local function close_pane(pane)
+  wezterm.background_child_process({
+    wezterm.executable_dir .. '/wezterm', 'cli', '--no-auto-start',
+    'kill-pane', '--pane-id', tostring(pane:pane_id()),
+  })
 end
 
 local function toggle_sidebar()
@@ -251,7 +257,7 @@ local function toggle_sidebar()
       else
         local side = sidebar_of(tab)
         if side then
-          close_pane(mux_window, side)
+          close_pane(side)
         end
       end
     end
@@ -312,7 +318,7 @@ local function maintain_sidebars(window)
   for _, tab in ipairs(mux_window:tabs()) do
     local side = sidebar_of(tab)
     if side and #tab:panes() == 1 then
-      close_pane(mux_window, side)
+      close_pane(side)
     elseif sidebar_on() and not side then
       add_sidebar(tab)
     end
