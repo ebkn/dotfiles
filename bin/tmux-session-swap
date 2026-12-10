@@ -84,9 +84,9 @@ arm() {
 
 # open_chooser <client_tty> <pane> -- the one place the chooser is opened, by
 # `w` and again after a kill. The template names this script by $0, the copy
-# that is running. Unlike confirm_kill's '$0' it is not quoted for the shell:
-# the template's own quoting already breaks on a ' (see bin/tmux-session-swap.md),
-# and the script lives under ~/.local/bin.
+# that is running. $0 is not quoted for the shell: the template's own quoting
+# already breaks on a ' (see "The binding survives tmux's parser" in
+# bin/tmux-session-swap.md), and the script lives under ~/.local/bin.
 open_chooser() {
   arm "$1"
   # -K '': no shortcut keys. tmux gives each row a key (0-9, then letters)

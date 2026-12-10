@@ -105,9 +105,9 @@ chooser is reopened for, rather than being spliced into the prompt's command.
 That command is parsed by tmux, which expands `$` and formats inside double
 quotes, and then by a shell, and a session name may hold anything either one
 acts on. That makes `kill` safe for any name `go` receives, but not every name
-gets that far: the chooser's template, built by `open_chooser` as
-`run-shell '<script> go "%%"'`, already breaks on a `'` and expands a `$`. Such a session is reached neither by
-the swap nor by `x`. The tree closes and nothing happens.
+gets that far: the chooser's own template breaks on some (see "The binding
+survives tmux's parser"), and such a session is reached by `x` no more than by
+the swap.
 
 `go` asks with `command-prompt -1 -b`. Without `-b` the CLI waits for the answer,
 and while it waits, the `run-shell` in choose-tree's template that started `go`
@@ -137,6 +137,12 @@ one quoting level down, where `bin/tmux-session-swap.test.sh` exercises it: its
 `bin/tmux-conf.test.sh` asserts the `list-keys` readback of the binding,
 because losing the tty or the pane is silent: `open` exits doing nothing, and
 so does `w`. The config loads without an error either way.
+
+**The template does not survive every session name.** `open_chooser` builds it
+as `run-shell '<script> go "%%"'`: a `'` in the name ends tmux's quoting, and a
+`$` is expanded by the shell inside the double quotes. Such a session cannot
+be reached by the swap: the tree closes and nothing happens. `$0` is left
+unquoted for the same reason, as quoting it would not make such a name pass.
 
 ## Testing (`tmux-session-swap.test.sh`)
 
