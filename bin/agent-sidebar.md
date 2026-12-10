@@ -160,8 +160,8 @@ and nothing else.
 Consequences worth knowing:
 
 - **Each tab's sidebar is its own process**, so moving between tabs does not
-  carry the cursor. It does not need to: each sidebar starts on, and marks
-  (`▸`), the tab it is in.
+  carry the scroll position. It does not need to: each sidebar starts with,
+  and marks (`▸`), the tab it is in.
 - **A sidebar pane is recognised by its title (`agent-sidebar`) or its
   `agent_sidebar` user var**, both set by the script on start, and in the gap
   before that by the pane id wezterm.lua recorded at split time. Without that

@@ -598,7 +598,7 @@ if [ -z "$target" ]; then
   if [ -z "$list" ]; then
     msg "no Claude agents running"
   elif [ -n "$remote_blocked" ]; then
-    msg "the blocked agent is remote — the agent sidebar (SUPER+b) shows it"
+    msg "the blocked agent is remote — the agent sidebar lists it (SUPER+b if hidden)"
   else
     msg "nothing is waiting on you"
   fi

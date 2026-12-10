@@ -2,8 +2,8 @@
 
 Answer a blocked Claude Code agent without leaving the tab you are in. Reached
 from [tmux-agents](tmux-agents.md) `--answer-first` (`prefix + A`), which picks
-the agent blocked longest; going to an agent's own tab is the
-[sidebar](agent-sidebar.md)'s `enter`.
+the agent blocked longest; going to an agent's own tab is a click in the
+[sidebar](agent-sidebar.md).
 
 It shows that agent's window in a popup on the current tab, so a permission
 prompt or an `AskUserQuestion` can be answered in place.

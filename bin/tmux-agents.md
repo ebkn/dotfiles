@@ -10,7 +10,7 @@ Every Claude Code agent by state, in three modes:
 
 Run with no mode it is a usage error. It used to be the `prefix + a` picker, an
 fzf popup to jump to an agent or answer it; the sidebar replaced it, since it
-lists the same rows all the time and goes to a row on `enter`.
+lists the same rows all the time and goes to a row on a click.
 
 Rows come from the pane user options that `root/.claude/hooks/agent-state.sh`
 publishes (`@claude_state`, `@claude_since`, `@claude_note`, `@claude_agents`,
