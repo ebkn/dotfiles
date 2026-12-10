@@ -388,14 +388,18 @@ fi
 
 # Every focus and resize key still acts outside a popup. Each now sits inside
 # the popup guard's else block, so a brace or quote lost in one of them would
-# only show as a key that does nothing. In a plain session the corner pane has
-# a neighbour right and below, and focus wraps, so each focus key moves off it
-# and each resize key changes the layout.
-corner=$(tmux -L "$socket" new-session -d -P -F '#{pane_id}' -s local_panes -x 100 -y 30 "$probe_cmd")
-tmux -L "$socket" split-window -h -t "$corner" "$probe_cmd"
-tmux -L "$socket" split-window -v -t "$corner" "$probe_cmd"
+# only show as a key that does nothing. Four panes tiled make a 2x2 grid, so
+# every pane has a neighbour on two sides and an edge on the other two.
+tl=$(tmux -L "$socket" new-session -d -P -F '#{pane_id}' -s local_panes -x 100 -y 30 "$probe_cmd")
+for _ in 1 2 3; do tmux -L "$socket" split-window -t "$tl" "$probe_cmd"; done
 tmux -L "$socket" switch-client -t '=local_panes'
 local_state() { tmux -L "$socket" display-message -p -t local_panes: '#{pane_id} #{window_layout}'; }
+active_pane() { tmux -L "$socket" display-message -p -t local_panes: '#{pane_id}'; }
+# The pane in the given corner of the grid, as "<top|bottom> <left|right>".
+grid_pane() {
+  tmux -L "$socket" list-panes -t local_panes: -F "#{pane_at_$1}#{pane_at_$2} #{pane_id}" |
+    awk '$1 == "11" { print $2; exit }'
+}
 state_moves() {
   local _
   for _ in $(seq 100); do
@@ -404,8 +408,44 @@ state_moves() {
   done
   return 1
 }
+active_is() {
+  local _
+  for _ in $(seq 100); do
+    [ "$(active_pane)" = "$1" ] && return 0
+    sleep 0.05
+  done
+  return 1
+}
+tmux -L "$socket" select-layout -t local_panes: tiled >/dev/null
+tl=$(grid_pane top left)
+tr=$(grid_pane top right)
+bl=$(grid_pane bottom left)
+br=$(grid_pane bottom right)
+
+# Focus does not wrap: at the window's edge the key does nothing, rather than
+# jumping to the far side. "Nothing happened" cannot be waited for, so each
+# edge key is followed by a key along the other axis, from a side that has a
+# neighbour: it moves either way, and where it lands tells whether the first
+# key wrapped. E.g. from top-left, h then j lands bottom-left; had h wrapped to
+# top-right, j would land bottom-right.
+for c in "h $tl j $bl" "k $tl l $tr" "j $br h $bl" "l $br k $tr"; do
+  read -r edge_key start probe_key want <<<"$c"
+  tmux -L "$socket" select-pane -t "$start"
+  $outer send-keys C-q "$edge_key" C-q "$probe_key"
+  if [ -n "$want" ] && active_is "$want"; then
+    pass "prefix + $edge_key at the window's edge stays put"
+  else
+    fail "prefix + $edge_key at the window's edge stays put" "active: $(active_pane), want $want"
+  fi
+done
+
+# h and k start bottom-right, the rest top-left: each from a pane with a
+# neighbour on its side.
 for k in h j k l H J K L; do
-  tmux -L "$socket" select-pane -t "$corner"
+  case $k in
+    h | k) tmux -L "$socket" select-pane -t "$br" ;;
+    *) tmux -L "$socket" select-pane -t "$tl" ;;
+  esac
   tmux -L "$socket" select-layout -t local_panes: tiled >/dev/null
   before=$(local_state)
   $outer send-keys C-q "$k"
@@ -527,17 +567,24 @@ fi
 # in a popup-named session holding three panes -- made from the CLI, since the
 # keys under test cannot -- so every refusal has something it could have done:
 # a split adds a third pane, a focus key moves the active one, a resize changes
-# the layout, q asks to kill.
+# the layout, q asks to kill. The panes are top-left, below it, and right, full
+# height. Focus stops at the window's edge, so each focus key starts from a
+# pane with a neighbour on its side, or an unguarded one would also leave the
+# state alone.
 popup_pane=$(tmux -L "$socket" new-session -d -P -F '#{pane_id}' -s _popup_panes -x 100 -y 30 "$probe_cmd")
-tmux -L "$socket" split-window -h -t "$popup_pane" "$probe_cmd"
-tmux -L "$socket" split-window -v -t "$popup_pane" "$probe_cmd"
-tmux -L "$socket" select-pane -t "$popup_pane"
+popup_right=$(tmux -L "$socket" split-window -h -P -F '#{pane_id}' -t "$popup_pane" "$probe_cmd")
+popup_below=$(tmux -L "$socket" split-window -v -P -F '#{pane_id}' -t "$popup_pane" "$probe_cmd")
 tmux -L "$socket" switch-client -t '=_popup_panes'
 popup_state() {
   tmux -L "$socket" display-message -p -t _popup_panes: '#{window_panes} #{pane_id} #{window_layout}'
 }
 refusal='no panes in a popup'
 for k in v s h j k l H J K L q; do
+  case $k in
+    h) tmux -L "$socket" select-pane -t "$popup_right" ;;
+    k) tmux -L "$socket" select-pane -t "$popup_below" ;;
+    *) tmux -L "$socket" select-pane -t "$popup_pane" ;;
+  esac
   before=$(popup_state)
   $outer send-keys C-q "$k"
   if screen_has "$refusal" && [ "$(popup_state)" = "$before" ] && screen_lacks 'kill-pane?'; then
