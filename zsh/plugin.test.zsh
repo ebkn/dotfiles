@@ -67,10 +67,21 @@ check 'depth appears in neither plugin.zsh nor update.zsh' \
 # cd's there and back. A tmux split that reads #{pane_current_path} in that
 # moment opens in ~/.zinit/plugins/<plugin> -- and with `wait`, the moment is
 # right after a fresh pane's first prompt, when a second split is likeliest.
-# `nocd` keeps the shell where it is. (multisrc cd's even with nocd: avoid it.)
-check 'every atload/atinit ice also has nocd, and none uses multisrc' \
+# `nocd` keeps the shell where it is.
+#
+# Read as text, not run: `wait` defers loading to zle, out of reach of a
+# script. So it holds for any way of writing an ice (inline, `for`, `zi`) by
+# looking at every non-comment line, with `\` continuations joined and trailing
+# comments dropped, and wants `nocd` as a word of its own. The cd sites are in
+# zinit.zsh at the pinned commit (atinit, multisrc, atload); a bump of
+# _zinit_pin that adds another is not something this can see.
+statements=$(awk '/^[[:space:]]*#/ { next } { sub(/[[:space:]]#.*/, "") }
+  /\\$/ { sub(/\\$/, ""); buf = buf $0 " "; next } { print buf $0; buf = "" }' $PLUGIN)
+check 'every atload/atinit ice also has nocd' \
   '' \
-  "$(grep -nE '^[[:space:]]*zinit ice .*(atload|atinit)' $PLUGIN | grep -v nocd; grep -n 'multisrc' $PLUGIN)"
+  "$(grep -E 'atload|atinit' <<<$statements | grep -vE '(^|[[:space:]])nocd([[:space:]]|$)')"
+# multisrc cd's even with nocd, so it has no safe form.
+check 'no plugin uses multisrc' '' "$(grep 'multisrc' <<<$statements)"
 
 # --- zinit's own pin, run for real ------------------------------------------
 
