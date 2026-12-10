@@ -661,7 +661,8 @@ logged() {
 # before and after does.
 # Found by its arguments, which name this suite's linked script: the pane's
 # pid is tmux's shell, not the script's, and other suites run their own fzf in
-# the same container. Its refresh tells two sidebars of this suite apart.
+# the same container. Its refresh tells this suite's sidebars apart: each runs
+# with one of its own (60, 2, 58, 1).
 fzf_pid() { # [refresh]
   ps -A -o pid= -o args= | awk -v me="every(${1:-60}):transform($bin/agent-sidebar --tick)" '$2 == "fzf" && index($0, me) { print $1 }'
 }

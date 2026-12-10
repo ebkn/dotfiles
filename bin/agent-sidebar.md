@@ -379,18 +379,26 @@ is bound to, which only a running fzf shows it executes. The filter's
 no-redraw rule is also checked headless (`--focus`
 with the input shown, `--unband`, and `--esc` ending in `--focus {1}`). The
 mouse wheel is not driven: a wheel report written into a pane with
-`send-keys -l` reached fzf as nothing. The band pane only checks that the
-running fzf has the wheel bound to `offset-up`/`offset-down` and
-`--scroll-off=0`, read from its arguments.
+`send-keys -l` reached fzf as nothing.
 
-The last section runs a second sidebar and puts a newer file behind the same
+The view's edge has a section of its own, in a pane too short for the list
+(`edge`, ten lines: the hint and nine rows). `--scroll-off=0` is checked by
+behaviour: `j` walks the cursor to the last row on screen and the first row
+must still be shown, which any margin above 0 would have scrolled away
+(confirmed with 3). The wheel binding alone is read off the running fzf's
+arguments, `scroll-up:offset-up` and `scroll-down:offset-down` one assertion
+each, so how the `--bind` is spelt does not matter.
+
+Each sidebar the suite runs has a refresh of its own (60, 2, 58, 1), which is
+what `fzf_pid` tells their fzf processes apart by.
+
+The last section runs another sidebar and puts a newer file behind the same
 symlink. That copy's hint is edited, so what comes up can be told to be the new
 script: a mere new fzf would also come from the old loop restarting it, which
 is what dropping the `exec` does (confirmed: two cases fail). It checks the pane
-is not dead and that the new fzf then stays. Its refresh of 1, against the first
-sidebar's 60, is what `fzf_pid` tells their fzf processes apart by: change either
-and it matches both. The section must stay last, since it leaves the symlink on
-the copy.
+is not dead and that the new fzf then stays; its refresh is 1, and a second
+sidebar with the same refresh would make `fzf_pid` match both. The section must
+stay last, since it leaves the symlink on the copy.
 
 The lock cases age the lock past ten ticks while the snapshot is not, which is
 the case a lock judged by the snapshot's age never reaped.
