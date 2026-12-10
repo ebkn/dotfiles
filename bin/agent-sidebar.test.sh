@@ -509,9 +509,10 @@ assert_eq "the no-tab heading is a block too" \
 
 # --band draws from the snapshot as it is: it runs on every cursor move, and a
 # rebuild there would cost a wezterm, tmux and agent read per keystroke. A
-# crafted, stale snapshot shows both that nothing is rebuilt and the repeated
-# key: two agents of one tab in one state share a key, and only the first is
-# left plain for the cursor (the second then shows the band, not bg+).
+# crafted, stale snapshot shows both that nothing is rebuilt and what a
+# repeated key does: only the first row is left plain for the cursor (the
+# second then shows the band, not bg+). Real keys no longer repeat in practice
+# (they end in the agent's directory or pane); this one is made to.
 cp "$snap" "$snap.real"
 TAB=$'\t'
 printf '%s\n' 0 \
@@ -536,12 +537,15 @@ assert_eq "the next row redraws again" \
   "reload-sync($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$(grep '^T|5|' <<<"$keys")")"
 # While the filter is open, no redraw: each letter typed moves the focus, and
 # a redraw made fzf match the query again under an enter typed right after.
-assert_eq "with the filter open, a cursor move redraws nothing" "" \
-  "$(FZF_INPUT_STATE=enabled agent-sidebar --focus "$d_new_key")"
+# In the order a person goes: `/`, a move while typing, then leaving on that
+# same row. The move must not be remembered, or leaving would find its key
+# already drawn and leave the band off.
 assert_eq "opening the filter draws the list with no band" \
   "reload-sync($bin/agent-sidebar --band)" "$(agent-sidebar --unband)"
-assert_eq "and forgets the key, so the first focus after it redraws" \
-  "reload-sync($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$(grep '^T|5|' <<<"$keys")")"
+assert_eq "with the filter open, a cursor move redraws nothing" "" \
+  "$(FZF_INPUT_STATE=enabled agent-sidebar --focus "$d_new_key")"
+assert_eq "and leaving on that row redraws, the move not remembered" \
+  "reload-sync($bin/agent-sidebar --band {1})" "$(agent-sidebar --focus "$d_new_key")"
 assert_contains "leaving the filter redraws the band too" "$(FZF_INPUT_STATE=enabled agent-sidebar --esc)" \
   "+transform($bin/agent-sidebar --focus {1})"
 unset AGENT_SIDEBAR_FOCUS
@@ -792,6 +796,19 @@ tmux send-keys -t band Enter
 # shellcheck disable=SC2329 # invoked by name through wait_until
 delta_shows() { [ "$(tmux display-message -p -t delta: '#{window_name}')" = "$1" ]; }
 assert_status "and enter still goes to that agent" 0 wait_until 5 delta_shows d-new
+tmux set-option -p -t "$(pane_of delta:d-new)" @claude_state stalled
+
+# The filter, in a real fzf: `/` must take the grey off the screen, and esc
+# must bring it back. That return runs through a transform nested in the
+# transform esc is bound to, which only a running fzf can show it executes.
+# shellcheck disable=SC2329 # invoked by name through wait_until
+grey_any() { [ -n "$(band_screen | grep -F "$band")" ]; }
+# shellcheck disable=SC2329 # invoked by name through wait_until
+grey_none() { ! grey_any; }
+tmux send-keys -t band / x
+assert_status "opening the filter takes the band off" 0 wait_until 5 grey_none
+tmux send-keys -t band Escape
+assert_status "and leaving it puts a band back" 0 wait_until 5 grey_any
 tmux kill-session -t band
 
 # --- a changed script restarts a running sidebar -----------------------------

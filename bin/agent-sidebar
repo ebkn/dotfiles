@@ -370,8 +370,8 @@ render() {
         d = "\033[1m▸ " d "\033[0m"
       }
       # The cursor row itself is left plain, for fzf to light in bg+: a band
-      # in its text would cover that. Keys can repeat (two remote agents in
-      # one state share one), so only the first match is left out.
+      # in its text would cover that. Should a key ever repeat in a block,
+      # only its first row is left out.
       if (key == cur && !skipped) { skipped = 1 }
       else if (band != "" && block == band) {
         gsub(/\033\[0m/, "\033[0m" bg, d)
