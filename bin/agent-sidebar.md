@@ -309,10 +309,11 @@ The footer refuses what is left, in under 40 cells because fzf cuts a longer
 line without a sign (the old message lost its useful half that way):
 
 - `no tab found for this agent`: a remote agent no local ssh pane is matched to
-  ([below](#remote-agents-sit-under-the-ssh-tab-showing-their-session)). Its
-  name is dimmed in the list, so the row says so before the click;
-- `open outside this WezTerm`: the session's only client is in some other
-  terminal, and a tab would be a second client on it;
+  ([below](#remote-agents-sit-under-the-ssh-tab-showing-their-session)), whose
+  name is dimmed in the list so the row says so before the click; or any agent
+  with no tab whose pane has ended since the last refresh;
+- `open outside this WezTerm`: the session has clients, none of them in a tab
+  of this WezTerm, and a tab would be one more client on it;
 - `could not open a tab`: the spawn failed.
 
 **The click that focuses a window also counts.** wezterm.lua sets
@@ -339,8 +340,9 @@ The match needs an agent in the window in view. A tab whose remote window has
 none, or whose window name two remote sessions share, matches nothing rather
 than guessing, and its session's agents stay under a `ssh host` heading with
 those of sessions no tab shows. Those are matched the same way against every
-local ssh pane on that host, detached sessions included, and a click opens a
-tab on the one that matches. One that matches none is refused. It used to raise
+local ssh pane on that host, detached sessions included. A click raises the tab
+showing the matched pane's session, or opens one if that session is detached.
+An agent matched to no pane is refused. It used to raise
 the first local pane connected to the host, which was a tab showing something
 else or, when that pane's own session was detached, a refusal with tabs to the
 host open. The cost: an agent whose session a tab does show, in a window with
@@ -349,8 +351,10 @@ no agent, is refused too.
 It can still be wrong. Only windows holding an agent are seen, so a tab whose
 window in view has no agent is matched to another session that does have one
 in a window of the same name: likely with names tmux gives on its own (`zsh`,
-`nvim`). Two ssh tabs showing one session both list its agents, and in a local
-session with several ssh panes only the first one's title is read.
+`nvim`). Two ssh tabs showing one session both list its agents. In a local
+session with several ssh panes only the first one's title decides which agents
+are listed under the tab; the others are matched only for the rows under the
+`ssh host` heading.
 
 ## A changed script restarts every sidebar
 

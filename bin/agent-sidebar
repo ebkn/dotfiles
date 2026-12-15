@@ -232,8 +232,9 @@ build_rows() {
           # are ordered it is the least read thing on them.
           + "\t" + $a[1]
           + " " + dim($a[2] | short_age | lpad3) + " "
-          # A row with no tmux pane is a remote agent nothing here shows: a
-          # click goes nowhere, so the name is dimmed to say so beforehand.
+          # A row with no tmux pane is a remote agent matched to no pane here
+          # (a tab may still show it: shown_by does not guess). A click goes
+          # nowhere, so the name is dimmed to say so beforehand.
           + (if $tpane == "" then dim($name) else $name end)
           + (if $more > 0 then " +" + ($more | tostring) else "" end)
           + (if $a[8] != "" then "  " + dim($a[8]) else "" end);
@@ -295,8 +296,9 @@ build_rows() {
     # the local ssh pane showing their session, whose own session is usually
     # detached (its tab was closed, the connection lives on): go opens a tab
     # on it. With no such pane the row has no tmux pane and go refuses it:
-    # another pane on the same host shows some other session, and raising it
-    # took a click to an unrelated tab. Popup sessions (_*) never get a tab.
+    # another pane on the same host may show some other session, and raising
+    # it took a click to an unrelated tab. Popup sessions never get a tab:
+    # "_" is the same glob as @in_popup in .tmux.conf.
     # (No apostrophes in this program: it is one single-quoted shell string.)
     + [ ($actors | map(select(.[3] != "" and ((.[3] + "\t" + .[4]) as $k | $claimed | index($k) | not)))) as $rest
         | ($rest | map(.[3]) | uniq)[] as $host
@@ -470,7 +472,7 @@ go() {
   if [ -z "$tab" ]; then
     # Not display-message: an agent being answered in a popup (prefix + A) is
     # in two sessions, its own and the popup's mirror (_agent_*), and only its
-    # own may get a tab.
+    # own may get a tab. `_` is the same glob as .tmux.conf's @in_popup.
     if [ -n "$tpane" ]; then
       session=$(tmux list-panes -a -F "#{pane_id}$TAB#{session_name}" 2>/dev/null |
         awk -F"$TAB" -v pane="$tpane" '$1 == pane && $2 !~ /^_/ && !found { print $2; found = 1 }') || true
@@ -505,7 +507,8 @@ go() {
   if [ -z "$tab" ]; then
     # In the window of the sidebar clicked, and WezTerm gives a new tab the
     # keyboard. tmux by full path: a GUI app on macOS inherits launchd's PATH,
-    # which has no Homebrew prefix.
+    # which has no Homebrew prefix. $WEZTERM_PANE is current here, unlike in
+    # bin/tmux-restore-tabs: the sidebar is a WezTerm pane, not a tmux one.
     if wez spawn --pane-id "${WEZTERM_PANE:-}" -- "$(command -v tmux)" attach -t "=$session" >/dev/null 2>&1; then
       printf 'change-footer()\n'
     else
