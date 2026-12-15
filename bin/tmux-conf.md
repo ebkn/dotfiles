@@ -14,7 +14,7 @@ tmux the way `p`/`t`/`o`/`g`/`u` and the focus keys are, so a mistyped `d` detac
 of you and drops you out of everything local — the expensive direction of the
 mistake, and an easy one to make while working on a remote.
 
-Popups are exempt (`#{E:@in_popup}`, the one place the `_*` glob is written; see
+Popups are exempt (`#{E:@in_popup}`, the popup test every binding asks; see
 [tmux-popup.md](tmux-popup.md)): there `d` closes a popup, which is
 what it looks like it does, and asking on the way out of a view is friction with
 nothing to protect.

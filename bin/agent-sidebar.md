@@ -8,7 +8,7 @@ owns it, with the keyboard in it.
 | Input | Does |
 | --- | --- |
 | `SUPER+b` | show / hide the sidebar in every tab |
-| click | go to that tab; on a row with an agent, its tmux window too; on an agent whose session no tab shows, open a tab on it |
+| click | go to that tab; on a row with an agent, its tmux window too; on an agent with no tab, open one on its detached session, or say in the footer why not |
 | wheel | scroll the list |
 
 ## Mouse only
@@ -47,7 +47,7 @@ ssh notes                 ← an ssh tab: a tag in the tab bar's ssh purple
 ▶  40s notes              ← the agents of the remote session it shows
 ▶  2m  docs
 ────────────────────────
-ssh devbox                ← remote agents no tab shows, same tag
+ssh devbox                ← remote agents not listed under a tab, same tag
 ▶   2h scratch
 ```
 
