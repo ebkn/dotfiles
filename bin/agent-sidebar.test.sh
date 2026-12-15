@@ -70,6 +70,8 @@ printf '%s\n' "\$*" >>"$work/wez.log"
 # What send-text was given on stdin, byte for byte: the ctrl-q case asserts
 # that it is exactly C-q, not merely that send-text ran.
 [ "\$1" = send-text ] && cat >>"$work/sent"
+# A spawn fails while this file exists, as with no WezTerm to open a tab in.
+[ "\$1" = spawn ] && [ -e "$work/spawn-fails" ] && exit 1
 exit 0
 STUB
 
@@ -702,6 +704,11 @@ assert_eq "an agent in a detached session opens a tab on that session" \
 assert_eq "with the agent's window in view" "$g_main_win" "$(tmux display-message -p -t gamma: '#{window_id}')"
 assert_eq "and clears a refusal left in the footer" "change-footer()" "$out"
 
+: >"$work/spawn-fails"
+assert_eq "a tab that could not be opened is said, not passed over" \
+  "change-footer(could not open a tab)" "$(agent-sidebar --go "$gamma_key")"
+rm -f "$work/spawn-fails"
+
 # prefix + A shows an agent through a mirror session (_agent_*) sharing its
 # windows, so the pane is in two sessions: the tab must get the real one.
 tmux new-session -d -t gamma -s _agent_0
@@ -759,6 +766,34 @@ assert_eq "a remote agent in a detached ssh session is keyed to that session's p
 agent-sidebar --go "$far_key" >/dev/null
 assert_contains "and a click opens a tab on it" "$(cat "$work/wez.log")" "attach -t =parked"
 tmux kill-session -t parked
+
+# The same pane in a popup's session: a popup never gets a tab, so it is no
+# match, and the row stays one with nowhere to go.
+tmux new-session -d -s _popup_box -n p-box "$IDLE"
+popup_pane=$(pane_of _popup_box:p-box)
+tmux set-option -p -t "$popup_pane" @ssh_host box
+tmux select-pane -t "$popup_pane" -T "▶ far-win"
+rm -f "$snap"
+assert_eq "an ssh pane in a popup is never what a remote agent's row goes to" \
+  "A||||box|||/srv/far|hbox" "$(agent-sidebar --rows | strip | cut -f1 | grep -F '|/srv/far|')"
+tmux kill-session -t _popup_box
+
+# A second ssh pane in a session a tab shows. The tab lists only its first
+# one's agents, so this agent stays under the host, but a click goes to the tab.
+tmux new-window -d -t remote -n r-far "$IDLE"
+r_far_pane=$(pane_of remote:r-far)
+r_far_win=$(tmux display-message -p -t "$r_far_pane" '#{window_id}')
+tmux set-option -p -t "$r_far_pane" @ssh_host box
+tmux select-pane -t "$r_far_pane" -T "▶ far-win"
+rm -f "$snap"
+far_key=$(agent-sidebar --rows | strip | cut -f1 | grep -F '|/srv/far|')
+assert_eq "a remote agent in a tab's second ssh pane is keyed to that tab and pane" \
+  "A|3|3|$remote_tty|box|$r_far_win|$r_far_pane|/srv/far|hbox" "$far_key"
+: >"$work/wez.log"
+agent-sidebar --go "$far_key" >/dev/null
+assert_contains "and a click raises the tab" "$(cat "$work/wez.log")" "activate-tab --tab-id 3"
+assert_not_contains "opening no other" "$(cat "$work/wez.log")" "spawn"
+tmux kill-window -t remote:r-far
 rm -f "$snap"
 
 : >"$work/wez.log"
