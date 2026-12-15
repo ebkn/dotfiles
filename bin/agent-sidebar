@@ -12,7 +12,8 @@
 #                                 script changed
 #   agent-sidebar --rows          what --tick reloads with: the list, marked for
 #                                 this tab, its block on grey
-#   agent-sidebar --go <key>      click: raise that tab (and agent)
+#   agent-sidebar --go <key>      click: raise that tab (and agent), or open
+#                                 one on an agent's detached session
 #
 # Every tab has a sidebar of its own, because WezTerm splits panes inside a tab
 # and has no window-level one. So the expensive half — reading WezTerm, tmux and
@@ -172,19 +173,20 @@ build_rows() {
         else [(if any($as[]; blocked) then 0 else 1 end), -([$as[] | since] | max)] end;
       def local_agents($tab):
         [$actors[] | select(.[3] == "" and $tab.session != "" and .[4] == $tab.session)];
-      # The remote session an ssh tab shows. Its title is the remote window
+      # The remote session an ssh pane shows. Its title is the remote window
       # name, glyphs first, so the session is the one whose agent sits in a
       # window of that name. Null when no agent does (the remote window in
       # view has none) or when two sessions have one, rather than a guess.
+      def shown_by($sp):
+        if $sp == null then null
+        else (($sp[6] // "") | bare_title) as $t
+        | ([$actors[] | select(.[3] == $sp[0] and .[6] == $t) | .[4]] | uniq) as $s
+        | if ($s | length) == 1
+          then {host: $sp[0], session: $s[0], win: $sp[2], pane: $sp[3]}
+          else null end
+        end;
       def remote_session($tab):
-        ($ssh_panes | map(select(.[1] == $tab.session)) | .[0]) as $sp
-        | if $sp == null then null
-          else (($sp[6] // "") | bare_title) as $t
-          | ([$actors[] | select(.[3] == $sp[0] and .[6] == $t) | .[4]] | uniq) as $s
-          | if ($s | length) == 1
-            then {host: $sp[0], session: $s[0], win: $sp[2], pane: $sp[3]}
-            else null end
-          end;
+        shown_by($ssh_panes | map(select(.[1] == $tab.session)) | .[0]);
       # The tmux window a tab shows: whether it mixes ssh and local panes,
       # and its name without the ssh pane labels. tmux-pane-titles names a
       # window by its pane labels joined with commas, an ssh one being
@@ -230,7 +232,9 @@ build_rows() {
           # are ordered it is the least read thing on them.
           + "\t" + $a[1]
           + " " + dim($a[2] | short_age | lpad3) + " "
-          + $name
+          # A row with no tmux pane is a remote agent nothing here shows: a
+          # click goes nowhere, so the name is dimmed to say so beforehand.
+          + (if $tpane == "" then dim($name) else $name end)
           + (if $more > 0 then " +" + ($more | tostring) else "" end)
           + (if $a[8] != "" then "  " + dim($a[8]) else "" end);
       def agent_name($b): $b[0] | if .[7] != "" then .[7] else .[6] end;
@@ -287,18 +291,25 @@ build_rows() {
                          else agent(.b; $tab; .win; .pane) end ]
               end ]
         | spaced(1) ]
-    # Remote agents no ssh tab is matched to, under their host: a jump goes to
-    # the first local pane connected to that host. (No apostrophes in this
-    # program: it is one single-quoted shell string.)
+    # Remote agents no ssh tab is matched to, under their host. A jump goes to
+    # the local ssh pane showing their session, whose own session is usually
+    # detached (its tab was closed, the connection lives on): go opens a tab
+    # on it. With no such pane the row has no tmux pane and go refuses it:
+    # another pane on the same host shows some other session, and raising it
+    # took a click to an unrelated tab. Popup sessions (_*) never get a tab.
+    # (No apostrophes in this program: it is one single-quoted shell string.)
     + [ ($actors | map(select(.[3] != "" and ((.[3] + "\t" + .[4]) as $k | $claimed | index($k) | not)))) as $rest
         | ($rest | map(.[3]) | uniq)[] as $host
-        | ($ssh_panes | map(select(.[0] == $host)) | .[0]) as $sp
+        | [ $ssh_panes[] | select(.[0] == $host and (.[1] | startswith("_") | not))
+            | {sp: ., session: (shown_by(.) | .session?)} | select(.session != null) ] as $shown
         # The host rides in the heading key: render names the block by it.
         | [ "H||||" + $host + "|||\t" + ssh_tag + $host,
             ( $rest | map(select(.[3] == $host)) | bundles[]
+              | .[0][4] as $session
+              | ($shown | map(select(.session == $session)) | .[0].sp // []) as $sp
               | agent(.; ($tab_of_session[$sp[1] // ""] // {}); ($sp[2] // ""); ($sp[3] // "")) ) ] ]
-    # Agents in a session no tab shows: listed so nothing running is hidden,
-    # though there is nowhere to jump (C-q w attaches a tab to it).
+    # Agents in a session no tab shows: listed so nothing running is hidden.
+    # A click opens a tab on the session (go).
     + [ [ $actors[] | select(.[3] == "" and ($tab_of_session[.[4]] == null)) ] as $loose
         | if ($loose | length) > 0
           # "~" stands in for a host: render names a heading block by its
@@ -445,18 +456,43 @@ render() {
 
 # go <key> — a click: raise the row's tab, focus its pane, and for an agent
 # (a row of its own, or a tab's one agent on the tab's row) bring its tmux
-# pane forward. Prints fzf actions: a refusal goes in the footer, where it is
-# seen and leaves the keys in the header; success clears it.
+# pane forward. An agent in a detached session gets a new tab on it. Prints
+# fzf actions: a refusal goes in the footer, where it is seen and leaves the
+# keys in the header; success clears it. A refusal has to fit the pane (40
+# cells): fzf cuts the rest, and with --ellipsis='' shows no sign of it.
 go() {
-  local kind tab wpane tty twin tpane
+  local kind tab wpane tty twin tpane session="" client found
   IFS='|' read -r kind tab wpane tty _ twin tpane _ <<<"$1"
   case $kind in
     T | A) ;;
     *) return 0 ;;
   esac
   if [ -z "$tab" ]; then
-    printf 'change-footer(no tab shows that session — C-q w attaches one)\n'
-    return 0
+    # Not display-message: an agent being answered in a popup (prefix + A) is
+    # in two sessions, its own and the popup's mirror (_agent_*), and only its
+    # own may get a tab.
+    if [ -n "$tpane" ]; then
+      session=$(tmux list-panes -a -F "#{pane_id}$TAB#{session_name}" 2>/dev/null |
+        awk -F"$TAB" -v pane="$tpane" '$1 == pane && $2 !~ /^_/ && !found { print $2; found = 1 }') || true
+    fi
+    if [ -z "$session" ]; then
+      printf 'change-footer(no tab found for this agent)\n'
+      return 0
+    fi
+    # The row can be a tick old, and one tab = one session: a client that has
+    # attached since is gone to, never joined by a second one.
+    client=$(tmux list-clients -t "=$session" -F '#{client_tty}' 2>/dev/null | awk 'NR == 1') || true
+    if [ -n "$client" ]; then
+      found=$(wez list --format json 2>/dev/null |
+        jq -r --arg tty "$client" --arg me "$TITLE" "$JQ_PANES"'
+          own_panes($me) | map(select(.tty_name == $tty)) | .[0] // empty
+          | "\(.tab_id)|\(.pane_id)"') || true
+      if [ -z "$found" ]; then
+        printf 'change-footer(open outside this WezTerm)\n'
+        return 0
+      fi
+      tab=${found%|*} wpane=${found#*|} tty=$client
+    fi
   fi
   # The tmux side first, so the tab is already showing the agent when it is
   # raised. select-window moves the session's current window, which is what
@@ -464,6 +500,17 @@ go() {
   if [ -n "$tpane" ]; then
     tmux select-window -t "$twin" 2>/dev/null || true
     tmux select-pane -t "$tpane" 2>/dev/null || true
+  fi
+  if [ -z "$tab" ]; then
+    # In the window of the sidebar clicked, and WezTerm gives a new tab the
+    # keyboard. tmux by full path: a GUI app on macOS inherits launchd's PATH,
+    # which has no Homebrew prefix.
+    if wez spawn --pane-id "${WEZTERM_PANE:-}" -- "$(command -v tmux)" attach -t "=$session" >/dev/null 2>&1; then
+      printf 'change-footer()\n'
+    else
+      printf 'change-footer(could not open a tab)\n'
+    fi
+    return 0
   fi
   wez activate-tab --tab-id "$tab" >/dev/null 2>&1 || true
   # Focus leaves the sidebar for the pane picked, as an IDE's file list does.

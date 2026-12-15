@@ -8,7 +8,7 @@ owns it, with the keyboard in it.
 | Input | Does |
 | --- | --- |
 | `SUPER+b` | show / hide the sidebar in every tab |
-| click | go to that tab; on a row with an agent, its tmux window too |
+| click | go to that tab; on a row with an agent, its tmux window too; on an agent whose session no tab shows, open a tab on it |
 | wheel | scroll the list |
 
 ## Mouse only
@@ -295,11 +295,25 @@ CLI tries to *start* a mux server before admitting there is none — measured at
 3.0–3.4s against 0.00s, on exactly the hosts (an ssh session, a remote tmux)
 where there is no WezTerm to find. It costs nothing when one is running.
 
-A row with no tab (an agent in a session no tab shows) is refused in the
-footer: there is nowhere to go, and `C-q w` is the key that attaches a tab to
-it. It does not fall back to `switch-client`, which would repoint the tab you
-are sitting in and leave two clients on one session — the state
-[tmux-session-swap](tmux-session-swap.md) exists to prevent.
+**A row with no tab opens one.** Closing a tab detaches its tmux session and
+does not end it, so the agent in it runs on and stays listed. A click runs
+`wezterm cli spawn … tmux attach` on that session, in the window of the sidebar
+clicked. It is not `switch-client`, which would repoint the tab you are sitting
+in and leave two clients on one session, the state
+[tmux-session-swap](tmux-session-swap.md) exists to prevent. For the same
+reason the session's clients are read at the click, not taken from the row,
+which can be a tick old: if one has attached since, its tab is raised instead.
+Popup sessions (`_*`) never get a tab.
+
+The footer refuses what is left, in under 40 cells because fzf cuts a longer
+line without a sign (the old message lost its useful half that way):
+
+- `no tab found for this agent`: a remote agent no local ssh pane is matched to
+  ([below](#remote-agents-sit-under-the-ssh-tab-showing-their-session)). Its
+  name is dimmed in the list, so the row says so before the click;
+- `open outside this WezTerm`: the session's only client is in some other
+  terminal, and a tab would be a second client on it;
+- `could not open a tab`: the spawn failed.
 
 There is no answer key. Going to a blocked agent puts you in its pane, which is
 where the prompt is; `prefix + A` still answers the first blocked agent in a
@@ -318,8 +332,13 @@ going to one focuses that ssh pane, leaving the remote tmux where it is.
 The match needs an agent in the window in view. A tab whose remote window has
 none, or whose window name two remote sessions share, matches nothing rather
 than guessing, and its session's agents stay under a `ssh host` heading with
-those of sessions no tab shows. Going to one of those raises the first local
-pane connected to that host.
+those of sessions no tab shows. Those are matched the same way against every
+local ssh pane on that host, detached sessions included, and a click opens a
+tab on the one that matches. One that matches none is refused. It used to raise
+the first local pane connected to the host, which was a tab showing something
+else or, when that pane's own session was detached, a refusal with tabs to the
+host open. The cost: an agent whose session a tab does show, in a window with
+no agent, is refused too.
 
 It can still be wrong. Only windows holding an agent are seen, so a tab whose
 window in view has no agent is matched to another session that does have one

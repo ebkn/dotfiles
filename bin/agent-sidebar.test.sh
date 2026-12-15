@@ -19,7 +19,8 @@
 #     never across groups, and never for agents with no directory.
 #   * that a sidebar never lists itself or another sidebar.
 #   * that a click goes where the row says — the tab raised, focus on its pane,
-#     an agent's own tmux window brought forward — and refuses where it cannot.
+#     an agent's own tmux window brought forward, a tab opened on a detached
+#     session — and refuses where it cannot.
 #   * that the expensive half runs once per tick however many sidebars ask.
 #   * that no key does anything: the sidebar does not exit on any, which is
 #     what makes it a sidebar rather than a picker, and no cursor is drawn.
@@ -274,7 +275,7 @@ H||||||||
 T|4|4|$plain_tty|||||t4
 H||||||||
 H||||box||||hbox
-A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|/srv/far|hbox
+A||||box|||/srv/far|hbox
 H||||||||
 H||||~||||h~
 A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|$dirs/g-main|h~"
@@ -689,11 +690,78 @@ assert_eq "a remote agent's row brings forward the local window holding its ssh 
   "$ssh_win" "$(tmux display-message -p -t remote: '#{window_id}')"
 assert_contains "in the tab showing that session" "$(cat "$work/wez.log")" "activate-tab --tab-id 3"
 
+# gamma is detached: its row opens a tab on it, in this sidebar's window, with
+# the agent's window in view. The window is moved away first, so that is seen.
+gamma_key=$(grep "|h~$" <<<"$keys" | tail -1)
+g_main_win=$(tmux display-message -p -t gamma:g-main '#{window_id}')
+tmux select-window -t gamma:g-old
 : >"$work/wez.log"
-out=$(agent-sidebar --go "$(grep "|h~$" <<<"$keys" | tail -1)")
-assert_eq "an agent no tab shows is refused, saying why, in the footer (the header keeps the keys)" "change-footer(no tab shows that session — C-q w attaches one)" "$out"
-assert_eq "and nothing is raised" "" "$(cat "$work/wez.log")"
+out=$(agent-sidebar --go "$gamma_key")
+assert_eq "an agent in a detached session opens a tab on that session" \
+  "spawn --pane-id 10 -- $(command -v tmux) attach -t =gamma" "$(grep '^spawn' "$work/wez.log")"
+assert_eq "with the agent's window in view" "$g_main_win" "$(tmux display-message -p -t gamma: '#{window_id}')"
+assert_eq "and clears a refusal left in the footer" "change-footer()" "$out"
 
+# prefix + A shows an agent through a mirror session (_agent_*) sharing its
+# windows, so the pane is in two sessions: the tab must get the real one.
+tmux new-session -d -t gamma -s _agent_0
+: >"$work/wez.log"
+agent-sidebar --go "$gamma_key" >/dev/null
+assert_contains "never on a popup's mirror of it" "$(cat "$work/wez.log")" "attach -t =gamma"
+tmux kill-session -t _agent_0
+
+# The row is up to a tick old. A client that attached since must not get a
+# second one beside it: go to its tab if it has one, else refuse.
+attach gamma
+assert_status "fixture: gamma has a client" 0 wait_until 10 client_count 7
+: >"$work/wez.log"
+out=$(agent-sidebar --go "$gamma_key")
+assert_eq "a session a client outside WezTerm shows is refused" \
+  "change-footer(open outside this WezTerm)" "$out"
+assert_not_contains "and gets no second client" "$(cat "$work/wez.log")" "spawn"
+cp "$work/wez.json" "$work/wez.json.orig"
+jq --arg tty "$(tty_of gamma)" \
+  '. + [{window_id: 1, tab_id: 9, pane_id: 9, title: "gamma-title", tty_name: $tty}]' \
+  "$work/wez.json.orig" >"$work/wez.json"
+: >"$work/wez.log"
+agent-sidebar --go "$gamma_key" >/dev/null
+assert_contains "a session given a tab since the row was drawn raises that tab" \
+  "$(cat "$work/wez.log")" "activate-tab --tab-id 9"
+assert_not_contains "and opens no other" "$(cat "$work/wez.log")" "spawn"
+mv "$work/wez.json.orig" "$work/wez.json"
+tmux detach-client -s =gamma
+assert_status "fixture: gamma is detached again" 0 wait_until 10 client_count 6
+
+# other-sess runs on box and no local pane shows it. The remote tab is on box
+# too, but is not where this agent is: raising it would be a wrong answer.
+far_key=$(grep -F '|/srv/far|' <<<"$keys")
+: >"$work/wez.log"
+out=$(agent-sidebar --go "$far_key")
+assert_eq "a remote agent no local pane shows is refused, short enough for the pane" \
+  "change-footer(no tab found for this agent)" "$out"
+assert_eq "and nothing is raised" "" "$(cat "$work/wez.log")"
+assert_contains "and its name is dimmed, as a click on it goes nowhere" \
+  "$(grep -F 'far-win' <<<"$rows")" $'\033[38;5;244mfar-win\033[0m'
+assert_not_contains "which a row that opens a tab is not" \
+  "$(grep -F 'g-main' <<<"$rows")" $'\033[38;5;244mg-main'
+
+# The tab that showed it was closed: its tmux session and ssh connection live
+# on, detached, and the pane's title still names the remote window.
+tmux new-session -d -s parked -n p-main "$IDLE"
+parked_pane=$(pane_of parked:p-main)
+tmux set-option -p -t "$parked_pane" @ssh_host box
+tmux select-pane -t "$parked_pane" -T "▶ far-win"
+rm -f "$snap"
+far_key=$(agent-sidebar --rows | strip | cut -f1 | grep -F '|/srv/far|')
+assert_eq "a remote agent in a detached ssh session is keyed to that session's pane" \
+  "A||||box|$(tmux display-message -p -t "$parked_pane" '#{window_id}')|$parked_pane|/srv/far|hbox" "$far_key"
+: >"$work/wez.log"
+agent-sidebar --go "$far_key" >/dev/null
+assert_contains "and a click opens a tab on it" "$(cat "$work/wez.log")" "attach -t =parked"
+tmux kill-session -t parked
+rm -f "$snap"
+
+: >"$work/wez.log"
 out=$(agent-sidebar --go "$(grep "|hbox$" <<<"$keys" | head -1)")
 assert_eq "a heading does nothing" "" "$out$(cat "$work/wez.log")"
 
