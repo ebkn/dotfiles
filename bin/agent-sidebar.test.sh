@@ -735,6 +735,19 @@ agent-sidebar --go "$gamma_key" >/dev/null
 assert_contains "a session given a tab since the row was drawn raises that tab" \
   "$(cat "$work/wez.log")" "activate-tab --tab-id 9"
 assert_not_contains "and opens no other" "$(cat "$work/wez.log")" "spawn"
+# Two clients, one in a tab and one not, whichever tmux lists first: the tab
+# is found either way, since it is given to each client in turn.
+attach gamma
+assert_status "fixture: gamma has two clients" 0 wait_until 10 client_count 8
+for tty in $(tty_of gamma); do
+  jq --arg tty "$tty" \
+    '. + [{window_id: 1, tab_id: 9, pane_id: 9, title: "gamma-title", tty_name: $tty}]' \
+    "$work/wez.json.orig" >"$work/wez.json"
+  : >"$work/wez.log"
+  agent-sidebar --go "$gamma_key" >/dev/null
+  assert_contains "a tab is found beside a client outside WezTerm ($tty)" \
+    "$(cat "$work/wez.log")" "activate-tab --tab-id 9"
+done
 mv "$work/wez.json.orig" "$work/wez.json"
 tmux detach-client -s =gamma
 assert_status "fixture: gamma is detached again" 0 wait_until 10 client_count 6

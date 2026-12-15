@@ -461,7 +461,7 @@ render() {
 # keys in the header; success clears it. A refusal has to fit the pane (40
 # cells): fzf cuts the rest, and with --ellipsis='' shows no sign of it.
 go() {
-  local kind tab wpane tty twin tpane session="" client found
+  local kind tab wpane tty twin tpane session="" clients found
   IFS='|' read -r kind tab wpane tty _ twin tpane _ <<<"$1"
   case $kind in
     T | A) ;;
@@ -481,17 +481,18 @@ go() {
     fi
     # The row can be a tick old, and one tab = one session: a client that has
     # attached since is gone to, never joined by a second one.
-    client=$(tmux list-clients -t "=$session" -F '#{client_tty}' 2>/dev/null | awk 'NR == 1') || true
-    if [ -n "$client" ]; then
+    clients=$(tmux list-clients -t "=$session" -F '#{client_tty}' 2>/dev/null) || true
+    if [ -n "$clients" ]; then
       found=$(wez list --format json 2>/dev/null |
-        jq -r --arg tty "$client" --arg me "$TITLE" "$JQ_PANES"'
-          own_panes($me) | map(select(.tty_name == $tty)) | .[0] // empty
-          | "\(.tab_id)|\(.pane_id)"') || true
+        jq -r --arg clients "$clients" --arg me "$TITLE" "$JQ_PANES"'
+          ($clients | split("\n")) as $ttys
+          | own_panes($me) | map(select(.tty_name as $t | $ttys | index($t))) | .[0] // empty
+          | "\(.tab_id)|\(.pane_id)|\(.tty_name)"') || true
       if [ -z "$found" ]; then
         printf 'change-footer(open outside this WezTerm)\n'
         return 0
       fi
-      tab=${found%|*} wpane=${found#*|} tty=$client
+      IFS='|' read -r tab wpane tty <<<"$found"
     fi
   fi
   # The tmux side first, so the tab is already showing the agent when it is
