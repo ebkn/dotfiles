@@ -516,6 +516,12 @@ return {
 
   keys = keys,
 
+  -- Let the click that focuses a window through to the pane. The default on
+  -- macOS spends it on the focus, so the first click on a row of the agent
+  -- sidebar in the other window went nowhere (bin/agent-sidebar.md). It holds
+  -- for every pane: a right click that focuses the window also pastes.
+  swallow_mouse_click_on_window_focus = false,
+
   -- Cmd bypasses tmux mouse reporting so Cmd+Click can open links
   bypass_mouse_reporting_modifiers = 'SUPER',
 

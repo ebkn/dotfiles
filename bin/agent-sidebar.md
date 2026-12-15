@@ -315,6 +315,12 @@ line without a sign (the old message lost its useful half that way):
   terminal, and a tab would be a second client on it;
 - `could not open a tab`: the spawn failed.
 
+**The click that focuses a window also counts.** wezterm.lua sets
+`swallow_mouse_click_on_window_focus = false`; WezTerm's default on macOS is to
+spend that click on the focus, so the first click on a sidebar in the other
+window did nothing. The setting has no per-pane form: a click that focuses
+WezTerm acts on whatever is under it, so a right click there pastes.
+
 There is no answer key. Going to a blocked agent puts you in its pane, which is
 where the prompt is; `prefix + A` still answers the first blocked agent in a
 popup from anywhere.
