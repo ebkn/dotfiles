@@ -89,9 +89,9 @@ Keep one SEO document in the project: the table of families, decisions with date
 
 ## Auditing an existing site
 
-When asked to review and not to change, this skill is **read and report only**. Do not edit files, run git commands that write (`git add`, `commit`, `push`), deploy, or submit anything in a search console. Some hosts run these without asking, so the absence of a prompt is not permission. 
+When asked to review and not to change, this skill is **read and report only**. Do not edit files, run git commands that write (`git add`, `commit`, `push`), deploy, or submit anything in a search console. Some hosts run these without asking, so the absence of a prompt is not permission.
 
-1. Run the two technical checklists, and no other bucket of `check-production-readiness`.
+1. Run the two technical checklists, and no other bucket of `check-production-readiness`. Judge the items by "Core principle: evidence over checklist" in that skill's `SKILL.md`. Ignore notes to merge with another bucket, and put console questions to the user.
 2. Apply sections 1 to 3 to the live pages.
 3. Apply section 5 if the user can supply Search Console data. Without it, say that ranking and indexing were not checked.
 
