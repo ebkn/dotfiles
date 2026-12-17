@@ -8,7 +8,7 @@ Each item names a `verify:` and a `pass:`. Note the honest limit of this whole b
 
 ## Checklist
 - [ ] Eligible for Google's AI features: key pages are indexed and may show a snippet, and the site is included in generative AI features in Search Console
-      `verify:` read the robots directives for `nosnippet` and `max-snippet:0` from the production response. The Search Console setting is console-side — ask · `pass:` no restriction the owner did not intend, and the owner confirms the setting. Google says no special file or markup is needed beyond this
+      `verify:` read the robots directives for `nosnippet` and `max-snippet:0` from the production response. Indexed status and the setting are console-side: ask, as in `manual-setup.md`'s Search Console item, and merge · `pass:` no restriction the owner did not intend, and the owner confirms both. Without an answer, report Cannot-verify. Google says no special file or markup is needed beyond this
 - [ ] (optional) `llms.txt` at the site root: a plain-text, factual summary of the site. Google Search ignores it, and whether other engines read it is not established, so its absence is never a Gap
       `verify:` `curl <url>/llms.txt` · `pass:` if it exists, 200 with plain text, and every claim still matches the site. A stale one is worse than none
 - [ ] AI-crawler policy in `robots.txt` matches what the owner intends. To allow everyone, `User-agent: *` is enough; name a crawler only when its rule differs, because a list of vendors goes stale
@@ -29,7 +29,7 @@ Each item names a `verify:` and a `pass:`. Note the honest limit of this whole b
       `verify:` cite whether referrer segmentation exists in the analytics setup · `pass:` a way to observe this after launch exists. This is the only item here that becomes measurable later, which is precisely why it is worth wiring before launch rather than after
 
 ## Best-practice sources (fetch the live page; it wins over this file — this area changes monthly)
-- Google's guidance for AI features — https://developers.google.com/search/docs/appearance/ai-features
+- Google's guidance for AI features — https://developers.google.com/search/docs/fundamentals/ai-optimization-guide
 - llms.txt spec — https://llmstxt.org/
 - GPTBot — https://platform.openai.com/docs/gptbot
 - Google-Extended / crawler overview — https://developers.google.com/search/docs/crawling-indexing/overview-google-crawlers

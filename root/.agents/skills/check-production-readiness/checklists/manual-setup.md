@@ -5,8 +5,8 @@
 Each item names a `verify:` and a `pass:`. The pattern throughout is a **split verdict**: the wiring half is checkable here, the console half is not. Report both halves separately rather than collapsing them — "the token is in the code" and "the property is verified" are different facts, and a launch fails on the second while the first looks reassuring.
 
 ## Checklist
-- [ ] Google Search Console: property registered and verified (verification token wired, e.g. `metadata.verification.google`); sitemap submitted; URL inspection / index request for key pages
-      `verify:` wiring — `curl` the production page and confirm the verification meta tag is in the served HTML, not merely in the source. Console — ask · `pass:` tag present **and** the owner confirms the property is verified and the sitemap submitted
+- [ ] Google Search Console: property registered and verified (verification token wired, e.g. `metadata.verification.google`); sitemap submitted; URL inspection / index request for key pages; the site is included in Search's generative AI features, if the owner wants that
+      `verify:` wiring — `curl` the production page and confirm the verification meta tag is in the served HTML, not merely in the source. Console — ask · `pass:` tag present **and** the owner confirms that the property is verified, the sitemap submitted, the key pages indexed and the AI setting as intended
 - [ ] Microsoft (Bing) Webmaster Tools: property added (import from Search Console, or `msvalidate.01` verification); sitemap submitted — matters because some AI search backends use Bing
       `verify:` wiring — check for `msvalidate.01` in the served HTML if that verification route was used. Console — ask · `pass:` owner confirms. Worth raising even when the team considers Bing irrelevant: the reason is ChatGPT search, not Bing's own traffic share
 - [ ] Rich Results Test — validate the production URL's structured data (JSON-LD): https://search.google.com/test/rich-results (reference: https://developers.google.com/search/docs/appearance/structured-data)

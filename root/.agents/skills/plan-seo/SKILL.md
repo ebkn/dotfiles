@@ -5,7 +5,7 @@ description: Plan and improve how a public site is found in search — choose th
 
 Make a site findable for the searches it can answer better than anyone else, and find out whether a change worked.
 
-Technical SEO (status codes, canonical, sitemap, robots, structured data) lives in the SEO checklist of `check-production-readiness`. This skill does not repeat it. Passing that checklist makes a site **eligible** to appear; it does not make anyone choose it. In the project this skill was drawn from, the technical state was clean and the site still averaged position 26, because the pages never said what they were for.
+Technical SEO (status codes, canonical, sitemap, robots, structured data) lives in two checklists of the `check-production-readiness` skill, `checklists/seo.md` and `checklists/aio-llmo.md`, called **the technical checklists** below. This skill runs them and does not repeat them. Passing them makes a site **eligible** to appear; it does not make anyone choose it. In the project this skill was drawn from, few technical problems were left and the site still averaged position 26. Its pages did not say what they were for, which is consistent with that result but does not prove the cause.
 
 ## 1. Find the question the site can win
 
@@ -30,7 +30,7 @@ Record a table: family, best current result, what we have that it lacks, the pag
 - [ ] **The description gives facts only this site has**, not a general explanation of the topic
       `verify:` cover the site name and ask whether an encyclopedia could have the same description · `pass:` it could not. For pages built from data, assemble it from fields in order of value, and drop whole clauses when it is too long, never half of one
 - [ ] **What people call the thing is on the page**
-      `verify:` check the original name, the common local name and older names against the visible text · `pass:` the most used name is the main one, and real variants appear once in the text or in JSON-LD `alternateName`. Do not list synonyms in the title or description
+      `verify:` check the original name, the common local name and older names against the visible text · `pass:` the most used name is the main one, and real variants appear once in the visible text, and may also be in JSON-LD `alternateName`. Do not list synonyms in the title or description
 - [ ] **Numbers that change stay out of titles and descriptions**: search results show old ones for weeks
       `verify:` search the templates for counts and dates · `pass:` only fixed ones, such as an award year
 - [ ] **The facts are right**
@@ -40,13 +40,13 @@ Record a table: family, best current result, what we have that it lacks, the pag
 
 ## 3. Decide what to index
 
-**Default: index a page that states facts someone would search for, even when it is short.** `noindex` is for error pages, internal search, filter combinations and unfinished drafts.
+**Default: index a page that states facts someone would search for, even when it is short.** The `noindex` item in `checklists/seo.md` lists what it is for.
 
 Before hiding a group of real pages as "thin", answer all four, and take the result to the user. It is their decision:
 
 1. What share of the site is it, and does it include what makes the site different?
 2. Is there a specific sign of harm, or only a feeling that the pages are short?
-3. What will show within four weeks whether it was right?
+3. What will show, within the window for indexing changes in section 5, whether it was right?
 4. How is it undone? Google has to crawl each page again in both directions, which can take months.
 
 The case behind this rule: a catalogue hid 48% of its item pages because they had no summary. Over the following weeks, indexed pages fell from 538 to 486 and 28-day impressions from 133 to 58, and the hidden pages held most of the answers no other site gave. It was reversed. The numbers are small and other changes went live in the same period, so this shows the risk and does not prove the cause.
@@ -55,7 +55,7 @@ The case behind this rule: a catalogue hid 48% of its item pages because they ha
 
 ## 4. Launch
 
-1. Run `check-production-readiness` and fix its SEO findings.
+1. Run the technical checklists and fix what they find. For a first public launch, run the whole `check-production-readiness` skill, which includes them.
 2. Ask the user to register Search Console and Bing Webmaster Tools and submit the sitemap, on day one: data is not collected retroactively.
 3. Write down the expected number of indexable pages. The sitemap count in Search Console should match that, not the number of built pages.
 
@@ -89,7 +89,13 @@ Keep one SEO document in the project: the table of families, decisions with date
 
 ## Auditing an existing site
 
-When asked to review and not to change, this skill is **read and report only**. Do not edit files, run git commands that write (`git add`, `commit`, `push`), deploy, or submit anything in a search console. Some hosts run these without asking, so the absence of a prompt is not permission. Report findings in this order: wrong facts, pages that cannot be found, pages that do not say what they are for, then the rest.
+When asked to review and not to change, this skill is **read and report only**. Do not edit files, run git commands that write (`git add`, `commit`, `push`), deploy, or submit anything in a search console. Some hosts run these without asking, so the absence of a prompt is not permission. 
+
+1. Run the two technical checklists, and no other bucket of `check-production-readiness`.
+2. Apply sections 1 to 3 to the live pages.
+3. Apply section 5 if the user can supply Search Console data. Without it, say that ranking and indexing were not checked.
+
+Report findings in this order: wrong facts, pages that cannot be found, pages that do not say what they are for, then the rest.
 
 ## Limits
 
@@ -102,4 +108,3 @@ When asked to review and not to change, this skill is **read and report only**. 
 - Descriptions — https://developers.google.com/search/docs/appearance/snippet
 - `noindex` — https://developers.google.com/search/docs/crawling-indexing/block-indexing
 - Scaled content abuse — https://developers.google.com/search/docs/essentials/spam-policies
-- AI features — https://developers.google.com/search/docs/appearance/ai-features

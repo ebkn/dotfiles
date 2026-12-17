@@ -227,9 +227,11 @@ import type { MetadataRoute } from "next";
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [{ url: siteUrl, lastModified: new Date() }];
+  return [{ url: siteUrl }];
 }
 ```
+
+No `lastModified`: `new Date()` would report the build date as a content change, and [Google uses the value only when it is consistently accurate](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap). Add it once a page has a real modification date.
 
 The scaffolded code reads `NEXT_PUBLIC_SITE_URL`. Create `.env.example` (or append to it) documenting it — without a real value, canonical/OG/sitemap URLs fall back to `localhost`:
 
