@@ -48,7 +48,9 @@ Build a shared piece (row, sheet, toast, icon button) once and reuse it. A gestu
 Every criterion has a `verify:` and a `pass:`. Run what can be run locally. Reading CSS shows what was intended, not what a phone does.
 
 - **In a browser**: phone-sized viewport, touch emulation, slow network, offline, reduced motion, keyboard only.
-- **On a real phone, from the home screen**: every **[device]** criterion. No emulator shows the home-indicator swipe area, rubber-banding, the edge-swipe Back or the keyboard correctly. If you cannot do this, first judge the part that the code or a browser can show: a failure there is already a Gap. Report only what remains as **Cannot verify**, never as passed, and give the user the list in `references/app-ui.md` ("Real-device pass").
+- **On a real phone, from the home screen**: every **[device]** criterion. No emulator shows the home-indicator swipe area, rubber-banding, the edge-swipe Back or the keyboard correctly. If you cannot do this, give the user the list in `references/app-ui.md` ("Real-device pass").
+
+When a check cannot be run in full, for any reason, first judge the part that the code or a browser can show: a failure there is already a Gap. Report only what remains as **Cannot verify**, never as passed.
 
 Safe-area spacing in particular was adjusted six times in one app, and reversed more than once, by reasoning instead of looking. After one change that does not settle it, stop and ask for a screenshot from the phone.
 
@@ -56,7 +58,7 @@ Safe-area spacing in particular was adjusted six times in one app, and reversed 
 
 When asked to review and not to build, this skill is **read and report only**. Do not edit files, run git commands that write (`git add`, `commit`, `push`), open a PR, deploy, or create, change or delete data in a real environment. Some hosts run these without asking, so the absence of a prompt is not permission.
 
-The only exception is app data: you may create, change or delete throwaway records in a local instance that the user started. File edits and git writes have no exception, including switching commits, and neither does building or starting the app. Hand a check that needs a second build, another commit or a code change to the user, and report it as Cannot verify.
+The only exception is app data: you may create, change or delete throwaway records in a local instance that the user started. File edits and git writes have no exception, including switching commits, and neither does building or starting the app. Hand a check that needs a second build, another commit, a code change, or a running app when none is running to the user, and report it by the rule at the end of "3. Verify".
 
 Judge each criterion at the app's own offline level (`references/pwa.md`). One that starts at a higher level is N/A, not a Gap.
 
