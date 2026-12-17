@@ -144,16 +144,18 @@ This settles the **[device]** criteria in both files. Give it to the user when y
 1. Look at the top and bottom edges on every screen. Is anything under the clock or the home indicator, or is there an odd gap?
 2. Tap the lowest controls with one thumb. Does any tap get lost or trigger the app switcher?
 3. Pull down at the top, and push up at the bottom. Does anything detach, or leave empty space?
-4. Swipe back from the left edge. Is there one animation, and the same scroll position?
+4. Swipe back from the left edge. Is there one animation, and the same scroll position? Swipe in from the right edge too. Does a row action start by mistake?
 5. Swipe rows slowly, quickly, diagonally, and change your mind halfway.
 6. Open the keyboard in every form.
-7. Turn on airplane mode and reopen the app.
+7. Turn on airplane mode while the app is open, then close and reopen it. At offline level 1, the browser's own error on reopening is expected; above it, the app's own screen should appear.
 8. Close it completely and reopen it. Is it where you left it? Did the launch flash another colour?
 9. Let the session expire, then open the app. Can you sign in and land back inside it?
-10. If it plays media, keeps the screen on, or saves large files: lock the phone, switch apps, and save the largest one.
-11. Deploy a visible change while the app is open. When does it show?
-12. If it sends push: tap a notification with the app closed, and again with it open.
-13. Use it for two days, and write down each time you hesitate.
+10. If it plays media: lock the phone, press every lock-screen button, then end playback. Does each do what it says, and does the player disappear?
+11. If it keeps the screen on: switch apps and return, then stop. Does the screen stay on, then sleep?
+12. If it saves files: save the largest one. Then connect the phone to a computer, open the web inspector on the installed app, and run `await navigator.storage.persisted()`. What does it return?
+13. Deploy a visible change while the app is open. When does it show?
+14. If it sends push: tap a notification with the app closed, and again with it open.
+15. Use it for two days, and write down each time you hesitate.
 
 ## Sources
 

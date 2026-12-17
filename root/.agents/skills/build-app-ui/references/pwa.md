@@ -41,27 +41,30 @@ Push notifications are separate: they need a service worker but no offline suppo
 
 ## 2. Service worker and updates
 
-The failure to prevent is silent: users keep running an old version, and nobody can tell. "An open page survives a deploy" and "A new version can be picked up" apply at level 1 too, with no worker.
+The failure to prevent is silent: users keep running an old version, and nobody can tell. These criteria start at level 2, or at level 1 if the app has a worker for push. Three always apply, with or without a worker: "Private data does not outlive the session", "An open page survives a deploy" and "A new version can be picked up".
 
 - [ ] **Each deploy changes the worker** (rework)
       `verify:` build twice from different commits and compare the registered URL or the bytes of `sw.js` · `pass:` they differ. A browser installs a new worker only if something changed. One app had a hand-written cache name `v2` that nobody ever changed, so no deploy reached its users' caches. Put the build id in the file, or in the URL (`/sw.js?v=<build>`). With the URL form, a page that is already open keeps asking for its old URL, so it needs its own version check
 - [ ] **`sw.js` itself is not cached**
       `verify:` `curl -sSI <origin>/sw.js`, and read the `register()` call · `pass:` the response has `Cache-Control: no-cache`, and the call sets `updateViaCache: 'none'`
 - [ ] **Old caches are deleted**
-      `verify:` run one build, then a second, and list Cache Storage in DevTools · `pass:` only the second build's caches remain, and `activate` deletes by this app's prefix, not everything on the origin
+      `verify:` run one build, save some content if the app allows it, run a second build, and list Cache Storage in DevTools · `pass:` of the caches tied to a build, only the second build's remain. Content the user saved is in a cache with a separate name and is still there. `activate` deletes by the build caches' prefix, not everything on the origin
 - [ ] **Each kind of request has a chosen strategy**
-      `verify:` read the `fetch` handler, then compare Cache Storage with the table after using the app · `pass:` every row is handled as written and nothing from the "Never cached" rows is stored
+      `verify:` read the `fetch` handler, then compare Cache Storage with the table after using the app · `pass:` every row from the app's level or below is handled as written, and nothing from the "Never cached" row is stored
 
-      | Request | Strategy |
-      | --- | --- |
-      | Build files with a hash in the name | Cache first |
-      | Fixed-name files (icons, manifest, fonts) | Cache tied to the build id, or stale-while-revalidate. Plain cache-first keeps them forever (rework) |
-      | Page navigations | Network first, then the offline page. From level 3, the cached copy of a page the level names comes before the offline page |
-      | API reads | Network; cache only what the offline level names |
-      | API writes, login, redirects, 401/403, errors | Never cached |
-      | Audio and video | Not in the shell cache. Range requests need their own handling |
+      | From level | Request | Strategy |
+      | --- | --- | --- |
+      | 2 | Page navigations | Network first, then the offline page |
+      | 2 | API writes, login, redirects, 401/403, errors | Never cached |
+      | 3 | Page navigations to the screens chosen for offline use | Network first, then the cached copy, then the offline page |
+      | 3 | Build files with a hash in the name | Cache first |
+      | 3 | Fixed-name files (icons, manifest, fonts) | Cache tied to the build id, or stale-while-revalidate. Plain cache-first keeps them forever (rework) |
+      | 3 | API reads | Network; cache only the data chosen for offline use |
+      | 3 | Audio and video | Not in the shell cache. Range requests need their own handling |
 
-- [ ] **Private data does not outlive the session**
+      At level 2, the offline page carries its own styles, so that it needs no other cached file. An app that caches a row earlier than its level still follows that row
+
+- [ ] **Private data does not outlive the session** (every level)
       `verify:` sign out, inspect Cache Storage, IndexedDB and localStorage in DevTools, then go offline and reopen · `pass:` no private content is stored or shown
 - [ ] **An open page survives a deploy**
       `verify:` open the app, switch the server to a new build, then visit a screen that loads its code on demand · `pass:` it works or offers a reload. `skipWaiting()` puts a new worker in charge of pages loaded by the old version, so old pages can request files that no longer exist
@@ -72,13 +75,17 @@ The failure to prevent is silent: users keep running an old version, and nobody 
 
 ## 3. Offline and storage
 
-- [ ] **Offline is visible and honest** (rework)
-      `verify:` go offline and open each kind of screen, deep links included · `pass:` the user learns that they are offline and what is available. Never send them to another page without saying so. `navigator.onLine === true` does not prove there is a connection; treat a failed request as the signal
+These criteria start at level 3 unless one says otherwise.
+
+- [ ] **Losing the network while the app is open is visible** (every level)
+      `verify:` open the app, go offline, then navigate and save something · `pass:` the app says what failed and offers a retry. `navigator.onLine === true` does not prove there is a connection; treat a failed request as the signal
+- [ ] **Opening the app offline is honest** (from level 2) (rework)
+      `verify:` go offline, then open the start page and a deep link of each kind · `pass:` the user learns that they are offline and what is available. Never send them to another page without saying so
 - [ ] **Persistent storage is requested and the answer is used** (rework) [device]
-      `verify:` read `navigator.storage.persisted()` in the installed app; then make `persist()` resolve to `false` and look at the download screen · `pass:` after a refusal, the app says that saved items may be removed. WebKit decides partly by whether the app is on the home screen, so ask there, not at the first visit
-- [ ] **The app survives losing all its storage**
+      `verify:` read `navigator.storage.persisted()` in the installed app; then make `persist()` resolve to `false` and look at the download screen · `pass:` the first returns `true`, or the app says that saved items may be removed; after the forced refusal, it says so. WebKit decides partly by whether the app is on the home screen, so ask there, not at the first visit
+- [ ] **The app survives losing all its storage** (every level)
       `verify:` clear the site data and reopen · `pass:` it recovers and downloads again. In Safari, script-writable storage is deleted after 7 days of browser use without interaction. WebKit does not expect this to affect home-screen apps, but that is not a guarantee. Nothing may exist only on the device without the user knowing
-- [ ] **Every storage call can fail** (rework)
+- [ ] **Every storage call can fail** (any level that stores something) (rework)
       `verify:` test a full quota, a blocked IndexedDB upgrade (an old tab open) and private browsing · `pass:` each ends in a message, not in endless waiting. Close the database on `versionchange`, reject on `blocked`, and do not cache the rejected promise
 - [ ] **Saved state is read from the device** (rework)
       `verify:` delete a saved file in DevTools, then reopen the app · `pass:` it shows as not downloaded. The storage is asked, not a flag written earlier
