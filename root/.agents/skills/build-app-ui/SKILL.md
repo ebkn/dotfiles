@@ -1,0 +1,58 @@
+---
+name: build-app-ui
+description: Criteria for building a web app that behaves like an installed app — PWA setup (manifest, service worker, updates, offline, iOS home screen) and rich app UI/UX (navigation, gestures, press feedback, loading, safe areas, motion, undo). Use when planning or building a PWA or a phone-first app UI, when adding a swipe, drag, page transition, bottom bar, sheet or offline support, or when asked why an app "feels like a web page" — "PWAを作りたい", "アプリっぽいUIにしたい", "ネイティブアプリのような操作感", "UI/UXを改善したい", "make it feel native", "installable", "/build-app-ui". Settles the costly decisions before the first screen, then gives each criterion a check and a pass condition. Also audits an existing app against the same criteria. Not for visual identity (frontend-design), a pre-launch sweep (check-production-readiness) or marketing pages.
+---
+
+Build a web app that holds up as an app on a phone: installed, opened from the home screen, used with a thumb, on a bad network, across deploys.
+
+The criteria live in two files. Read the ones that apply, in full, before designing:
+
+| File | Read when |
+| --- | --- |
+| `references/app-ui.md` | always |
+| `references/pwa.md` | the app should be installable, work offline, or send push |
+
+They come from two sources: platform documentation, and what two real phone-first apps had to rebuild after their first version. Where a criterion says **(rework)**, at least one of those apps shipped without it and paid for it later.
+
+## 1. Settle these before the first screen
+
+Each is cheap now and a rewrite later. Take the answer from the request and the code where they give one, choose the default where they do not, and write the result in the project's docs. Ask the user only about a choice that changes the product.
+
+| Decision | Default | Why it cannot wait |
+| --- | --- | --- |
+| Who scrolls: the window, or a pane inside a fixed shell? | The window, unless bars must stay fixed during page transitions | Page transitions, scroll restoration, sticky bars and overscroll all depend on it. One app replaced its transition approach because a snapshot of a window-scrolled page showed the top of the list, not the part on screen |
+| What must survive navigation (audio, upload, recording, a draft)? | Nothing | It has to live above the router. Moving it there later is structural |
+| What works offline? | A readable offline page, and nothing else | "Offline support" ranges from one page to a synced database. Name the screens and the data |
+| How does a new deploy reach an installed app? | Next navigation or an explicit reload, never a forced reload during work | An installed app has no browser reload button and can stay open for days |
+| Which destructive actions exist, and is each undoable? | Undo for one item, confirmation for bulk or irreversible ones | Undo needs a delayed or reversible write on the server side |
+| Light, dark, or both? | Both, from tokens | Colour is also copied into the manifest, `theme-color` and icons |
+| Which devices count? | iOS home screen and Android Chrome, one real phone of the user's | The worst bugs do not appear in a desktop browser |
+
+## 2. Build in this order
+
+1. **Shell**: viewport, safe areas, scroll container, colour tokens, focus ring, pressed state, reduced-motion rule.
+2. **One complete screen**: including its loading, empty, error, offline and long-text states.
+3. **Navigation** between two screens, with Back and scroll position correct, before adding any animation.
+4. **PWA layer**, if wanted: manifest and icons first; a service worker only once something needs it.
+5. **Gestures and transitions last**, each on top of a control that already works by tapping.
+
+Build a shared piece (row, sheet, toast, icon button) once and reuse it. A gesture copied into a second screen will drift.
+
+## 3. Verify
+
+Every criterion has a `verify:` and a `pass:`. Run what can be run. Reading CSS shows what was intended, not what a phone does.
+
+- **In a browser**: phone-sized viewport, touch emulation, slow network, offline, reduced motion, keyboard only.
+- **On a real phone, from the home screen**: no emulator shows the home-indicator swipe area, rubber-banding, the edge-swipe Back or the keyboard correctly. If you cannot do this, give the user the list in `references/app-ui.md` ("Real-device pass") and report those items as **not verified**. Never report them as passed.
+
+Safe-area spacing in particular was adjusted six times in one app, and reversed more than once, by reasoning instead of looking. After one change that does not settle it, stop and ask for a screenshot from the phone.
+
+## Auditing an existing app
+
+When asked to review and not to build, change nothing. Judge each criterion as OK, Gap, N/A or Not verified, with `path:line` or the command and its output. Order the gaps by what a user meets first: lost work, then actions that seem dead, then layout, then polish. Report the gaps and let the user choose.
+
+## Limits
+
+- The support facts were checked on 2026-12-17. Recheck any that a decision rests on; the live documentation wins over these files.
+- The criteria prevent known failures. They do not make an app pleasant: that still takes someone using it on a phone for a few days and changing what annoys them. Plan for that pass.
+- Skip what the app does not need. A two-screen internal tool does not need page transitions.
