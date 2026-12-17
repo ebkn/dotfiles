@@ -12,7 +12,11 @@ The criteria live in two files. Read the ones that apply, in full, before design
 | `references/app-ui.md` | always |
 | `references/pwa.md` | the app should be installable, work offline, or send push |
 
-They come from two sources: platform documentation, and what two real phone-first apps had to rebuild after their first version. Where a criterion says **(rework)**, at least one of those apps shipped without it and paid for it later.
+They come from two sources: platform documentation, and what two real phone-first apps had to rebuild after their first version. Three marks are used in both files:
+
+- **(rework)**: at least one of those apps shipped without it and paid for it later.
+- **[device]**: only a real phone can settle it, for at least part of the check.
+- **[judgement]**: the threshold comes from experience, not from a standard. Change it when the app gives a reason.
 
 ## 1. Settle these before the first screen
 
@@ -20,10 +24,11 @@ Each is cheap now and a rewrite later. Take the answer from the request and the 
 
 | Decision | Default | Why it cannot wait |
 | --- | --- | --- |
-| Who scrolls: the window, or a pane inside a fixed shell? | The window, unless bars must stay fixed during page transitions | Page transitions, scroll restoration, sticky bars and overscroll all depend on it. One app replaced its transition approach because a snapshot of a window-scrolled page showed the top of the list, not the part on screen |
-| What must survive navigation (audio, upload, recording, a draft)? | Nothing | It has to live above the router. Moving it there later is structural |
-| What works offline? | A readable offline page, and nothing else | "Offline support" ranges from one page to a synced database. Name the screens and the data |
-| How does a new deploy reach an installed app? | Next navigation or an explicit reload, never a forced reload during work | An installed app has no browser reload button and can stay open for days |
+| Who scrolls: the window, or a pane inside a fixed shell? | The window if there will be no page transitions. If they are planned, choose together with the transition method: a pane, or a method that captures the whole viewport | Transitions, scroll restoration, sticky bars and overscroll all depend on it. One app replaced its transition approach because a snapshot of a window-scrolled page showed the top of the list, not the part on screen |
+| What must keep running across navigation (audio, an upload, a recording)? | Nothing | It has to live above the router. Moving it there later is structural |
+| What must survive a full relaunch? | Position, filters and drafts, saved on the device | It decides where state is kept |
+| What works offline? | Nothing: level 1 in `references/pwa.md`. Go higher once someone will open the app without a network | "Offline support" ranges from one page to a synced database. Name the screens and the data |
+| How does a new deploy reach an installed app? | The app notices a new build and offers a reload. Never a forced reload during work | An installed app has no browser reload button and can stay open for days |
 | Which destructive actions exist, and is each undoable? | Undo for one item, confirmation for bulk or irreversible ones | Undo needs a delayed or reversible write on the server side |
 | Light, dark, or both? | Both, from tokens | Colour is also copied into the manifest, `theme-color` and icons |
 | Which devices count? | iOS home screen and Android Chrome, one real phone of the user's | The worst bugs do not appear in a desktop browser |
@@ -40,19 +45,24 @@ Build a shared piece (row, sheet, toast, icon button) once and reuse it. A gestu
 
 ## 3. Verify
 
-Every criterion has a `verify:` and a `pass:`. Run what can be run. Reading CSS shows what was intended, not what a phone does.
+Every criterion has a `verify:` and a `pass:`. Run what can be run locally. Reading CSS shows what was intended, not what a phone does.
 
 - **In a browser**: phone-sized viewport, touch emulation, slow network, offline, reduced motion, keyboard only.
-- **On a real phone, from the home screen**: no emulator shows the home-indicator swipe area, rubber-banding, the edge-swipe Back or the keyboard correctly. If you cannot do this, give the user the list in `references/app-ui.md` ("Real-device pass") and report those items as **not verified**. Never report them as passed.
+- **On a real phone, from the home screen**: every **[device]** criterion. No emulator shows the home-indicator swipe area, rubber-banding, the edge-swipe Back or the keyboard correctly. If you cannot do this, give the user the list in `references/app-ui.md` ("Real-device pass") and report those items as **Cannot verify**. Never report them as passed.
 
 Safe-area spacing in particular was adjusted six times in one app, and reversed more than once, by reasoning instead of looking. After one change that does not settle it, stop and ask for a screenshot from the phone.
 
 ## Auditing an existing app
 
-When asked to review and not to build, change nothing. Judge each criterion as OK, Gap, N/A or Not verified, with `path:line` or the command and its output. Order the gaps by what a user meets first: lost work, then actions that seem dead, then layout, then polish. Report the gaps and let the user choose.
+When asked to review and not to build, this skill is **read and report only**. Do not edit files, run git commands that write (`git add`, `commit`, `push`), open a PR, deploy, or create, change or delete data in a real environment. Some hosts run these without asking, so the absence of a prompt is not permission.
+
+Some checks need one of those, such as "deploy twice" or "make a save fail". In an audit, do them only against a local instance with throwaway data; otherwise hand the check to the user and report it as Cannot verify.
+
+Judge each criterion as OK, Gap, N/A or Cannot verify, with `path:line` or the command and its output. Order the gaps by what a user meets first: lost work, then actions that seem dead, then layout, then polish. Report the gaps and let the user choose.
 
 ## Limits
 
+- **`check-production-readiness` owns the general web thresholds**: Core Web Vitals, contrast, focus, accessible names, `lang`, zoom, error states, cleared storage and return after sign-in. They are repeated here only as far as they are needed while building. If the two disagree, follow that skill and correct this one.
 - The support facts were checked on 2026-12-17. Recheck any that a decision rests on; the live documentation wins over these files.
 - The criteria prevent known failures. They do not make an app pleasant: that still takes someone using it on a phone for a few days and changing what annoys them. Plan for that pass.
 - Skip what the app does not need. A two-screen internal tool does not need page transitions.
