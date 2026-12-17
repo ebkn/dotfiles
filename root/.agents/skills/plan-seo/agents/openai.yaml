@@ -1,0 +1,4 @@
+interface:
+  display_name: "Plan SEO"
+  short_description: "Choose the searches a site can win, shape pages for them, and measure"
+  default_prompt: "Use $plan-seo to plan or improve how this site is found in search."
