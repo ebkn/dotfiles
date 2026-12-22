@@ -90,8 +90,10 @@ in that pane starts. Outside tmux nothing is called. A trailing `;` is escaped a
 
 ## The scratchpad is not a move
 
-A `cd` into Claude Code's scratchpad (`/tmp/claude-<uid>/…`, `/private/tmp/…`
-on macOS) writes no record and publishes nothing, so both readers keep the
+A `cd` into, or a SessionStart in, Claude Code's scratchpad
+(`(/private)/tmp/claude-<uid>/…`) writes no record and publishes nothing,
+SessionStart included because compaction fires it mid-session with whatever
+cwd the session has then, so both readers keep the
 directory the session last worked in. A session goes there to write a
 throwaway file; recording it sent `prefix + t` to a directory with no
 repository, where tig refuses to start. The match needs the numeric uid and the

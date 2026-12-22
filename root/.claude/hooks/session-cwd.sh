@@ -20,7 +20,8 @@
 #
 # Usage: session-cwd.sh <mode>, hook payload on stdin
 #   start — SessionStart: sweep month-old records, then record
-#   cd    — CwdChanged: record new_cwd (not the scratchpad, see below)
+#   cd    — CwdChanged: record new_cwd
+#   (both skip Claude Code's scratchpad, see below)
 #   end   — SessionEnd: remove this session's record
 #
 # Always exits 0, with no `set -e`: it runs on every cd, and a hook that fails
@@ -86,8 +87,8 @@ fi
 
 # new_cwd is CwdChanged's destination; SessionStart has only the common cwd.
 #
-# Claude Code's scratchpad (/tmp/claude-<uid>/, /private/tmp on macOS) is
-# skipped: a session goes there to write a throwaway file, not to work, and
+# Claude Code's scratchpad ((/private)/tmp/claude-<uid>/) is skipped, on start
+# too, since compaction fires SessionStart mid-session from wherever it is: a session goes there to write a throwaway file, not to work, and
 # recording it sent `prefix + t` to a directory tig cannot open. Producing no
 # record leaves the previous one, and the pane option, where they were.
 # rm-guard.sh knows the same tree; if Claude Code moves it, change both.
