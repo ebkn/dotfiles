@@ -190,7 +190,7 @@ without the tag.
 
 WezTerm splits panes inside a tab; there is no window-level panel. So the
 sidebar is a pane wezterm.lua splits off the left of **every** tab (`top_level`,
-`SIDEBAR_COLS` cells), and `SUPER+b` adds or removes all of them at once.
+`sidebar_width` cells, below), and `SUPER+b` adds or removes all of them at once.
 `update-status`, which runs about once a second, adds one to any tab opened
 while the sidebar is on, and closes a tab left holding nothing but its sidebar
 (its tmux client exited) — that tab would otherwise stay open showing a list
@@ -202,9 +202,11 @@ Consequences worth knowing:
   split when a window's size or DPI changes (dragging it to another display),
   so sidebars split at different moments drifted apart: 34 to 41 cells in one
   window, and one at 10, which read as closed. `update-status` puts each
-  sidebar of the focused window back to `SIDEBAR_COLS` (40), shrinking only
-  when that would leave the tab's own pane narrower than the sidebar, and
-  never under `SIDEBAR_MIN_PCT` (15%) of the tab. Every tab of a window is
+  sidebar of the focused window back to `sidebar_width`: `SIDEBAR_COLS` (40),
+  which is also the maximum, so a wide window does not widen it; on a window
+  under 81 columns it shrinks so the tab's own pane keeps
+  `SIDEBAR_MAIN_MIN_COLS` (40), but never under `SIDEBAR_MIN_PCT` (15%) of
+  the tab, which takes over below about 48 columns. Every tab of a window is
   one width, so they agree. It goes through `wezterm cli adjust-pane-size
   --pane-id`, which reaches a sidebar in a tab not in front and leaves the
   focus alone; the Lua `AdjustPaneSize` acts only on the active tab's active

@@ -159,20 +159,21 @@ local SSH_TAB_INACTIVE = { bg = '#332c36', fg = '#a88fa3' }
 -- update-status adds it to a tab opened while it is on. The script sets this
 -- title and the agent_sidebar user var; either marks a sidebar pane.
 local SIDEBAR_TITLE = 'agent-sidebar'
--- Cells, not a fraction: the list has a natural width, the window does not.
--- The width is held there, not only set at the split: WezTerm rescales every
--- split when the window's size or DPI changes (moving it between displays), so
--- sidebars split at different moments drifted to different widths, down to 10
--- cells, which read as closed. maintain_sidebars puts each back every tick.
+-- The width, and its maximum. Cells, not a fraction: the list has a natural
+-- width, the window does not, so a wide window does not widen it.
 local SIDEBAR_COLS = 40
--- The floor, as a share of the tab, for a window too narrow for SIDEBAR_COLS.
+-- A window too narrow for both gives way on the sidebar's side: it shrinks so
+-- the tab's own pane keeps this many cells...
+local SIDEBAR_MAIN_MIN_COLS = 40
+-- ...but never under this share of the tab, or a small window would squeeze it
+-- to nothing (it takes effect below about 48 columns).
 local SIDEBAR_MIN_PCT = 15
 
--- SIDEBAR_COLS, unless that would leave the tab's own pane narrower than the
--- sidebar (one column goes to the divider); never under SIDEBAR_MIN_PCT.
+-- One column of the tab goes to the divider.
 local function sidebar_width(tab_cols)
-  local fit = math.min(SIDEBAR_COLS, math.floor((tab_cols - 1) / 2))
-  return math.max(fit, math.ceil(tab_cols * SIDEBAR_MIN_PCT / 100), 1)
+  local fit = tab_cols - 1 - SIDEBAR_MAIN_MIN_COLS
+  local floor = math.ceil(tab_cols * SIDEBAR_MIN_PCT / 100)
+  return math.max(1, math.min(SIDEBAR_COLS, math.max(fit, floor)))
 end
 -- Through sh to repair PATH, as read-doc below: a GUI app on macOS inherits
 -- launchd's PATH, with no Homebrew prefix for the tmux, fzf and jq it runs.
@@ -233,20 +234,29 @@ local function add_sidebar(tab)
   main:activate()
 end
 
+-- `wezterm cli` against this GUI, in the background. --no-auto-start: should
+-- the GUI socket not be found, fail rather than start a mux server of its own
+-- (hold_sidebar_width calls this every tick).
+local function wezterm_cli(args)
+  local argv = { wezterm.executable_dir .. '/wezterm', 'cli', '--no-auto-start' }
+  for _, a in ipairs(args) do
+    table.insert(argv, a)
+  end
+  wezterm.background_child_process(argv)
+end
+
 -- Closes exactly this pane, by id. Not CloseCurrentPane through
 -- perform_action: that closes the window's *focused* pane whatever pane it is
 -- handed, so turning the sidebar off (one call per tab) closed the tmux pane
 -- of the focused tab again and again, tab after tab, detaching their sessions.
--- --no-auto-start: should the GUI socket not be found, fail rather than
--- start a mux server of its own.
 local function close_pane(pane)
-  wezterm.background_child_process({
-    wezterm.executable_dir .. '/wezterm', 'cli', '--no-auto-start',
-    'kill-pane', '--pane-id', tostring(pane:pane_id()),
-  })
+  wezterm_cli({ 'kill-pane', '--pane-id', tostring(pane:pane_id()) })
 end
 
--- Puts a tab's sidebar back to sidebar_width. Through the CLI because the Lua
+-- Puts a tab's sidebar back to sidebar_width, every tick: WezTerm rescales
+-- every split when the window's size or DPI changes (moving it between
+-- displays), so sidebars split at different moments drifted to different
+-- widths, down to 10 cells, which read as closed. Through the CLI because the Lua
 -- API can resize a pane only through AdjustPaneSize, which acts on the active
 -- tab's active pane; `adjust-pane-size --pane-id` reaches a sidebar in any tab
 -- and leaves the focus where it is. The sidebar is the first child of the
@@ -269,8 +279,7 @@ local function hold_sidebar_width(tab, side)
   if delta == 0 then
     return
   end
-  wezterm.background_child_process({
-    wezterm.executable_dir .. '/wezterm', 'cli', '--no-auto-start',
+  wezterm_cli({
     'adjust-pane-size', '--pane-id', tostring(side:pane_id()),
     '--amount', tostring(math.abs(delta)), delta > 0 and 'Right' or 'Left',
   })
