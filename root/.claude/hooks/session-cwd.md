@@ -88,6 +88,17 @@ failed `tmux set-option` is not reported, by design). SessionEnd unsets it. A se
 in that pane starts. Outside tmux nothing is called. A trailing `;` is escaped as
 `\;`, the same tmux argv trap `agent-state.sh` documents.
 
+## The scratchpad is not a move
+
+A `cd` into Claude Code's scratchpad (`/tmp/claude-<uid>/…`, `/private/tmp/…`
+on macOS) writes no record and publishes nothing, so both readers keep the
+directory the session last worked in. A session goes there to write a
+throwaway file; recording it sent `prefix + t` to a directory with no
+repository, where tig refuses to start. The match needs the numeric uid and the
+slash after it, so a directory merely named `claude-notes` still counts. If
+Claude Code moves its scratchpad (it honours a temp-dir override), the symptom
+comes back with the new path, and the pattern in the jq filter is what to widen.
+
 ## The trade-off it brings
 
 Any `cd` counts as moving, including one made only to look at another worktree.

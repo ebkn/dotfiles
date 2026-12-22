@@ -86,6 +86,11 @@ fi
 
 # new_cwd is CwdChanged's destination; SessionStart has only the common cwd.
 #
+# Claude Code's scratchpad (/tmp/claude-<uid>/, /private/tmp on macOS) is
+# skipped: a session goes there to write a throwaway file, not to work, and
+# recording it sent `prefix + t` to a directory tig cannot open. Producing no
+# record leaves the previous one, and the pane option, where they were.
+#
 # `since` is ARRIVAL time, and it ranks two sessions in one worktree, so it is
 # kept while the directory is unchanged: SessionStart also fires on compaction,
 # mid-session, and restamping there would make a session that has been in a
@@ -95,6 +100,7 @@ tmp="$file.tmp.$$"
 printf '%s' "$json" | jq -c --arg old "$old" '
   (.new_cwd // .cwd) as $cwd
   | select($cwd | type == "string" and length > 0)
+  | select($cwd | test("^(/private)?/tmp/claude-[0-9]+/") | not)
   | (try ($old | fromjson) catch null) as $o
   | {cwd: $cwd,
      since: (if ($o | type) == "object" and $o.cwd == $cwd and ($o.since | type) == "number"

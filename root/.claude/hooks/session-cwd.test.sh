@@ -159,7 +159,19 @@ assert_eq 'a record that could not be written is not published' "$lines" "$(wc -
 assert_eq 'and nothing is moved into what is in its way' '' "$(ls -A "$DIR/p2.json")"
 assert_eq 'nor is its temp file left behind' "$before" "$(count)"
 rm -rf "$DIR/p2.json"
+# Claude Code's scratchpad (/tmp/claude-<uid>/..., /private/tmp on macOS) is
+# where a session goes to write a throwaway file, not where it works. Recording
+# it pointed `prefix + t` at a directory with no repository, so tig refused to
+# open. A visit there leaves both readers where the session last worked.
 PANE_ID=%7
+hook cd '{"session_id":"p1","new_cwd":"/repo"}'
+lines=$(wc -l <"$TMUXLOG" | tr -d ' ')
+hook cd '{"session_id":"p1","new_cwd":"/private/tmp/claude-501/s/123/scratchpad"}'
+hook cd '{"session_id":"p1","new_cwd":"/tmp/claude-1000/s/123/scratchpad/sub"}'
+assert_eq 'a cd into the scratchpad keeps the record' '/repo' "$(field p1 .cwd)"
+assert_eq 'and is not published' "$lines" "$(wc -l <"$TMUXLOG" | tr -d ' ')"
+hook cd '{"session_id":"p1","new_cwd":"/tmp/claude-notes"}'
+assert_eq 'a directory merely named like it still counts' '/tmp/claude-notes' "$(field p1 .cwd)"
 hook end '{"session_id":"p1"}'
 assert_eq 'end unsets it on its pane' \
   '[set-option][-p][-u][-t][%7][@claude_cwd]' "$(tail -n 1 "$TMUXLOG")"
