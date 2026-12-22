@@ -87,10 +87,11 @@ fi
 
 # new_cwd is CwdChanged's destination; SessionStart has only the common cwd.
 #
-# Claude Code's scratchpad ((/private)/tmp/claude-<uid>/) is skipped, on start
-# too, since compaction fires SessionStart mid-session from wherever it is: a session goes there to write a throwaway file, not to work, and
-# recording it sent `prefix + t` to a directory tig cannot open. Producing no
-# record leaves the previous one, and the pane option, where they were.
+# Claude Code's scratchpad ((/private)/tmp/claude-<uid>/) is skipped: a session
+# goes there to write a throwaway file, not to work, and recording it sent
+# `prefix + t` to a directory tig cannot open. Producing no record leaves the
+# previous one, and the pane option, where they were. Start skips it too,
+# because compaction fires SessionStart mid-session from wherever it is.
 # rm-guard.sh knows the same tree; if Claude Code moves it, change both.
 #
 # `since` is ARRIVAL time, and it ranks two sessions in one worktree, so it is

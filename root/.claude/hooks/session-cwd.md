@@ -92,9 +92,9 @@ in that pane starts. Outside tmux nothing is called. A trailing `;` is escaped a
 
 A `cd` into, or a SessionStart in, Claude Code's scratchpad
 (`(/private)/tmp/claude-<uid>/…`) writes no record and publishes nothing,
-SessionStart included because compaction fires it mid-session with whatever
-cwd the session has then, so both readers keep the
-directory the session last worked in. A session goes there to write a
+so both readers keep the directory the session last worked in. SessionStart is
+included because compaction fires it mid-session with whatever cwd the session
+has then. A session goes there to write a
 throwaway file; recording it sent `prefix + t` to a directory with no
 repository, where tig refuses to start. The match needs the numeric uid and the
 slash after it, so a directory merely named `claude-notes` still counts. If
