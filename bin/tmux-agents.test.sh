@@ -157,7 +157,7 @@ run_actors() {
 
 # The fields of an --actors row, numbered for awk and cut: 1 key, 2 glyph,
 # 3 age, 4 host, 5 session, 6 window id, 7 window name, 8 label, 9 note,
-# 10 pane id, 11 state, 12 since, 13 blocked, 14 dir.
+# 10 pane id, 11 state, 12 since, 13 blocked, 14 dir, 15 what.
 #
 # rows_of <window name> — every row of that window, whole.
 rows_of() { awk -F'\t' -v w="$1" '$7 == w' "$work/list"; }
@@ -291,6 +291,33 @@ else
   fail "dir is the pane's own working directory" \
     "want $want_dir_new and $want_dir_old" "got [$(field_of busy-new 14)] and [$(field_of waiting-old 14)]"
 fi
+
+# What the session is doing (agent-label) is the last field, and only for the
+# session it was said of: a pane whose session has changed since keeps the
+# option, and must not show the old session's work. The other fields stay
+# where they were, which the dir case above has just checked.
+pane_busy_new=$(tmux -L "$socket" list-panes -t work:busy-new -F '#{pane_id}' | head -1)
+pane_stalled=$(tmux -L "$socket" list-panes -t work:stalled-old -F '#{pane_id}' | head -1)
+for p in "$pane_busy_new" "$pane_stalled"; do
+  tmux -L "$socket" set-option -p -t "$p" @agent_what 'fix the thing'
+  tmux -L "$socket" set-option -p -t "$p" @agent_label_sid sid-a
+done
+tmux -L "$socket" set-option -p -t "$pane_busy_new" @claude_session_id sid-a
+tmux -L "$socket" set-option -p -t "$pane_stalled" @claude_session_id sid-b
+run_actors
+if [ "$(field_of busy-new 15)" = 'fix the thing' ] && [ "$(field_of stalled-old 15)" = '' ] &&
+  [ "$(field_of busy-new 14)" = "$want_dir_new" ]; then
+  pass "what is the last field, for the session it was said of only"
+else
+  fail "what is the last field, for the session it was said of only" \
+    "busy-new: [$(field_of busy-new 15)] stalled-old: [$(field_of stalled-old 15)]"
+fi
+for p in "$pane_busy_new" "$pane_stalled"; do
+  tmux -L "$socket" set-option -p -u -t "$p" @agent_what
+  tmux -L "$socket" set-option -p -u -t "$p" @agent_label_sid
+  tmux -L "$socket" set-option -p -u -t "$p" @claude_session_id
+done
+run_actors
 
 # The note is what tells you why a session is blocked.
 if [ "$(field_of waiting-old 9)" = 'needs permission' ] && [ "$(field_of asking-new 9)" = 'which one?' ]; then

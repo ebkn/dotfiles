@@ -67,14 +67,18 @@ too. The order it prints (`BLOCKED_STATES` first, oldest first within a rank) is
 to what the sidebar shows first is made there, not here.
 
 Fields: key, glyph (padded to two cells), age, host, session, window id, window
-name, label, note, pane id, state, since, blocked, dir. The key is
+name, label, note, pane id, state, since, blocked, dir, what. The key is
 `host|window|pane|state`, read by `answer_verdict`; its parts are repeated as
 fields so that no reader has to split it. `since` (the raw epoch, empty when
 unknown) and `blocked` (`1` or empty) let the sidebar order rows its own way
 without parsing the age or the glyph back, or keeping a copy of
 `BLOCKED_STATES`. `dir` is the pane's `pane_current_path` (the remote one for a
 remote row, since the format is sent as is), empty when tmux cannot tell. The
-sidebar bundles agents by it (see [agent-sidebar](agent-sidebar.md)).
+sidebar bundles agents by it (see [agent-sidebar](agent-sidebar.md)). `what`
+is what [agent-label](agent-label.md) says the pane's session is doing
+(`@agent_what`), empty unless it was said of the session now in the pane; the
+format compares the two in tmux, so it costs no field and no process. It is
+last so that a reader older than it reads the rest unchanged.
 
 It skips `correct_rows`. The sidebar refreshes forever, and ~140ms of `claude
 agents --json` per tick is not a cost an always-on view may impose; `--sync`
