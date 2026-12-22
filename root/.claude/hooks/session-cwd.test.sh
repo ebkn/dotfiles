@@ -170,8 +170,19 @@ hook cd '{"session_id":"p1","new_cwd":"/private/tmp/claude-501/s/123/scratchpad"
 hook cd '{"session_id":"p1","new_cwd":"/tmp/claude-1000/s/123/scratchpad/sub"}'
 assert_eq 'a cd into the scratchpad keeps the record' '/repo' "$(field p1 .cwd)"
 assert_eq 'and is not published' "$lines" "$(wc -l <"$TMUXLOG" | tr -d ' ')"
+# SessionStart (compaction mid-session included) reads the common cwd field,
+# a different branch from CwdChanged's new_cwd.
+hook start '{"session_id":"p1","cwd":"/private/tmp/claude-501/s/1/scratchpad"}'
+assert_eq 'a start in the scratchpad keeps the record too' '/repo' "$(field p1 .cwd)"
+assert_eq 'and is not published either' "$lines" "$(wc -l <"$TMUXLOG" | tr -d ' ')"
+before=$(count)
+hook start '{"session_id":"p3","cwd":"/private/tmp/claude-501/s/1/scratchpad"}'
+assert_eq 'a session that starts there gets no record at all' 'absent' "$(field p3 .cwd)"
+assert_eq 'nor any file' "$before" "$(count)"
+assert_eq 'nor a pane option' "$lines" "$(wc -l <"$TMUXLOG" | tr -d ' ')"
 hook cd '{"session_id":"p1","new_cwd":"/tmp/claude-notes"}'
 assert_eq 'a directory merely named like it still counts' '/tmp/claude-notes' "$(field p1 .cwd)"
+assert_eq 'and is published' '[set-option][-p][-t][%7][@claude_cwd][/tmp/claude-notes]' "$(tail -n 1 "$TMUXLOG")"
 hook end '{"session_id":"p1"}'
 assert_eq 'end unsets it on its pane' \
   '[set-option][-p][-u][-t][%7][@claude_cwd]' "$(tail -n 1 "$TMUXLOG")"
