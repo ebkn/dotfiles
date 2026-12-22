@@ -342,8 +342,99 @@ local function tab_label(tab)
   return title
 end
 
+-- A tab is named `<project>:<session>` per pane, commas between panes
+-- (bin/tmux-pane-titles, bin/agent-label.md). The session part says which of a
+-- project's tabs this is, so it is worth its width only when there is more than
+-- one: a project that every WezTerm tab, in every window and over ssh, shows
+-- with one session is named by the project alone. Decided here, not in tmux,
+-- because only this side sees every tab; a remote host knows its own only.
+--
+-- The same rule is written in bin/agent-sidebar (collapse), which names the
+-- same tabs: change both together.
+--
+-- The glyphs set-titles-string puts in front of the name, and the ssh marker
+-- before a remote title (whose own glyphs follow it), are kept as they are.
+local TITLE_LEAD = { '🛑', '🟢', '▶ ', SSH_TAB_MARK, ' ' }
+
+local function split_lead(title)
+  local i = 1
+  while true do
+    local moved = false
+    for _, lead in ipairs(TITLE_LEAD) do
+      if title:sub(i, i + #lead - 1) == lead then
+        i = i + #lead
+        moved = true
+        break
+      end
+    end
+    if not moved then
+      return title:sub(1, i - 1), title:sub(i)
+    end
+  end
+end
+
+local function each_entry(body, fn)
+  for entry in body:gmatch('[^,]+') do
+    fn(entry)
+  end
+end
+
+-- The tab's name as WezTerm shows it, from the mux side: what tab_label does
+-- for the tab being drawn.
+local function mux_tab_title(tab)
+  local explicit = tab:get_title()
+  if explicit and #explicit > 0 then
+    return explicit
+  end
+  local main = main_of(tab)
+  return main and main:get_title() or ''
+end
+
+-- project -> set of the sessions shown for it, over every tab. An entry with
+-- no ":" (a project on its trunk with no agent, or a directory) counts as a
+-- session of its own, so `dotfiles` beside `dotfiles:x` keeps the `:x`.
+-- Rebuilt at most once a second: format-tab-title runs per tab per redraw.
+local sessions_cache = { at = -1, by_project = {} }
+local function project_sessions()
+  local now = os.time()
+  if sessions_cache.at == now then
+    return sessions_cache.by_project
+  end
+  local by_project = {}
+  for _, mux_window in ipairs(wezterm.mux.all_windows()) do
+    for _, tab in ipairs(mux_window:tabs()) do
+      local _, body = split_lead(mux_tab_title(tab))
+      each_entry(body, function(entry)
+        if entry == SSH_TAB_MARK then
+          return
+        end
+        local p, s = entry:match('^([^:%s]+):(%S+)$')
+        p = p or entry
+        by_project[p] = by_project[p] or {}
+        by_project[p][s or ''] = true
+      end)
+    end
+  end
+  sessions_cache = { at = now, by_project = by_project }
+  return by_project
+end
+
+local function collapse(title)
+  local lead, body = split_lead(title)
+  local by_project = project_sessions()
+  local out = {}
+  each_entry(body, function(entry)
+    local p = entry:match('^([^:%s]+):%S+$')
+    if p and by_project[p] and next(by_project[p], next(by_project[p])) == nil then
+      entry = p
+    end
+    table.insert(out, entry)
+  end)
+  return lead .. table.concat(out, ',')
+end
+
 wezterm.on('format-tab-title', function(tab, _tabs, _panes, _config, _hover, max_width)
-  local title = tab_label(tab)
+  local title = collapse(tab_label(tab))
   if not title:find(SSH_TAB_MARK, 1, true) then
     return wezterm.truncate_right(title, max_width)
   end
