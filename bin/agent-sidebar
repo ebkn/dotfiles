@@ -124,15 +124,37 @@ build_rows() {
     # looking undimmed in the sidebar. 256-colour 244 does not depend on the
     # theme the way "bright black" (90) does.
     def dim($s): esc + "[38;5;244m" + $s + esc + "[0m";
+    # The glyphs agent-state.sh glyph_of publishes, with their separators, as
+    # an alternation for bare_title and split_lead. Every other copy of their
+    # spelling is listed in glyph_of comment.
+    def state_glyphs: "🛑|🟢|▶ ";
     # A tab title is set-titles-string: the @claude_glyph of every pane, then
     # the window name, or "≫ " and the remote title (its own glyphs first) for
     # an ssh pane. The glyphs are dropped because each agent row below the tab
-    # already shows its own; repeated on the tab they say nothing more. They
-    # are the ones agent-state.sh glyph_of publishes, with their separators.
+    # already shows its own; repeated on the tab they say nothing more.
     # remote_session also compares its result exactly with remote window
     # names, so it must leave the bare window name and nothing else: a glyph
     # it misses unmatches, silently, an ssh tab whose title carries it.
-    def bare_title: sub("^(🛑|🟢|▶ |≫ )+"; "");
+    def bare_title: sub("^(" + state_glyphs + "|≫ )+"; "");
+    # A window is named <project>:<session> per pane, commas between panes
+    # (tmux-pane-titles, agent-label.md). The session part is dropped from a
+    # project that every tab shows with one session only, as the tab bar
+    # does (wezterm.lua, collapse): the same rule, written twice, so change
+    # both together. $n is project -> how many sessions the tabs show of it;
+    # an entry with no ":" is a session of its own, so dotfiles beside
+    # dotfiles:x keeps the :x. Matched with no space in it, so a title some
+    # other program set (user@host: ~/x) is left alone.
+    def split_lead: capture("^(?<lead>(" + state_glyphs + "|≫| )*)(?<body>.*)$");
+    def project_of: [capture("^(?<p>[^:\\s]+):(?<s>\\S+)$")] | .[0];
+    def collapse($n):
+      split_lead as $l
+      | $l.lead + ($l.body | split(",")
+          | map(project_of as $m | if $m != null and ($n[$m.p] // 0) == 1 then $m.p else . end)
+          | join(","));
+    def sessions_by_project:
+      [ .[] | split_lead | .body | split(",")[] | select(. != "" and . != "≫")
+        | (project_of // {p: ., s: ""}) ]
+      | group_by(.p) | map({(.[0].p): (map(.s) | unique | length)}) | add // {};
     # What is typed there lands on another machine: said by a tag in front,
     # in the colours wezterm.lua gives an ssh tab (SSH_TAB_ACTIVE, the purple
     # of the tmux SSH status), so the sidebar and the tab bar say it the same
@@ -141,7 +163,7 @@ build_rows() {
     # other tab title is. A red tag was tried and was louder still.
     def ssh_tag: esc + "[38;2;214;153;182;48;2;70;63;72mssh" + esc + "[0m ";
     # The same test wezterm.lua makes: set-titles-string marks an ssh pane "≫".
-    def tab_text: bare_title as $t | if contains("≫") then ssh_tag + $t else $t end;
+    def tab_text($n): (bare_title | collapse($n)) as $t | if contains("≫") then ssh_tag + $t else $t end;
 
     (lines($clients) | map({(.[0]): .[1]}) | add // {}) as $session_of_tty
     | lines($actors) as $actors
@@ -154,9 +176,11 @@ build_rows() {
     | [$tab_ids[] as $t | $panes | map(select(.tab_id == $t)) | .[0]
        | . + {session: ($session_of_tty[.tty_name] // "")}] as $tabs
     | ($tabs | map(select(.session != "") | {(.session): .}) | add // {}) as $tab_of_session
+    # Every tab, ssh ones included: the set the tab bar counts over.
+    | ($tabs | map(.title) | sessions_by_project) as $nsess
 
     # $a is one --actors row: 3 host, 4 session, 5 window, 6 window name,
-    # 9 pane, 10 state, 11 since, 12 blocked, 13 dir (see tmux-agents.md).
+    # 9 pane, 10 state, 11 since, 12 blocked, 13 dir, 14 what (see tmux-agents.md).
     # Its field 0 is the tmux-agents key, never split here.
     #
     # Order: blocked first, because those are the rows worth going to; then
@@ -237,8 +261,12 @@ build_rows() {
           # nowhere, so the name is dimmed to say so beforehand.
           + (if $tpane == "" then dim($name) else $name end)
           + (if $more > 0 then " +" + ($more | tostring) else "" end)
-          + (if $a[8] != "" then "  " + dim($a[8]) else "" end);
-      def agent_name($b): $b[0] | if .[7] != "" then .[7] else .[6] end;
+          # Then what the agent is doing (agent-label), or, while it waits on
+          # you, the question: that is the thing to read before going there.
+          + (if $a[8] != "" then "  " + dim($a[8])
+             elif ($a[14] // "") != "" then "  " + dim($a[14])
+             else "" end);
+      def agent_name($b): $b[0] | if .[7] != "" then .[7] else .[6] | collapse($nsess) end;
       def agent($b; $tab; $twin; $tpane): agent_row("A"; $b; $tab; $twin; $tpane; agent_name($b));
 
     # The list is groups of rows: one per WezTerm window, one per remote host,
@@ -273,9 +301,9 @@ build_rows() {
             # the window mixes them, else the title with its tag left off.
             | window_in_view($tab) as $view
             | ($view.mixed or (($local | length) > 0 and ($remote | length) > 0)) as $mixed
-            | (if $view.mixed then $view.local_name
-               elif $mixed then $tab.title | bare_title
-               else $tab.title | tab_text end) as $title
+            | (if $view.mixed then $view.local_name | collapse($nsess)
+               elif $mixed then $tab.title | bare_title | collapse($nsess)
+               else $tab.title | tab_text($nsess) end) as $title
             # A tab with one agent row is that row, under the tab title: a
             # line of its own for the tab said nothing the agent row did not.
             # It stays a T row, so it is marked and banded as the tab, and it

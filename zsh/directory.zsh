@@ -65,10 +65,22 @@ if [[ -n "$TMUX" ]]; then
     git_dir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || {
       tmux set-option -p @git_worktree '' 2>/dev/null
       tmux set-option -p @git_branch '' 2>/dev/null
+      tmux set-option -p @git_project '' 2>/dev/null
       return
     }
     common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
     branch=$(git branch --show-current 2>/dev/null)
+
+    # The repository's own name, the same in every worktree of it: a linked
+    # worktree's directory is named after its branch, so its basename says
+    # nothing about which project the tab is. The common dir is the main
+    # checkout's .git (or a bare repo's foo.git). tmux-pane-titles leads the
+    # tab label with it.
+    if [[ ${common_dir:t} == .git ]]; then
+      tmux set-option -p @git_project "${common_dir:h:t}" 2>/dev/null
+    else
+      tmux set-option -p @git_project "${${common_dir:t}%.git}" 2>/dev/null
+    fi
 
     # Worktree: git-dir differs from common-dir
     if [[ "$git_dir" != "$common_dir" ]]; then

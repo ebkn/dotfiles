@@ -39,9 +39,9 @@ click elsewhere.
                           ← and a blank line under it
 dotfiles                  ← the tab this sidebar is in; its window comes first
 🛑  3m dotfiles +1  Bash: rm -rf …  ← +1: one more agent in this directory
-🟢 12m tests
+🟢 12m dotfiles:tests  add title cases  ← what the agent is doing
                           ← one blank row: the next tab
-🟢 12m api-server         ← a tab with one agent: one row, the tab's title
+🟢 12m api  fix login  ← one tab on project api: no session part
 ────────────────────────  ← a rule: the next WezTerm window
 ssh notes                 ← an ssh tab: a tag in the tab bar's ssh purple
 ▶  40s notes              ← the agents of the remote session it shows
@@ -94,13 +94,26 @@ looking undimmed in the sidebar.
 
 The tab row is the tab's own title (what the tab bar shows) **without its state
 glyphs**: each agent row under it already shows its own, and the tab bar keeps
-the summary. They are stripped by their exact spelling (`bare_title`), so a
+the summary. They are stripped by their exact spelling (`state_glyphs`, and
+`TITLE_LEAD` in wezterm.lua; agent-state.sh `glyph_of` lists every copy), so a
 glyph added to `agent-state.sh` has to be added there too; one that is not
-shows up in front of the tab's name, and an ssh tab whose title carries it
-matches no remote session while it does ([below](#remote-agents-sit-under-the-ssh-tab-showing-their-session)). Rows come from
+shows up in front of the tab's name, an ssh tab whose title carries it
+matches no remote session while it does ([below](#remote-agents-sit-under-the-ssh-tab-showing-their-session)),
+and the title it leads counts as a project of its own, so another tab of the
+real project loses the session part that told the two apart. Rows come from
 `tmux-agents --actors`: the same glyphs and blocked set as `prefix + A` and the
 tab bar, laid out by tab. The sidebar replaced the `prefix + a` picker, which
 listed the same rows in a popup.
+
+**Names are `<project>:<session>`, and a project one session shows is its
+name alone** ([agent-label](agent-label.md#what-the-tab-is-called)): counted
+over every tab's title, ssh tabs included, the same rule as the tab bar's
+(`collapse` here and in wezterm.lua, each naming the other). It is applied to
+the tab rows and to the window names on agent rows, never to what
+`remote_session` matches, which compares the remote window name as it is.
+After the name an agent row shows what the agent is doing (`what`, from
+agent-label, dimmed like the age), or, while it is blocked, the note instead:
+the question is the thing to read before going there.
 
 **Order: blocked first, then the most recently changed.** Blocked rows are the
 ones worth going to; after them, the work you were just in. Agents are ordered

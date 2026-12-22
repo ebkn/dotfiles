@@ -387,6 +387,45 @@ assert_eq "two agents in one directory are one row, so the tab stays merged" "�
 tmux kill-window -t india:i-twin
 rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
 
+# --- project:session names -------------------------------------------------------
+
+# Names are <project>:<session> (agent-label.md). The session part is dropped
+# from a project that only one session shows across every tab, as the tab bar
+# does: beta and foxtrot show two sessions of proj, so both keep theirs; plain
+# is the only tab on solo. A window name on an agent row follows the same
+# count. (An ssh tab's title goes through the same collapse after its lead is
+# split off; the remote fixture's window name has no ":", so it is not
+# asserted here.) What an agent is doing follows its name,
+# except while a note says why it is blocked.
+cp "$work/wez.json" "$work/wez.json.orig"
+sed -i.bak -e 's/"beta-title"/"proj:one"/' -e 's/"foxtrot-title"/"proj:two"/' \
+  -e 's/"plain-title"/"solo:only"/' "$work/wez.json"
+label_panes="$(pane_of alpha:a-main) $(pane_of alpha:a-other)"
+for p in $label_panes; do
+  tmux set-option -p -t "$p" @claude_session_id "sid-$p"
+  tmux set-option -p -t "$p" @agent_label_sid "sid-$p"
+  tmux set-option -p -t "$p" @agent_what 'fix the thing'
+done
+# By id: a ":" in the name would read as a session:window target.
+a_main_win=$(tmux display-message -p -t alpha:a-main '#{window_id}')
+tmux rename-window -t "$a_main_win" 'solo:only'
+rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
+names=$(agent-sidebar --rows | strip | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')
+assert_contains "two sessions of a project keep their names" "$names" "proj:one"
+assert_contains "the other one too" "$names" "proj:two"
+assert_contains "a project one tab shows is its name alone" "$names" $'\nsolo\n'
+assert_contains "an agent window on it too, then what it is doing" "$names" "▶ N solo  fix the thing"
+assert_contains "a note wins over what it is doing" "$names" "🛑 N a-other +1  needs permission"
+assert_contains "what it is doing is dimmed" "$(agent-sidebar --rows | grep -F 'fix the thing')" \
+  $'\033[38;5;244mfix the thing'
+# The rest of the suite expects the names it had.
+mv "$work/wez.json.orig" "$work/wez.json"
+tmux rename-window -t "$a_main_win" a-main
+for p in $label_panes; do
+  for o in @claude_session_id @agent_label_sid @agent_what; do tmux set-option -p -u -t "$p" "$o"; done
+done
+rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
+
 # --- the window this sidebar is in comes first -----------------------------------
 
 # Tab 4 is in the second WezTerm window: from there, that window's group is at

@@ -27,6 +27,13 @@ that is what lets the tab glyph exist with no `#()` subprocess and lets
 `status-interval` stay at 30s. Same storage pattern as `@ssh_host` /
 `@git_branch`.
 
+**Stop also starts [agent-label](../../../bin/agent-label.md)** `--pane`, in the
+background and detached from the hook's output, which names the session for
+the tab (`@agent_short`) and the sidebar (`@agent_what`) by asking a small
+model. The hook publishes neither option and waits for nothing: a model call
+takes seconds, and the turn has ended. `AGENT_LABEL_BIN` replaces
+`~/.local/bin/agent-label` (the suite's stub).
+
 **The separator is baked into `@claude_glyph` per glyph**, since the
 emoji-presentation ones already occupy two cells while the narrow `▶` needs a
 trailing space; `bin/tmux-agents` mirrors the same rule to keep its columns

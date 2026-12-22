@@ -418,11 +418,16 @@ glyph_of() {
   # why the set is built from single-codepoint shapes rather than from the signs
   # these states would otherwise want.
   #
-  # bin/agent-sidebar strips these from tab titles by their exact spelling
-  # (bare_title): a new glyph, or a new separator, has to be added there too.
-  # Missing there, it does more than show on the tab: the sidebar matches ssh
-  # tabs to remote sessions by that stripped title, and an ssh tab whose title
-  # carries the glyph would silently match none while it does.
+  # Every copy of this spelling, the one list of them: bin/tmux-agents draws
+  # them (render_list, `glyph =`), and bin/agent-sidebar (state_glyphs) and
+  # wezterm.lua (TITLE_LEAD) strip them from tab titles by their exact
+  # spelling. A new glyph, or a new separator, goes in each. Missing in a
+  # stripper, it does more than
+  # show on the tab: the sidebar matches ssh tabs to remote sessions by that
+  # stripped title, and an ssh tab whose title carries the glyph would
+  # silently match none while it does; and both count a title it leads as a
+  # project of its own, so another tab of the real project would lose the
+  # session part that told the two apart.
   #
   # Hue is what the tab bar resolves at that size, and it carries exactly one
   # question: is it worth going there. So hue groups the states by that answer
@@ -714,6 +719,16 @@ case "$mode" in
     # compaction does not).
     record stalled
     publish
+    # Name the session for the tab bar and the sidebar (bin/agent-label.md).
+    # Here because the end of a turn is when Claude Code has titled the
+    # session, and once per turn is often enough for a title. In the
+    # background and detached from the hook's output: a model call takes
+    # seconds, and the turn must not wait on a label. Cached, so most turns
+    # cost one short process.
+    label_bin=${AGENT_LABEL_BIN:-$HOME/.local/bin/agent-label}
+    if [ -x "$label_bin" ]; then
+      "$label_bin" --pane "$TMUX_PANE" </dev/null >/dev/null 2>&1 &
+    fi
     ;;
   subagent-start)
     parse_agent

@@ -1,0 +1,227 @@
+#!/bin/bash
+# agent-label: short names for the tab bar and the agent sidebar, asked of a
+# small model once per change and cached.
+#
+# Usage:
+#   agent-label --pane <tmux pane>   name the Claude session in that pane:
+#                                    @agent_short (the tab) and @agent_what
+#                                    (the sidebar), from its title and branch
+#   agent-label --project <name>     shorten a long project name, kept in the
+#                                    cache tmux-pane-titles reads
+#
+# Started in the background by agent-state.sh (Stop) and tmux-pane-titles,
+# never waited on: a model call takes seconds. Everything is cached, so the
+# common call reads one tmux line and exits. See bin/agent-label.md.
+
+set -eo pipefail
+
+readonly TAB=$'\t'
+cache=${AGENT_LABEL_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/agent-label}
+claude_bin=${AGENT_LABEL_CLAUDE:-claude}
+# Kept in step with tmux-pane-titles, which cuts to the same widths until a
+# name arrives: a project over PROJECT_MAX is the only one asked about.
+readonly PROJECT_MAX=8
+readonly SHORT_MAX=12
+readonly WHAT_MAX=24
+# A failed project is asked again after this long, not on every prompt: a host
+# where claude is not signed in would otherwise try on each one.
+readonly RETRY_AFTER=86400
+
+self=$0
+case $self in
+  */*) ;;
+  *) self=$(command -v -- "$self") ;;
+esac
+bindir=$(cd "$(dirname "$self")" && pwd)
+
+# lock <name> — one model call per name at a time. mkdir is atomic. A lock
+# older than five minutes belongs to a call that died holding it.
+lock() {
+  local d="$cache/lock/$1"
+  mkdir -p "$cache/lock"
+  if mkdir "$d" 2>/dev/null; then
+    lockdir=$d
+    trap 'rmdir "$lockdir" 2>/dev/null || true' EXIT
+    return 0
+  fi
+  if [ -n "$(find "$d" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then
+    rmdir "$d" 2>/dev/null || true
+    mkdir "$d" 2>/dev/null || return 1
+    lockdir=$d
+    trap 'rmdir "$lockdir" 2>/dev/null || true' EXIT
+    return 0
+  fi
+  return 1
+}
+
+# ask <prompt> <schema> — the model's JSON object, or nothing.
+#
+# Everything that would make this call part of the user's own Claude setup is
+# turned off. --safe-mode drops hooks (agent-state.sh would otherwise publish
+# this call's state onto a pane), CLAUDE.md, skills, plugins and MCP servers,
+# and keeps the sign-in, which --bare does not read. No tools: the answer is
+# in the prompt. Not saved, so it never shows up as a session to resume or
+# to review. CLAUDECODE and TMUX are dropped because the hook that starts
+# this runs inside a Claude session and a tmux pane.
+ask() {
+  local out
+  out=$(cd "$cache" && env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u TMUX -u TMUX_PANE \
+    "$claude_bin" -p --model haiku --safe-mode --tools "" --no-session-persistence \
+    --system-prompt 'You name things tersely for a narrow terminal tab. Reply only with the requested JSON.' \
+    --output-format json --json-schema "$2" "$1" 2>/dev/null </dev/null) || return 0
+  # --json-schema puts the object in structured_output; read the text result
+  # as JSON too, should a version return it there.
+  jq -c '.structured_output // (.result | fromjson?) // empty' <<<"$out" 2>/dev/null || true
+}
+
+# slug <max> — lowercase ASCII letters, digits and single dashes, cut to max.
+# Whatever the model returns, the tab gets something that cannot break a
+# title: no ":" (the project separator), "," (the pane separator) or space.
+slug() {
+  LC_ALL=C tr 'A-Z_ ' 'a-z--' | LC_ALL=C tr -cd 'a-z0-9-' | tr -s '-' |
+    cut -c "1-$1" | sed 's/^-*//; s/-*$//'
+}
+
+# phrase <max> — lowercase ASCII words, cut to max. No tab or newline, which
+# would split the --actors row it travels in.
+phrase() {
+  LC_ALL=C tr 'A-Z\t\n' 'a-z  ' | LC_ALL=C tr -cd 'a-z0-9 ./+-' | tr -s ' ' |
+    cut -c "1-$1" | sed 's/^ *//; s/ *$//'
+}
+
+# rename_windows_of <pane>... — run tmux-pane-titles in each pane's window, so
+# a name that has just arrived shows without waiting for the next prompt.
+rename_windows_of() {
+  local p
+  for p in "$@"; do
+    TMUX_PANE=$p "$bindir/tmux-pane-titles" </dev/null >/dev/null 2>&1 || true
+  done
+}
+
+name_project() {
+  local name=$1 file failed got short
+  [ -n "$name" ] && [ "${#name}" -gt "$PROJECT_MAX" ] || return 0
+  case $name in */* | .*) return 0 ;; esac
+  file="$cache/project/$name"
+  failed="$file.failed"
+  [ -s "$file" ] && return 0
+  if [ -f "$failed" ] && [ $(($(date +%s) - $(cat "$failed" 2>/dev/null || echo 0))) -lt "$RETRY_AFTER" ]; then
+    return 0
+  fi
+  mkdir -p "$cache/project"
+  lock "project-$name" || return 0
+
+  got=$(ask "Shorten this project (git repository) name to at most $PROJECT_MAX characters: $name
+Keep the part that tells this project apart and that its owner would recognise, such as a product name; drop generic words (monorepo, app, service, repo) first. Use lowercase ASCII letters, digits and dashes. Do not use initials unless nothing else fits." \
+    '{"type":"object","properties":{"short":{"type":"string"}},"required":["short"],"additionalProperties":false}')
+  short=$(jq -r '.short // empty' <<<"$got" 2>/dev/null | slug "$PROJECT_MAX") || short=""
+  if [ -z "$short" ]; then
+    date +%s >"$failed"
+    return 0
+  fi
+  printf '%s\n' "$short" >"$file.tmp"
+  mv "$file.tmp" "$file"
+  rm -f "$failed"
+
+  local panes p proj seen=" "
+  panes=$(tmux -u list-panes -a -F "#{window_id}${TAB}#{pane_id}${TAB}#{@git_project}" 2>/dev/null) || return 0
+  local targets=()
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    proj=${p##*"$TAB"}
+    [ "$proj" = "$name" ] || continue
+    case $seen in *" ${p%%"$TAB"*} "*) continue ;; esac
+    seen="$seen${p%%"$TAB"*} "
+    p=${p#*"$TAB"}
+    targets+=("${p%%"$TAB"*}")
+  done <<<"$panes"
+  [ "${#targets[@]}" -gt 0 ] && rename_windows_of "${targets[@]}"
+  return 0
+}
+
+# A title Claude Code set: a symbol (✳, or the spinner while it works), a
+# space, then what the session is about. The symbol is dropped, so the spinner
+# turning does not read as a new title. Anything else is not a title worth a
+# model call: a shell's, a host name, or Claude's own "Claude Code" before it
+# has named the session.
+session_title() {
+  local t=$1 lead
+  case $t in *" "*) ;; *) return 1 ;; esac
+  lead=${t%% *}
+  case $lead in *[A-Za-z0-9]*) return 1 ;; esac
+  t=${t#* }
+  [ -n "$t" ] && [ "$t" != "Claude Code" ] || return 1
+  printf '%s' "$t"
+}
+
+name_session() {
+  local pane=$1 info title sid proj wt br prev_sid prev_short file line got short what
+  info=$(tmux -u display-message -p -t "$pane" "#{@claude_session_id}${TAB}#{@git_project}${TAB}#{@git_worktree}${TAB}#{@git_branch}${TAB}#{@agent_label_sid}${TAB}#{@agent_short}${TAB}#{pane_title}" 2>/dev/null) || return 0
+  # Peeled field by field, not with `IFS=$'\t' read`: tab is IFS whitespace,
+  # so empty fields would collapse and shift the rest (see tmux-agents).
+  sid=${info%%"$TAB"*}
+  info=${info#*"$TAB"}
+  proj=${info%%"$TAB"*}
+  info=${info#*"$TAB"}
+  wt=${info%%"$TAB"*}
+  info=${info#*"$TAB"}
+  br=${info%%"$TAB"*}
+  info=${info#*"$TAB"}
+  prev_sid=${info%%"$TAB"*}
+  info=${info#*"$TAB"}
+  prev_short=${info%%"$TAB"*}
+  title=${info#*"$TAB"}
+
+  case $sid in "" | */* | .*) return 0 ;; esac
+  title=$(session_title "$title") || return 0
+  [ "$prev_sid" = "$sid" ] || prev_short=""
+
+  # The cache is the last title asked about and its answer, per session. The
+  # same title is never asked twice, a failed answer included (both names
+  # empty): the tab then keeps the branch name it already shows.
+  mkdir -p "$cache/session"
+  file="$cache/session/$sid"
+  line=""
+  [ -f "$file" ] && line=$(cat "$file")
+  if [ -n "$line" ] && [ "${line%%"$TAB"*}" = "$title" ]; then
+    line=${line#*"$TAB"}
+    short=${line%%"$TAB"*}
+    what=${line#*"$TAB"}
+    # Already on the pane: nothing to do, and nothing to rename.
+    [ "$prev_sid" = "$sid" ] && [ "$prev_short" = "$short" ] && return 0
+  else
+    lock "session-$sid" || return 0
+    # The previous name is offered so that a title reworded mid-session keeps
+    # the tab it had: a label that changes is one you stop recognising.
+    got=$(ask "Name this coding session.
+Project: ${proj:-unknown}
+Git branch: ${wt:-${br:-none}}
+Session title (written by the assistant, may be Japanese): $title
+Previous short name: ${prev_short:-none} (keep it unless the topic has changed)
+
+short: the topic in one or two words, lowercase ASCII, words joined by '-', at most $SHORT_MAX characters, without the project name.
+what: what is being done, lowercase English, starting with a verb such as fix, improve, add, refactor, investigate or review, at most $WHAT_MAX characters." \
+      '{"type":"object","properties":{"short":{"type":"string"},"what":{"type":"string"}},"required":["short","what"],"additionalProperties":false}')
+    short=$(jq -r '.short // empty' <<<"$got" 2>/dev/null | slug "$SHORT_MAX") || short=""
+    what=$(jq -r '.what // empty' <<<"$got" 2>/dev/null | phrase "$WHAT_MAX") || what=""
+    printf '%s\t%s\t%s\n' "$title" "$short" "$what" >"$file.tmp"
+    mv "$file.tmp" "$file"
+  fi
+
+  [ -n "$short" ] || return 0
+  tmux set-option -p -t "$pane" @agent_short "$short" \; \
+    set-option -p -t "$pane" @agent_what "$what" \; \
+    set-option -p -t "$pane" @agent_label_sid "$sid" 2>/dev/null || return 0
+  rename_windows_of "$pane"
+  return 0
+}
+
+case ${1:-} in
+  --pane) name_session "${2:-}" ;;
+  --project) name_project "${2:-}" ;;
+  *)
+    echo "usage: agent-label --pane <tmux pane> | --project <name>" >&2
+    exit 2
+    ;;
+esac
+exit 0
