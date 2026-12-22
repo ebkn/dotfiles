@@ -79,7 +79,8 @@ wez() { wezterm cli --no-auto-start "$@"; }
 # --- build the snapshot -------------------------------------------------------
 
 # build_rows — every tab and its agents (those sharing a directory as one), one
-# fzf row each, plus a W row under any agent with a note, except that a tab
+# fzf row each, plus a W row under any agent with something to show there
+# (what it is doing, or the question it asks), except that a tab
 # with one agent row is that one row (unless
 # the tab mixes ssh and local and that row is remote, which keeps its tag): a
 # hidden key, a tab, then what is shown. Shared by every sidebar, so nothing here may
@@ -91,7 +92,8 @@ wez() { wezterm cli --no-auto-start "$@"; }
 #   T  a tab; when it stands for its one agent, the host, tmux window, tmux
 #      pane and who are that agent's, as on an A row, and a click goes there
 #   A  an agent
-#   W  what the T or A row above is doing, on a line of its own; the rest of
+#   W  what the T or A row above is doing, or the question it is asking
+#      you, on a line of its own; the rest of
 #      the key is that row's, so a click goes where it goes
 # On any row naming a tmux pane, a remote agent's tmux window/pane are the
 # LOCAL pane holding its ssh connection, since that is what a jump can focus.
@@ -243,7 +245,8 @@ build_rows() {
             | if $i == null then . + [[$a]] else .[$i] += [$a] end);
       # An agent row, kind A, named by its label or window; or, kind T, a
       # tab whose one agent row this is, named by the tab (merged below);
-      # followed by its note on a W row when it has one.
+      # followed by a W row with what it is doing or the question it asks,
+      # when it has either.
       def agent_row($kind; $b; $tab; $twin; $tpane; $name):
         $b[0] as $a
         | ($b | length - 1) as $more

@@ -411,7 +411,7 @@ rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
 # count. (An ssh tab's title goes through the same collapse after its lead is
 # split off; the remote fixture's window name has no ":", so it is not
 # asserted here.) What an agent is doing follows its name,
-# except while a note says why it is blocked.
+# except while it asks a question (asking): any other note gives way to it.
 cp "$work/wez.json" "$work/wez.json.orig"
 sed -i.bak -e 's/"beta-title"/"proj:one"/' -e 's/"foxtrot-title"/"proj:two"/' \
   -e 's/"plain-title"/"solo:only"/' "$work/wez.json"

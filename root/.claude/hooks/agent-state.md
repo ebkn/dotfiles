@@ -72,6 +72,10 @@ anything that needs to tell them apart reads that, never the rendering. **A new
 the `case` in `unblock_actors` here): the sidebar's glyph and ranking and
 `prefix + A` all read "blocked" from that one list, so a state missing from it
 paints the tab red while the sidebar shows it green and `prefix + A` skips it.
+A state whose note is a question for the human must also be added where the
+sidebar picks what goes under an agent's name ([agent-sidebar](../../../bin/agent-sidebar.md)):
+it shows `@claude_note` only for `asking` and drops every other note (a
+permission prompt's is the tool call), so a question in a new state would silently go unseen there.
 
 Both halves of this cost a revision to learn. 🔘 was worn by both `stalled` and
 what is now `needs_input`, so "a worker is blocked on you" and "your turn

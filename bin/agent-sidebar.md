@@ -122,7 +122,7 @@ prompt's note is the tool call (`Bash: mv …`), which said nothing worth the
 line next to what the agent is doing, and it stayed for the whole run of an
 approved command, since no hook reports the answer
 ([tmux-agents](tmux-agents.md#the-rows-are-corrected-because-the-hooks-cannot-be)).
-A blocked agent with no `what` gets no line under it; the 🛑 says it is
+Any other blocked agent with no `what` gets no line under it; the 🛑 says it is
 blocked. Only the sidebar leaves it out: `@claude_note` and the `note` field
 of `--actors` are unchanged. It once followed the name on the same line, where a 40-cell pane cut
 it, often before its first word. The line is a row of kind `W` whose key is
