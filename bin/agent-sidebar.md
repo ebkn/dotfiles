@@ -72,7 +72,7 @@ less. It is not a `── window N ──` heading either, which said only a num
 A blank row and the rule are heading rows: a click on them does nothing.
 
 **A tab with one agent row is that row**, under the tab's title: glyph, age,
-title, `+N`, note. (Except a remote agent in a tab that mixes ssh and local:
+title, `+N`, and the note on the line under it (`W`, below). (Except a remote agent in a tab that mixes ssh and local:
 see the ssh tag below.) A separate tab row above it said nothing the agent row did
 not, and cost a line per tab. The merged row is still a tab row (`T`), so it is
 bold and banded as the tab is, and its key carries the agent's tmux window
@@ -430,7 +430,7 @@ esc alone from `DEAD_KEYS` fails its case (confirmed). The same screen must
 have no background but this tab's band (its four rows, a note among them) and the ssh tags', and
 no `▌` anywhere: no cursor, no pointer, no gutter.
 
-A second pane, six lines tall, as tab 7's sidebar (foxtrot, the fifteenth
+A second pane, six lines tall, as tab 7's sidebar (foxtrot, the sixteenth
 row): it must start with its own tab in view (`start:pos`; starting at row 1
 fails it), and every key that would move the cursor (arrows, page keys, their
 ctrl spellings, tab, ctrl-l) must leave the screen exactly as it was. Then

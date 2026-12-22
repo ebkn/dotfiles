@@ -294,7 +294,7 @@ assert_eq "no two rows share a key, a note's included" "" \
 assert_eq "an agent with no note has no row under it" "0" \
   "$(grep -c "^W|.*|$(pane_of alpha:a-main)|" <<<"$keys" || true)"
 
-# The whole screen, ages masked (they move with the clock): no row indented,
+# The whole screen, ages masked (they move with the clock): no row indented but the notes,
 # one blank row between the tabs of a window, a rule between groups, none
 # before the first. india's one agent is on its tab's row, under the tab's
 # title, not the agent's window name (i-main).

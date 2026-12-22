@@ -79,7 +79,8 @@ wez() { wezterm cli --no-auto-start "$@"; }
 # --- build the snapshot -------------------------------------------------------
 
 # build_rows — every tab and its agents (those sharing a directory as one), one
-# fzf row each, except that a tab with one agent row is that one row (unless
+# fzf row each, plus a W row under any agent with a note, except that a tab
+# with one agent row is that one row (unless
 # the tab mixes ssh and local and that row is remote, which keeps its tag): a
 # hidden key, a tab, then what is shown. Shared by every sidebar, so nothing here may
 # depend on which tab is asking.
@@ -241,7 +242,8 @@ build_rows() {
             | (if $d == "" then null else (map(.[0][13] // "") | index($d)) end) as $i
             | if $i == null then . + [[$a]] else .[$i] += [$a] end);
       # An agent row, kind A, named by its label or window; or, kind T, a
-      # tab whose one agent row this is, named by the tab (merged below).
+      # tab whose one agent row this is, named by the tab (merged below);
+      # followed by its note on a W row when it has one.
       def agent_row($kind; $b; $tab; $twin; $tpane; $name):
         $b[0] as $a
         | ($b | length - 1) as $more
@@ -279,9 +281,10 @@ build_rows() {
       def agent($b; $tab; $twin; $tpane): agent_row("A"; $b; $tab; $twin; $tpane; agent_name($b));
 
     # The list is groups of rows: one per WezTerm window, one per remote host,
-    # one for agents no tab shows. Nothing is indented, because 40 cells are
-    # too few to spend on it: a tab row is a bare title and an agent row starts
-    # with its glyph, which tells them apart. One blank row between the tabs
+    # one for agents no tab shows. Nothing is indented but the note under an
+    # agent (W, agent_row), which the indent tells from a tab title: 40 cells
+    # are too few to spend on it. A tab row is a bare title and an agent row
+    # starts with its glyph, which tells those two apart. One blank row between the tabs
     # of a window here, and a rule between groups in render, so where a
     # window ends is drawn, not left to a gap of a different size.
     #
