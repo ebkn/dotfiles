@@ -104,7 +104,12 @@ title_of() { # title_of <window id> — run the script there, echo the resulting
   # and its rename-window has been applied by then (measured: a job that slept
   # 1s and renamed held run-shell for 1.1s, and the name had changed). The poll
   # this replaces slept 0.15s before its first look, on every call.
-  tmux -L "$socket" run-shell -t "$target" "$PWD/bin/tmux-pane-titles"
+  # TMUX_PANE names the target, as a hook's shell has it: run-shell sets none,
+  # and untargeted the script renames the session's active window, which is
+  # the target only when it is the newest one.
+  local pane
+  pane=$(tmux -L "$socket" list-panes -t "$target" -F '#{pane_id}' | head -1)
+  tmux -L "$socket" run-shell -t "$target" "TMUX_PANE=$pane $PWD/bin/tmux-pane-titles"
   tmux -L "$socket" display-message -p -t "$target" '#{window_name}'
 }
 
@@ -189,6 +194,22 @@ for _ in $(seq 1 40); do
   sleep 0.05
 done
 check 'agent-label is asked to shorten it' '--project averylongproject' \
+  "$(cat "$work/label-calls" 2>/dev/null)"
+
+# Exactly 8 is kept whole and asked about by nobody. The miss above is the
+# event that shows a spawn would have landed by now.
+rm -f "$work/label-calls"
+t5h=$(new_window "$work/alpha")
+set_opts "$t5h" 0 '@git_project=eightchr' '@git_branch=fix/x'
+check 'a project of exactly 8 is kept whole' 'eightchr:x' "$(title_of "$t5h")"
+t5i=$(new_window "$work/alpha")
+set_opts "$t5i" 0 '@git_project=ninechars' '@git_branch=fix/x'
+check 'a project of 9 is cut' 'ninechar:x' "$(title_of "$t5i")"
+for _ in $(seq 1 40); do
+  [ -s "$work/label-calls" ] && break
+  sleep 0.05
+done
+check 'only the longer one is asked about' '--project ninechars' \
   "$(cat "$work/label-calls" 2>/dev/null)"
 
 printf 'avl\n' >"$AGENT_LABEL_CACHE/project/averylongproject"

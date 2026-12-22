@@ -393,7 +393,9 @@ rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
 # from a project that only one session shows across every tab, as the tab bar
 # does: beta and foxtrot show two sessions of proj, so both keep theirs; plain
 # is the only tab on solo. A window name on an agent row follows the same
-# count, and so does a remote tab. What an agent is doing follows its name,
+# count. (An ssh tab's title goes through the same collapse after its lead is
+# split off; the remote fixture's window name has no ":", so it is not
+# asserted here.) What an agent is doing follows its name,
 # except while a note says why it is blocked.
 cp "$work/wez.json" "$work/wez.json.orig"
 sed -i.bak -e 's/"beta-title"/"proj:one"/' -e 's/"foxtrot-title"/"proj:two"/' \

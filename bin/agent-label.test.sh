@@ -97,6 +97,27 @@ tmux -L "$socket" select-pane -t "$p1" -T '⠂ EAF 嵩密度のリム検出'
 label --pane "$p1"
 assert_eq 'a turned spinner is not a new title' 0 "$(calls)"
 
+# A pane that lost the name (its options cleared, or the session resumed in
+# another pane) gets it back from the cache, without a model call.
+for o in @agent_short @agent_what @agent_label_sid; do tmux -L "$socket" set-option -p -u -t "$p1" "$o"; done
+tmux -L "$socket" rename-window -t "$p1" before
+label --pane "$p1"
+assert_eq 'a cached name is put back without asking' 0 "$(calls)"
+assert_eq 'onto the pane' 'rim-detect' "$(opt "$p1" @agent_short)"
+assert_eq 'and the window renamed' 'proj:rim-detect' "$(wname "$p1")"
+
+# One call per session at a time: a held lock means another is asking.
+p1c=$(new_pane '✳ locked title' @claude_session_id=s1c @git_project=proj)
+mkdir -p "$AGENT_LABEL_CACHE/lock/session-s1c"
+label --pane "$p1c"
+assert_eq 'a held lock is left to its holder' 0 "$(calls)"
+# A lock older than five minutes belongs to a call that died holding it.
+touch -t 200001010000 "$AGENT_LABEL_CACHE/lock/session-s1c"
+label --pane "$p1c"
+assert_eq 'a stale lock is taken over' 1 "$(calls)"
+assert_status 'and released after' 1 test -d "$AGENT_LABEL_CACHE/lock/session-s1c"
+reset_calls
+
 reply '{"structured_output":{"short":"rim-detect","what":"tune rim threshold"}}'
 tmux -L "$socket" select-pane -t "$p1" -T '✳ リム検出のしきい値調整'
 label --pane "$p1"
@@ -147,14 +168,23 @@ label --project averylongproject
 assert_eq 'a named project is not asked again' 1 "$(calls)"
 
 reset_calls
-label --project short
+label --project eightchr
 label --project 'a/b-long-name'
-assert_eq 'no call for a name of 8 or less, or one that is not a file name' 0 "$(calls)"
+assert_eq 'no call for a name of exactly 8, or one that is not a file name' 0 "$(calls)"
+label --project ninechars
+assert_eq 'a name of 9 is asked about' 1 "$(calls)"
+reset_calls
 
 rm -f "$STUB_REPLY"
 label --project failingproject
 label --project failingproject
 assert_eq 'a failed project waits a day before the next try' 1 "$(calls)"
 assert_status 'and is marked' 0 test -f "$AGENT_LABEL_CACHE/project/failingproject.failed"
+# A mark older than a day (the epoch, here) is tried again.
+echo 0 >"$AGENT_LABEL_CACHE/project/failingproject.failed"
+reply '{"structured_output":{"short":"failing"}}'
+label --project failingproject
+assert_eq 'a day after a failure it is asked again' 2 "$(calls)"
+assert_eq 'and named this time' 'failing' "$(cat "$AGENT_LABEL_CACHE/project/failingproject" 2>/dev/null)"
 
 test_summary
