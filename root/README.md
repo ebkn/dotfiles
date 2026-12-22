@@ -283,7 +283,10 @@ Two scratch roots qualify: `<cwd>/tmp` (the dir `CLAUDE.md` mandates for temp
 files, removable whole) and anything at least two levels under
 `/tmp/claude-<uid>/` (Claude Code's scratchpad tree, laid out as
 `<project>/<session>/…` — never the tree root, which holds every project, nor a
-`<project>` dir, which holds every session of it).
+`<project>` dir, which holds every session of it). `session-cwd.sh` knows the
+same tree (it does not record a `cd` into it, see
+[session-cwd.md](.claude/hooks/session-cwd.md#the-scratchpad-is-not-a-move)): if
+Claude Code moves it, both change.
 
 Like `curl-guard.sh` the hook only ever emits `allow`. A glob, a redirection, a
 shell expansion, an unknown flag or a non-`rm` segment all defer — and with the

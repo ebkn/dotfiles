@@ -97,11 +97,14 @@ throwaway file; recording it sent `prefix + t` to a directory with no
 repository, where tig refuses to start. The match needs the numeric uid and the
 slash after it, so a directory merely named `claude-notes` still counts. If
 Claude Code moves its scratchpad (it honours a temp-dir override), the symptom
-comes back with the new path, and the pattern in the jq filter is what to widen.
+comes back with the new path. Two places then need the new one: the pattern in
+this hook's jq filter, and the scratch roots in `rm-guard.sh`
+([root/README.md](../../README.md), its rm-guard section), which would
+otherwise quietly stop auto-approving scratch cleanup.
 
 ## The trade-off it brings
 
-Any `cd` counts as moving, including one made only to look at another worktree.
+Any other `cd` counts as moving, including one made only to look at another worktree.
 That session then outranks the one working there until it moves back. The rules
 this repository gives agents (`git -C`, no `cd` in compound commands, work in the
 current directory) make such visits uncommon, and the alternative is the
