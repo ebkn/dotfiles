@@ -714,6 +714,16 @@ case "$mode" in
     # compaction does not).
     record stalled
     publish
+    # Name the session for the tab bar and the sidebar (bin/agent-label.md).
+    # Here because the end of a turn is when Claude Code has titled the
+    # session, and once per turn is often enough for a title. In the
+    # background and detached from the hook's output: a model call takes
+    # seconds, and the turn must not wait on a label. Cached, so most turns
+    # cost one short process.
+    label_bin=${AGENT_LABEL_BIN:-$HOME/.local/bin/agent-label}
+    if [ -x "$label_bin" ]; then
+      "$label_bin" --pane "$TMUX_PANE" </dev/null >/dev/null 2>&1 &
+    fi
     ;;
   subagent-start)
     parse_agent

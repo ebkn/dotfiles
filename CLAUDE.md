@@ -52,6 +52,7 @@ Claude Code loads these from `.claude/rules/` when a matching file is touched. C
 | Agent state indicator (tmux pane options, sync)  | [root/.claude/hooks/agent-state.md](root/.claude/hooks/agent-state.md) |
 | Agent listing (`--actors`), tab-glyph correction (`--sync`), answering (`prefix + A`) | [bin/tmux-agents.md](bin/tmux-agents.md), [bin/tmux-agent-view.md](bin/tmux-agent-view.md) |
 | Agent sidebar in every WezTerm tab (`SUPER+b`, mouse only) | [bin/agent-sidebar.md](bin/agent-sidebar.md) |
+| Tab names `project:session`, named by a model (`agent-label`) | [bin/agent-label.md](bin/agent-label.md), [bin/tmux-pane-titles.md](bin/tmux-pane-titles.md) |
 | tmux popups (`prefix + p`/`t`/`o`)               | [bin/tmux-popup.md](bin/tmux-popup.md) |
 | Open GitHub (`prefix + g`), from ssh too         | [bin/tmux-open-github.md](bin/tmux-open-github.md) |
 | `.tmux.conf` and the `prefix + ?` cheatsheet     | [bin/tmux-conf.md](bin/tmux-conf.md), [bin/tmux-cheatsheet.md](bin/tmux-cheatsheet.md) |

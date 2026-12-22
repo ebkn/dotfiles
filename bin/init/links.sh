@@ -133,6 +133,9 @@ link_dotfiles() {
   link_with_backup "${DOTFILES_DIR}/bin/tmux-restore-tabs" "${HOME}/.local/bin/tmux-restore-tabs"
   link_with_backup "${DOTFILES_DIR}/bin/tmux-restore-ssh-tabs" "${HOME}/.local/bin/tmux-restore-ssh-tabs"
   link_with_backup "${DOTFILES_DIR}/bin/tmux-pane-titles" "${HOME}/.local/bin/tmux-pane-titles"
+  # Beside tmux-pane-titles: each starts the other as a sibling of $0, and
+  # agent-state.sh starts it from ~/.local/bin.
+  link_with_backup "${DOTFILES_DIR}/bin/agent-label" "${HOME}/.local/bin/agent-label"
   link_with_backup "${DOTFILES_DIR}/bin/tmux-track-session" "${HOME}/.local/bin/tmux-track-session"
   link_with_backup "${DOTFILES_DIR}/bin/autossh-ssh" "${HOME}/.local/bin/autossh-ssh"
   link_with_backup "${DOTFILES_DIR}/bin/tmux-agents" "${HOME}/.local/bin/tmux-agents"

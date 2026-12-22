@@ -2,13 +2,14 @@
 #
 # tmux-pane-titles
 #
-# Label each pane in the current tmux window (ssh `≫` > `w:<worktree>` >
-# `b:<branch>` > directory basename), drop duplicates, and set the
-# comma-joined labels as the window name.
+# Label each pane in the current tmux window as `<project>:<session>` (ssh `≫`,
+# or the directory basename outside git), drop duplicates, and set the
+# comma-joined labels as the window name. See bin/tmux-pane-titles.md.
 #
 # Called only from zsh (chpwd and precmd hooks in zsh/directory.zsh, and the
-# ssh/myssh wrappers in zsh/ssh.zsh), always with no arguments, so it acts on
-# the caller's own window. It used to also run from tmux server-side hooks
+# ssh/myssh wrappers in zsh/ssh.zsh), and from bin/agent-label once it has
+# named a session, always with no arguments, so it acts on the caller's own
+# window. It used to also run from tmux server-side hooks
 # (after-new-window / after-split-window / window-layout-changed), which passed
 # a window id and needed a debounce because a layout change fires them in
 # bursts. Those hooks caused a SIGSEGV in tty_keys_next -- run-shell forking
@@ -27,36 +28,83 @@
 # Without $TMUX_PANE (not run from a pane) the untargeted form is all there is.
 target=()
 [[ -n "${TMUX_PANE:-}" ]] && target=(-t "$TMUX_PANE")
-panes=$(tmux list-panes "${target[@]}" -F '#{b:pane_current_path}	#{@ssh_host}	#{@git_worktree}	#{@git_branch}' 2>/dev/null) || exit 0
-title=$(printf '%s\n' "$panes" | awk -F'\t' '
-# Drop the type prefix before the first "/" (feature/x -> /x, fix/x -> /x).
-# The type carries almost no information once the name itself is visible, so
-# spending tab width on even two chars of it is not worth it; the leading "/"
-# is kept so the label still reads as a branch path rather than a bare word.
-# Names without a "/" are left intact. Applied to both worktree and branch
-# labels since both display a branch name.
-function strip_type(b,   n) {
+# Where bin/agent-label keeps the short project names it asked a model for.
+cache=${AGENT_LABEL_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/agent-label}
+panes=$(tmux list-panes "${target[@]}" -F '#{b:pane_current_path}	#{@ssh_host}	#{@git_worktree}	#{@git_branch}	#{@git_project}	#{@agent_short}	#{@agent_label_sid}	#{@claude_session_id}	#{pane_current_path}' 2>/dev/null) || exit 0
+out=$(printf '%s\n' "$panes" | awk -F'\t' -v cache="$cache" '
+# The project part. A name over PROJECT_MAX is shortened once by agent-label
+# (a model keeps the part that tells it apart) and read back from its cache;
+# until then, and if that never succeeds, it is cut. Every pane of a project
+# reads the same file, so they agree on the name, and so the tab bar and the
+# sidebar count it as one project. A miss is printed after the title for the
+# caller to ask agent-label about.
+function project_label(p,   f, s) {
+  if (length(p) <= 8) return p
+  f = cache "/project/" p
+  s = ""
+  if ((getline s < f) > 0 && s != "") { close(f); return s }
+  close(f)
+  if (!(p in missing)) { missing[p] = 1; order[++nmissing] = p }
+  return substr(p, 1, 8)
+}
+# The session part from the branch, before agent-label has named the session
+# or where no agent runs. The type before the first "/" is dropped
+# (feature/x -> x): the name itself says more in the width it costs. Cut, so
+# a long branch does not take the whole tab.
+function branch_label(b,   n) {
   n = index(b, "/")
-  if (n > 0) return substr(b, n)
-  return b
+  if (n > 0) b = substr(b, n + 1)
+  return substr(b, 1, 12)
 }
 {
-  dir = $1
-  ssh = $2
-  wt = $3
-  br = $4
-  # ssh: host name dropped in favour of a ≫ marker to keep the label
-  # short. Multiple ssh hosts in one window collapse to a single entry.
-  # agent-sidebar (window_in_view) parses this name, dropping the "≫"
-  # entries between the commas to title a window mixing ssh and local
-  # panes: change the marker or the separator in both.
-  if (ssh != "")     label = "≫"
-  else if (wt != "") label = "w:" strip_type(wt)
-  else if (br != "") label = "b:" strip_type(br)
-  else               label = dir
-  # The label goes in as an argument, never as the format: a branch named
-  # fix/50%-off would otherwise make "%-o" a conversion with nothing to convert.
-  if (!seen[label]++) { printf "%s%s", sep, label; sep = "," }
+  dir[NR] = $1; ssh[NR] = $2; wt[NR] = $3; br[NR] = $4; proj[NR] = $5
+  path[NR] = $9
+  # A short name counts only for the session it was made for: the pane may
+  # have gone back to a shell, or on to another session, since.
+  if ($6 != "" && $7 != "" && $7 == $8) {
+    agent[NR] = $6
+    shared[$9] = $6
+  }
+}
+END {
+  for (i = 1; i <= NR; i++) {
+    # ssh: host name dropped in favour of a ≫ marker to keep the label
+    # short. Multiple ssh hosts in one window collapse to a single entry.
+    # agent-sidebar (window_in_view) parses this name, dropping the "≫"
+    # entries between the commas to title a window mixing ssh and local
+    # panes: change the marker or the separator in both.
+    if (ssh[i] != "") { label = "≫" }
+    else if (proj[i] == "" && wt[i] == "" && br[i] == "") { label = dir[i] }
+    else {
+      # No @git_project: a shell started before directory.zsh published it.
+      # The basename is the project in a main checkout, the best guess left.
+      p = project_label(proj[i] != "" ? proj[i] : dir[i])
+      # A shell beside the agent, in its directory, is the same piece of
+      # work, so it takes the agent name rather than adding a second label.
+      s = (i in agent) ? agent[i] : (path[i] in shared) ? shared[path[i]] \
+        : branch_label(wt[i] != "" ? wt[i] : br[i])
+      # The ":" is what wezterm.lua and agent-sidebar split on to drop the
+      # session part of a project only one tab shows. Git forbids it in a
+      # branch name, and agent-label never writes one.
+      label = (s == "") ? p : p ":" s
+    }
+    # The label goes in as an argument, never as the format: a branch named
+    # fix/50%-off would otherwise make "%-o" a conversion with nothing to convert.
+    if (!seen[label]++) { printf "%s%s", sep, label; sep = "," }
+  }
+  printf "\n"
+  for (j = 1; j <= nmissing; j++) printf "%s\n", order[j]
 }')
+lines=("${(@f)out}")
+title=${lines[1]}
 [[ -n "$title" ]] && tmux rename-window "${target[@]}" -- "$title" 2>/dev/null
+# A project name no model has shortened yet: ask, in the background, so a
+# prompt never waits on it. agent-label locks and remembers a failure, so a
+# miss repeated on every prompt costs one short process, not a model call.
+label_bin=${AGENT_LABEL_BIN:-${0:A:h}/agent-label}
+if [[ -x "$label_bin" ]]; then
+  for p in "${(@)lines[2,-1]}"; do
+    [[ -n "$p" ]] && "$label_bin" --project "$p" </dev/null >/dev/null 2>&1 &!
+  done
+fi
 exit 0

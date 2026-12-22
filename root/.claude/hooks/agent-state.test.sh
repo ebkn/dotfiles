@@ -56,6 +56,14 @@ tmux -L "$SOCK" -f /dev/null new-session -d -s t 'sleep 600' || {
 # reads it from the environment it is launched with.
 XDG_STATE_HOME=$(mktemp -d)
 export XDG_STATE_HOME
+# The Stop transition starts bin/agent-label, which calls a model. A stub that
+# only notes its arguments stands in, so no case here reaches the real one
+# that `relink` puts in ~/.local/bin.
+LABEL_CALLS="$XDG_STATE_HOME/label-calls"
+AGENT_LABEL_BIN="$XDG_STATE_HOME/agent-label-stub"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\n' "$LABEL_CALLS" >"$AGENT_LABEL_BIN"
+chmod +x "$AGENT_LABEL_BIN"
+export AGENT_LABEL_BIN
 
 trap 'tmux -L "$SOCK" kill-server 2>/dev/null; rm -rf "$XDG_STATE_HOME"' EXIT
 
@@ -415,6 +423,30 @@ run 'done'
 assert_exit_zero 'done' $?
 assert_opt @claude_state stalled
 assert_opt @claude_glyph '🟢'
+
+section "done: the Stop transition asks agent-label to name this pane"
+rm -f "$LABEL_CALLS"
+run 'done'
+# In the background, so it may land a moment after the hook returns.
+for _ in $(seq 1 40); do
+  [ -s "$LABEL_CALLS" ] && break
+  sleep 0.05
+done
+if [ "$(cat "$LABEL_CALLS" 2>/dev/null)" = "--pane $PANE" ]; then
+  ok "agent-label --pane $PANE"
+else
+  bad "agent-label calls want=[--pane $PANE] got=[$(cat "$LABEL_CALLS" 2>/dev/null)]"
+fi
+rm -f "$LABEL_CALLS"
+run busy
+# Nothing observable decides an absence here: a spawn would be the hook's last
+# act, after it has returned. A short fixed window is the honest remainder.
+sleep 0.2
+if [ -e "$LABEL_CALLS" ]; then
+  bad "busy started agent-label: [$(cat "$LABEL_CALLS")]"
+else
+  ok "busy does not start agent-label"
+fi
 
 section "clear"
 run notify "$(notify_json permission_prompt 'something')"
