@@ -256,9 +256,13 @@ build_rows() {
         | ((if ($a[13] // "") != "" then $a[13] else $a[9] end) | gsub("[|\t]"; " ")) as $who
         | [ ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
             ($tab.tty_name // ""), $a[3], $twin, $tpane, $who ] as $rest
-        # What the agent is doing (agent-label), or, while it waits on you,
-        # the question: that is the thing to read before going there.
-        | (if $a[8] != "" then $a[8] elif ($a[14] // "") != "" then $a[14] else "" end) as $note
+        # What the agent is doing (agent-label), or, while it asks you
+        # something (asking: AskUserQuestion), the question: that is the
+        # thing to read before going there. Any other note is not shown: the
+        # note of a permission prompt is the tool call (Bash: mv …), noise next to
+        # what the agent is doing, and it stays for the whole of an approved
+        # command, since no hook reports the answer (tmux-agents.md).
+        | (if ($a[10] // "") == "asking" and $a[8] != "" then $a[8] else ($a[14] // "") end) as $note
         | ([$kind] + $rest | join("|"))
           # The age is dimmed like the note: it orders the rows, and once they
           # are ordered it is the least read thing on them.

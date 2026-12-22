@@ -253,7 +253,6 @@ shown=$(cut -f2 <<<"$plain" | sed -E 's/ +$//; s/^(─)+$/───/')
 
 want_keys="T|1|1|$alpha_tty|||||t1
 A|1|1|$alpha_tty||$a_other_win|$a_other_pane|$dirs/a-other|t1
-W|1|1|$alpha_tty||$a_other_win|$a_other_pane|$dirs/a-other|t1
 A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|$dirs/a-main|t1
 H||||||||
 T|5|5|$delta_tty|||||t5
@@ -300,7 +299,6 @@ assert_eq "an agent with no note has no row under it" "0" \
 # title, not the agent's window name (i-main).
 want_shown="alpha-title
 🛑 N a-other +1
-       needs permission
 ▶ N a-main
 
 delta-title
@@ -352,8 +350,12 @@ assert_eq "and so is the host its remote agents are listed under" \
   "${ssh_tag}box" "$(grep -F 'box' <<<"$rows" | grep '^H' | cut -f2)"
 assert_not_contains "a local tab has no tag" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_tag"
 assert_contains "an agent row shows glyph, age, window and how many more agents share its directory" \
-  "$shown" "🛑  5m a-other +1
-       needs permission"
+  "$shown" "🛑  5m a-other +1"
+# a-other waits on a permission prompt: its note names the tool call, which is
+# left out. remote-title asks a question (asking), which is the one note shown.
+assert_not_contains "a permission prompt's note is not shown" "$shown" "needs permission"
+assert_contains "a question is, on the line under its agent" "$shown" "🛑 30s remote-title +1
+       which one?"
 # The age is dimmed, as the note is; the window name, which says what the agent
 # is, is not.
 # Read without a band (no tab of its own), which re-opens after each reset.
@@ -429,8 +431,11 @@ assert_contains "the other one too" "$names" "proj:two"
 assert_contains "a project one tab shows is its name alone" "$names" $'\nsolo\n'
 assert_contains "an agent window on it too, then what it is doing on the line under it" "$names" "▶ N solo
        fix the thing"
-assert_contains "a note wins over what it is doing" "$names" "🛑 N a-other +1
-       needs permission"
+# A permission prompt's note is the tool call: what the agent is doing is
+# shown instead, as it would be were the agent not blocked.
+assert_contains "a permission prompt's note gives way to what it is doing" "$names" "🛑 N a-other +1
+       fix the thing"
+assert_not_contains "and the note itself is not shown" "$names" "needs permission"
 assert_contains "what it is doing is dimmed" "$(agent-sidebar --rows | grep -F 'fix the thing')" \
   $'\033[38;5;244mfix the thing'
 # The rest of the suite expects the names it had.
@@ -703,7 +708,6 @@ band=$'\033[48;2;79;88;94m'
 grey_rows() { grep -F "$band" | strip | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /'; }
 assert_eq "this tab's whole block is on grey, and nothing else" "alpha-title
 🛑 N a-other +1
-       needs permission
 ▶ N a-main" "$(grey_rows <<<"$rows")"
 assert_eq "the grey runs past the pane's edge, for fzf to cut" "1" \
   "$(grep -F 'alpha-title' <<<"$rows" | strip | cut -f2 | awk '{ print (length($0) >= 200) }')"
@@ -738,12 +742,13 @@ assert_contains "and raises the tab showing its session" "$(cat "$work/wez.log")
 tmux select-window -t alpha:a-main
 
 # The note under an agent is part of its row: a click on it goes there too.
+# remote-title's question is the one note under an agent row.
 : >"$work/wez.log"
-agent-sidebar --go "$(grep -F "|$a_other_pane|" <<<"$keys" | grep '^W')" >/dev/null
+tmux select-window -t remote:r-other
+agent-sidebar --go "$(grep '^W|3|' <<<"$keys")" >/dev/null
 assert_eq "a click on the note under an agent goes to that agent" \
-  "$a_other_win" "$(tmux display-message -p -t alpha: '#{window_id}')"
-assert_contains "and raises its tab" "$(cat "$work/wez.log")" "activate-tab --tab-id 1"
-tmux select-window -t alpha:a-main
+  "$ssh_win" "$(tmux display-message -p -t remote: '#{window_id}')"
+assert_contains "and raises its tab" "$(cat "$work/wez.log")" "activate-tab --tab-id 3"
 
 # india's one row stands for its agent as well as its tab: a click goes to the
 # agent's window, not to whatever window the session was showing.
@@ -962,12 +967,11 @@ done
 assert_eq "nor does any go anywhere" "" "$(cat "$work/wez.log")"
 
 # No cursor is drawn: no pointer, no gutter, and no background but this tab's
-# band (exactly its four rows, the note under a-other one of them) and the ssh tags' purple.
+# band (exactly its three rows) and the ssh tags' purple.
 side_screen=$(tmux capture-pane -p -e -N -t side)
-assert_eq "this tab's band is drawn on its four rows" \
+assert_eq "this tab's band is drawn on its three rows" \
   "alpha-title
 🛑 N a-other +1
-needs permission
 ▶ N a-main" "$(grep -F "$band" <<<"$side_screen" | strip | sed -E 's/^ +//; s/ +$//; s/ *[0-9]+[smhd] / N /')"
 other_bg=$(sed -e "s/$(printf '\033')\[48;2;79;88;94m//g" -e "s/$(printf '\033')\[48;2;70;63;72m//g" <<<"$side_screen" |
   grep -c "$(printf '\033')\[48;" || true)
@@ -995,7 +999,7 @@ tmux kill-session -t side
 
 # The cursor is not drawn, but fzf keeps it on screen, so where it sits decides
 # what is in view. A pane too short for the list (a line of header room and
-# five rows), as tab 7's sidebar: foxtrot is the sixteenth row, below the
+# five rows), as tab 7's sidebar: foxtrot is the fifteenth row, below the
 # first screen. It must start in view (start:pos puts the cursor on this
 # tab's row), and stay in view when a tick's rebuild adds a row above it
 # (track-current, by the key that --id-nth picks: tracked by whole lines, the

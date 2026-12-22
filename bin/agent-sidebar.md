@@ -39,7 +39,7 @@ click elsewhere.
                           ← and a blank line under it
 dotfiles                  ← the tab this sidebar is in; its window comes first
 🛑  3m dotfiles +1        ← +1: one more agent in this directory
-       Bash: rm -rf …     ← the question it is blocked on, under the name
+       which branch?      ← the question it is asking you, under the name
 🟢 12m dotfiles:tests
        add title cases    ← what the agent is doing
                           ← one blank row: the next tab
@@ -115,9 +115,16 @@ over every tab's title, ssh tabs included, the same rule as the tab bar's
 the tab rows and to the window names on agent rows, never to what
 `remote_session` matches, which compares the remote window name as it is.
 Under the name, on a line of its own, an agent row shows what the agent is
-doing (`what`, from agent-label, dimmed like the age), or, while it is
-blocked, the note instead: the question is the thing to read before going
-there. It once followed the name on the same line, where a 40-cell pane cut
+doing (`what`, from agent-label, dimmed like the age), or, while it asks you
+something (state `asking`, AskUserQuestion), the question instead: that is the
+thing to read before going there. No other note is shown. A permission
+prompt's note is the tool call (`Bash: mv …`), which said nothing worth the
+line next to what the agent is doing, and it stayed for the whole run of an
+approved command, since no hook reports the answer
+([tmux-agents](tmux-agents.md#the-rows-are-corrected-because-the-hooks-cannot-be)).
+A blocked agent with no `what` gets no line under it; the 🛑 says it is
+blocked. Only the sidebar leaves it out: `@claude_note` and the `note` field
+of `--actors` are unchanged. It once followed the name on the same line, where a 40-cell pane cut
 it, often before its first word. The line is a row of kind `W` whose key is
 the agent row's with the kind changed, so it is unique for `track-current`
 and a click on it goes where the agent row goes. It is indented seven cells
@@ -427,10 +434,10 @@ running, and after all that nothing was raised: a live pane cannot show the
 first, since the script restarts fzf in a loop. One at a time because an esc
 with more bytes right behind it reaches fzf as one escape sequence; removing
 esc alone from `DEAD_KEYS` fails its case (confirmed). The same screen must
-have no background but this tab's band (its four rows, a note among them) and the ssh tags', and
+have no background but this tab's band (its three rows) and the ssh tags', and
 no `▌` anywhere: no cursor, no pointer, no gutter.
 
-A second pane, six lines tall, as tab 7's sidebar (foxtrot, the sixteenth
+A second pane, six lines tall, as tab 7's sidebar (foxtrot, the fifteenth
 row): it must start with its own tab in view (`start:pos`; starting at row 1
 fails it), and every key that would move the cursor (arrows, page keys, their
 ctrl spellings, tab, ctrl-l) must leave the screen exactly as it was. Then
