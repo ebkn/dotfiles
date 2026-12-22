@@ -354,6 +354,8 @@ end
 --
 -- The glyphs set-titles-string puts in front of the name, and the ssh marker
 -- before a remote title (whose own glyphs follow it), are kept as they are.
+-- The glyphs are agent-state.sh glyph_of's spelling, separators included, as
+-- bin/agent-sidebar's state_glyphs is: a new one goes in all three.
 local TITLE_LEAD = { '🛑', '🟢', '▶ ', SSH_TAB_MARK, ' ' }
 
 local function split_lead(title)

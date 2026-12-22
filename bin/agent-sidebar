@@ -132,7 +132,11 @@ build_rows() {
     # remote_session also compares its result exactly with remote window
     # names, so it must leave the bare window name and nothing else: a glyph
     # it misses unmatches, silently, an ssh tab whose title carries it.
-    def bare_title: sub("^(🛑|🟢|▶ |≫ )+"; "");
+    # The glyphs agent-state.sh glyph_of publishes, as an alternation, with
+    # their separators. Written once here for bare_title and split_lead; the
+    # tab bar spells them again in wezterm.lua (TITLE_LEAD).
+    def state_glyphs: "🛑|🟢|▶ ";
+    def bare_title: sub("^(" + state_glyphs + "|≫ )+"; "");
     # A window is named <project>:<session> per pane, commas between panes
     # (tmux-pane-titles, agent-label.md). The session part is dropped from a
     # project that every tab shows with one session only, as the tab bar
@@ -141,7 +145,7 @@ build_rows() {
     # an entry with no ":" is a session of its own, so dotfiles beside
     # dotfiles:x keeps the :x. Matched with no space in it, so a title some
     # other program set (user@host: ~/x) is left alone.
-    def split_lead: capture("^(?<lead>(🛑|🟢|▶ |≫| )*)(?<body>.*)$");
+    def split_lead: capture("^(?<lead>(" + state_glyphs + "|≫| )*)(?<body>.*)$");
     def project_of: [capture("^(?<p>[^:\\s]+):(?<s>\\S+)$")] | .[0];
     def collapse($n):
       split_lead as $l
