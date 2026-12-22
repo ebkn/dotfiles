@@ -3,7 +3,7 @@
 Name the window after its panes: `<project>:<session>` for each (the
 repository, then the agent's name or the branch), `≫` for an ssh pane, the
 directory basename outside git, joined with commas. Called from zsh hooks and
-from [agent-label](agent-label.md) once it has named a session. Where the
+from [agent-label](agent-label.md) once it has named a session or a project. Where the
 names come from, and why the tab bar drops the session part, is in
 [agent-label.md](agent-label.md#what-the-tab-is-called).
 

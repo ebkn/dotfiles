@@ -90,5 +90,8 @@ a file. It pins that a title is asked about once, that a turned spinner,
 a new title is asked with the previous name, that a failure is asked once and
 names nothing, that the answer is filtered and the window renamed at once, and
 the project cases: asked once, filtered to 8, its windows renamed, a short or
-path-like name never asked, a failure marked and not retried.
+path-like name never asked (exactly 8 is not, 9 is), a failure marked, not
+asked again within a day and asked after one. Also: a cached name is put back
+on a pane that lost it without a call, and a held lock is left to its holder
+while a stale one is taken over and released.
 `agent-state.test.sh` pins that Stop, and not a tool batch, starts `--pane`.
