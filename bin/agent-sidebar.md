@@ -94,10 +94,13 @@ looking undimmed in the sidebar.
 
 The tab row is the tab's own title (what the tab bar shows) **without its state
 glyphs**: each agent row under it already shows its own, and the tab bar keeps
-the summary. They are stripped by their exact spelling (`bare_title`), so a
+the summary. They are stripped by their exact spelling (`state_glyphs`, and
+`TITLE_LEAD` in wezterm.lua; agent-state.sh `glyph_of` lists every copy), so a
 glyph added to `agent-state.sh` has to be added there too; one that is not
-shows up in front of the tab's name, and an ssh tab whose title carries it
-matches no remote session while it does ([below](#remote-agents-sit-under-the-ssh-tab-showing-their-session)). Rows come from
+shows up in front of the tab's name, an ssh tab whose title carries it
+matches no remote session while it does ([below](#remote-agents-sit-under-the-ssh-tab-showing-their-session)),
+and the title it leads counts as a project of its own, so another tab of the
+real project loses the session part that told the two apart. Rows come from
 `tmux-agents --actors`: the same glyphs and blocked set as `prefix + A` and the
 tab bar, laid out by tab. The sidebar replaced the `prefix + a` picker, which
 listed the same rows in a popup.

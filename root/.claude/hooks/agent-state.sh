@@ -418,9 +418,11 @@ glyph_of() {
   # why the set is built from single-codepoint shapes rather than from the signs
   # these states would otherwise want.
   #
-  # bin/agent-sidebar strips these from tab titles by their exact spelling
-  # (state_glyphs), and wezterm.lua does too (TITLE_LEAD): a new glyph, or a
-  # new separator, has to be added in both. Missing there, it does more than
+  # Every copy of this spelling, the one list of them: bin/tmux-agents draws
+  # them (render_list, `glyph =`), and bin/agent-sidebar (state_glyphs) and
+  # wezterm.lua (TITLE_LEAD) strip them from tab titles by their exact
+  # spelling. A new glyph, or a new separator, goes in each. Missing in a
+  # stripper, it does more than
   # show on the tab: the sidebar matches ssh tabs to remote sessions by that
   # stripped title, and an ssh tab whose title carries the glyph would
   # silently match none while it does; and both count a title it leads as a

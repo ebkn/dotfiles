@@ -32,7 +32,7 @@ target=()
 cache=${AGENT_LABEL_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/agent-label}
 panes=$(tmux list-panes "${target[@]}" -F '#{b:pane_current_path}	#{@ssh_host}	#{@git_worktree}	#{@git_branch}	#{@git_project}	#{@agent_short}	#{@agent_label_sid}	#{@claude_session_id}	#{pane_current_path}' 2>/dev/null) || exit 0
 out=$(printf '%s\n' "$panes" | awk -F'\t' -v cache="$cache" '
-# The project part. A name over PROJECT_MAX is shortened once by agent-label
+# The project part. A name over 8 (PROJECT_MAX in agent-label) is shortened once by agent-label
 # (a model keeps the part that tells it apart) and read back from its cache;
 # until then, and if that never succeeds, it is cut. Every pane of a project
 # reads the same file, so they agree on the name, and so the tab bar and the

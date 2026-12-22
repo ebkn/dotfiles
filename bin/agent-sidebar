@@ -124,18 +124,17 @@ build_rows() {
     # looking undimmed in the sidebar. 256-colour 244 does not depend on the
     # theme the way "bright black" (90) does.
     def dim($s): esc + "[38;5;244m" + $s + esc + "[0m";
+    # The glyphs agent-state.sh glyph_of publishes, with their separators, as
+    # an alternation for bare_title and split_lead. Every other copy of their
+    # spelling is listed in glyph_of comment.
+    def state_glyphs: "🛑|🟢|▶ ";
     # A tab title is set-titles-string: the @claude_glyph of every pane, then
     # the window name, or "≫ " and the remote title (its own glyphs first) for
     # an ssh pane. The glyphs are dropped because each agent row below the tab
-    # already shows its own; repeated on the tab they say nothing more. They
-    # are the ones agent-state.sh glyph_of publishes, with their separators.
+    # already shows its own; repeated on the tab they say nothing more.
     # remote_session also compares its result exactly with remote window
     # names, so it must leave the bare window name and nothing else: a glyph
     # it misses unmatches, silently, an ssh tab whose title carries it.
-    # The glyphs agent-state.sh glyph_of publishes, as an alternation, with
-    # their separators. Written once here for bare_title and split_lead; the
-    # tab bar spells them again in wezterm.lua (TITLE_LEAD).
-    def state_glyphs: "🛑|🟢|▶ ";
     def bare_title: sub("^(" + state_glyphs + "|≫ )+"; "");
     # A window is named <project>:<session> per pane, commas between panes
     # (tmux-pane-titles, agent-label.md). The session part is dropped from a
