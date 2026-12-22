@@ -438,6 +438,26 @@ assert_contains "a permission prompt's note gives way to what it is doing" "$nam
 assert_not_contains "and the note itself is not shown" "$names" "needs permission"
 assert_contains "what it is doing is dimmed" "$(agent-sidebar --rows | grep -F 'fix the thing')" \
   $'\033[38;5;244mfix the thing'
+# A question is the one note that wins over what the agent is doing: it is
+# what to read before going there. With no question text, asking shows what
+# it is doing, never an empty line.
+# By id: the window is named solo:only here.
+main_pane=$(pane_of "$a_main_win")
+main_state=$(tmux show-options -p -v -t "$main_pane" @claude_state)
+tmux set-option -p -t "$main_pane" @claude_state asking
+rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
+names=$(agent-sidebar --rows | strip | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')
+assert_contains "asking with no question shows what it is doing" "$names" "solo
+       fix the thing"
+tmux set-option -p -t "$main_pane" @claude_note 'which branch?'
+rm -f "$TMPDIR/agent-sidebar-$UID/snapshot"
+names=$(agent-sidebar --rows | strip | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')
+assert_contains "a question wins over what it is doing" "$names" "solo
+       which branch?"
+assert_eq "and what it is doing is not shown beside it" "1" \
+  "$(grep -c 'fix the thing' <<<"$names")"
+tmux set-option -p -t "$main_pane" @claude_state "$main_state"
+tmux set-option -p -u -t "$main_pane" @claude_note
 # The rest of the suite expects the names it had.
 mv "$work/wez.json.orig" "$work/wez.json"
 tmux rename-window -t "$a_main_win" a-main
