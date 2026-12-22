@@ -285,6 +285,14 @@ H||||~||||h~
 A|||||$(tmux display-message -p -t gamma: '#{window_id}')|$(pane_of gamma:g-main)|$dirs/g-main|h~"
 assert_eq "every tab of every window, each agent under the tab showing its session; tabs and agents blocked first, then the most recent" \
   "$want_keys" "$keys"
+# fzf tracks the cursor by key (--id-nth 1): a note row sharing its agent's
+# key would make two rows one.
+assert_eq "no two rows share a key, a note's included" "" \
+  "$(grep -v '^H' <<<"$keys" | sort | uniq -d)"
+# A note row only under an agent with something to say: a-main has neither
+# a note nor a what, so nothing follows it.
+assert_eq "an agent with no note has no row under it" "0" \
+  "$(grep -c "^W|.*|$(pane_of alpha:a-main)|" <<<"$keys" || true)"
 
 # The whole screen, ages masked (they move with the clock): no row indented,
 # one blank row between the tabs of a window, a rule between groups, none
@@ -593,6 +601,16 @@ assert_eq "drawn as the agent under the tab's tagged title" \
 tmux select-window -t remote:r-other
 agent-sidebar --go "$merged_key" >/dev/null
 assert_eq "and a click brings the ssh pane's window forward" \
+  "$ssh_win" "$(tmux display-message -p -t remote: '#{window_id}')"
+# The merged row's note is under it too, on a W row keyed as the row above,
+# so a click on the note goes where the merged row goes.
+note_row=$(agent-sidebar --rows | strip | grep '^W|3|')
+assert_eq "a merged tab's note is on a row of its own under it" \
+  "W|3|3|$remote_tty|box|$ssh_win|$ssh_pane|/srv/work|t3"$'\t'"       which one?" \
+  "$(sed -E 's/ +$//' <<<"$note_row")"
+tmux select-window -t remote:r-other
+agent-sidebar --go "$(cut -f1 <<<"$note_row")" >/dev/null
+assert_eq "and a click on that note brings the ssh pane's window forward" \
   "$ssh_win" "$(tmux display-message -p -t remote: '#{window_id}')"
 cp "$remote_rows.orig" "$remote_rows"
 rm -f "$snap"
