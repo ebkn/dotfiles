@@ -38,10 +38,13 @@ click elsewhere.
 ⌘b hide · C-q w switch session  ← the header: keys, not rows
                           ← and a blank line under it
 dotfiles                  ← the tab this sidebar is in; its window comes first
-🛑  3m dotfiles +1  Bash: rm -rf …  ← +1: one more agent in this directory
-🟢 12m dotfiles:tests  add title cases  ← what the agent is doing
+🛑  3m dotfiles +1        ← +1: one more agent in this directory
+       Bash: rm -rf …     ← the question it is blocked on, under the name
+🟢 12m dotfiles:tests
+       add title cases    ← what the agent is doing
                           ← one blank row: the next tab
-🟢 12m api  fix login  ← one tab on project api: no session part
+🟢 12m api                ← one tab on project api: no session part
+       fix login
 ────────────────────────  ← a rule: the next WezTerm window
 ssh notes                 ← an ssh tab: a tag in the tab bar's ssh purple
 ▶  40s notes              ← the agents of the remote session it shows
@@ -58,7 +61,7 @@ names the keys for the sidebar and the tabs it lists: `SUPER+b` and
 leaves `pos()` counting rows only. It is fixed, so a refusal (below) goes in
 the footer: `change-header` would have wiped the keys.
 
-**Nothing is indented.** At 40 cells, four of them on every agent row was a
+**Nothing is indented** but the note under an agent (below). At 40 cells, four of them on every agent row was a
 tenth of the width. A tab row and an agent row are told apart without it: a
 tab's title has no glyph in front (below), an agent row always starts with one.
 One blank row goes between the tabs of a window, and a dim rule (`─`, padded
@@ -111,9 +114,16 @@ over every tab's title, ssh tabs included, the same rule as the tab bar's
 (`collapse` here and in wezterm.lua, each naming the other). It is applied to
 the tab rows and to the window names on agent rows, never to what
 `remote_session` matches, which compares the remote window name as it is.
-After the name an agent row shows what the agent is doing (`what`, from
-agent-label, dimmed like the age), or, while it is blocked, the note instead:
-the question is the thing to read before going there.
+Under the name, on a line of its own, an agent row shows what the agent is
+doing (`what`, from agent-label, dimmed like the age), or, while it is
+blocked, the note instead: the question is the thing to read before going
+there. It once followed the name on the same line, where a 40-cell pane cut
+it, often before its first word. The line is a row of kind `W` whose key is
+the agent row's with the kind changed, so it is unique for `track-current`
+and a click on it goes where the agent row goes. It is indented seven cells
+(glyph, space, age, space), the one indent in the list, so it sits under the
+name and is not read as a tab title. It is still one line: a note longer than
+the 33 cells left is cut at the edge (`--ellipsis=''`, below).
 
 **Order: blocked first, then the most recently changed.** Blocked rows are the
 ones worth going to; after them, the work you were just in. Agents are ordered
@@ -301,8 +311,9 @@ for picking files, and its `--accept-nth=-1` drops the hidden key while its
 ## Going to a row
 
 The key hidden in field 1 is `kind|tab|wezterm pane|tty|host|tmux window|tmux
-pane|who|block` (`who` and `block`: above, under the band). `--go` reads the
-first seven:
+pane|who|block` (`who` and `block`: above, under the band). A `W` row (the
+note under an agent) goes as the row above it does. `--go` reads the first
+seven:
 
 1. for an agent (its own row, or a tab merged with its one agent: any row whose
    key names a tmux pane), `select-window` + `select-pane` on its tmux pane
@@ -416,7 +427,7 @@ running, and after all that nothing was raised: a live pane cannot show the
 first, since the script restarts fzf in a loop. One at a time because an esc
 with more bytes right behind it reaches fzf as one escape sequence; removing
 esc alone from `DEAD_KEYS` fails its case (confirmed). The same screen must
-have no background but this tab's band (its three rows) and the ssh tags', and
+have no background but this tab's band (its four rows, a note among them) and the ssh tags', and
 no `▌` anywhere: no cursor, no pointer, no gutter.
 
 A second pane, six lines tall, as tab 7's sidebar (foxtrot, the fifteenth

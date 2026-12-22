@@ -90,6 +90,8 @@ wez() { wezterm cli --no-auto-start "$@"; }
 #   T  a tab; when it stands for its one agent, the host, tmux window, tmux
 #      pane and who are that agent's, as on an A row, and a click goes there
 #   A  an agent
+#   W  what the T or A row above is doing, on a line of its own; the rest of
+#      the key is that row's, so a click goes where it goes
 # On any row naming a tmux pane, a remote agent's tmux window/pane are the
 # LOCAL pane holding its ssh connection, since that is what a jump can focus.
 build_rows() {
@@ -250,8 +252,12 @@ build_rows() {
         # agent with none is its own pane. Remote agents share their local
         # tmux window and pane, so this is also what tells them apart.
         | ((if ($a[13] // "") != "" then $a[13] else $a[9] end) | gsub("[|\t]"; " ")) as $who
-        | ([ $kind, ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
-             ($tab.tty_name // ""), $a[3], $twin, $tpane, $who ] | join("|"))
+        | [ ($tab.tab_id // "" | tostring), ($tab.pane_id // "" | tostring),
+            ($tab.tty_name // ""), $a[3], $twin, $tpane, $who ] as $rest
+        # What the agent is doing (agent-label), or, while it waits on you,
+        # the question: that is the thing to read before going there.
+        | (if $a[8] != "" then $a[8] elif ($a[14] // "") != "" then $a[14] else "" end) as $note
+        | ([$kind] + $rest | join("|"))
           # The age is dimmed like the note: it orders the rows, and once they
           # are ordered it is the least read thing on them.
           + "\t" + $a[1]
@@ -260,12 +266,15 @@ build_rows() {
           # (a tab may still show it: shown_by does not guess). A click goes
           # nowhere, so the name is dimmed to say so beforehand.
           + (if $tpane == "" then dim($name) else $name end)
-          + (if $more > 0 then " +" + ($more | tostring) else "" end)
-          # Then what the agent is doing (agent-label), or, while it waits on
-          # you, the question: that is the thing to read before going there.
-          + (if $a[8] != "" then "  " + dim($a[8])
-             elif ($a[14] // "") != "" then "  " + dim($a[14])
-             else "" end);
+          + (if $more > 0 then " +" + ($more | tostring) else "" end),
+          # The note on a line of its own, kind W: after the name it was cut
+          # at the pane edge, often before its first word. Indented seven
+          # cells (glyph, space, age, space) so it sits under the name and
+          # reads as part of the row above, not as a tab title. Its key is
+          # the row above with kind W, so it is unique for track-current and
+          # a click on it goes where the row above goes.
+          (select($note != "")
+           | ([ "W" ] + $rest | join("|")) + "\t" + "       " + dim($note));
       def agent_name($b): $b[0] | if .[7] != "" then .[7] else .[6] | collapse($nsess) end;
       def agent($b; $tab; $twin; $tpane): agent_row("A"; $b; $tab; $twin; $tpane; agent_name($b));
 
@@ -494,7 +503,7 @@ go() {
   local kind tab wpane tty twin tpane session="" clients found
   IFS='|' read -r kind tab wpane tty _ twin tpane _ <<<"$1"
   case $kind in
-    T | A) ;;
+    T | A | W) ;;
     *) return 0 ;;
   esac
   if [ -z "$tab" ]; then

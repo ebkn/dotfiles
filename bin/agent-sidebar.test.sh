@@ -253,6 +253,7 @@ shown=$(cut -f2 <<<"$plain" | sed -E 's/ +$//; s/^(─)+$/───/')
 
 want_keys="T|1|1|$alpha_tty|||||t1
 A|1|1|$alpha_tty||$a_other_win|$a_other_pane|$dirs/a-other|t1
+W|1|1|$alpha_tty||$a_other_win|$a_other_pane|$dirs/a-other|t1
 A|1|1|$alpha_tty||$a_main_win|$(pane_of alpha:a-main)|$dirs/a-main|t1
 H||||||||
 T|5|5|$delta_tty|||||t5
@@ -269,6 +270,7 @@ T|7|7|$foxtrot_tty|||||t7
 H||||||||
 T|3|3|$remote_tty|||||t3
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|/srv/work|t3
+W|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|/srv/work|t3
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|%11|t3
 A|3|3|$remote_tty|box|$(tmux display-message -p -t "$ssh_pane" '#{window_id}')|$ssh_pane|%12|t3
 H||||||||
@@ -289,7 +291,8 @@ assert_eq "every tab of every window, each agent under the tab showing its sessi
 # before the first. india's one agent is on its tab's row, under the tab's
 # title, not the agent's window name (i-main).
 want_shown="alpha-title
-🛑 N a-other +1  needs permission
+🛑 N a-other +1
+       needs permission
 ▶ N a-main
 
 delta-title
@@ -305,7 +308,8 @@ beta-title
 foxtrot-title
 ───
 ssh remote-title
-🛑 N remote-title +1  which one?
+🛑 N remote-title +1
+       which one?
 ▶ N remote-a
 🟢 N remote-b
 
@@ -337,10 +341,11 @@ ssh_tag=$'\033[38;2;214;153;182;48;2;70;63;72mssh\033[0m '
 assert_eq "an ssh tab is its title behind an ssh tag in the ssh tab's colours" \
   "${ssh_tag}remote-title" "$(grep -m1 -F 'remote-title' <<<"$rows" | cut -f2)"
 assert_eq "and so is the host its remote agents are listed under" \
-  "${ssh_tag}box" "$(grep -F 'box' <<<"$rows" | grep -v '^A' | cut -f2)"
+  "${ssh_tag}box" "$(grep -F 'box' <<<"$rows" | grep '^H' | cut -f2)"
 assert_not_contains "a local tab has no tag" "$(grep -F 'plain-title' <<<"$rows")" "$ssh_tag"
 assert_contains "an agent row shows glyph, age, window and how many more agents share its directory" \
-  "$shown" "🛑  5m a-other +1  needs permission"
+  "$shown" "🛑  5m a-other +1
+       needs permission"
 # The age is dimmed, as the note is; the window name, which says what the agent
 # is, is not.
 # Read without a band (no tab of its own), which re-opens after each reset.
@@ -414,8 +419,10 @@ names=$(agent-sidebar --rows | strip | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smh
 assert_contains "two sessions of a project keep their names" "$names" "proj:one"
 assert_contains "the other one too" "$names" "proj:two"
 assert_contains "a project one tab shows is its name alone" "$names" $'\nsolo\n'
-assert_contains "an agent window on it too, then what it is doing" "$names" "▶ N solo  fix the thing"
-assert_contains "a note wins over what it is doing" "$names" "🛑 N a-other +1  needs permission"
+assert_contains "an agent window on it too, then what it is doing on the line under it" "$names" "▶ N solo
+       fix the thing"
+assert_contains "a note wins over what it is doing" "$names" "🛑 N a-other +1
+       needs permission"
 assert_contains "what it is doing is dimmed" "$(agent-sidebar --rows | grep -F 'fix the thing')" \
   $'\033[38;5;244mfix the thing'
 # The rest of the suite expects the names it had.
@@ -519,7 +526,8 @@ remote_shown() {
 }
 # The rows under a heading or tab, up to the next blank row or rule.
 under() { awk -v h="$1" '$0 == h { on = 1; next } on && ($0 == "" || $0 ~ /^─/) { exit } on' <<<"$2"; }
-box_all="🛑 N remote-title +1  which one?
+box_all="🛑 N remote-title +1
+       which one?
 ▶ N far-win
 ▶ N remote-a
 🟢 N remote-b"
@@ -539,7 +547,8 @@ printf 'box\ttwin-sess\t@14\t%%14\tremote-title\tbusy\t%s\t\t\t\t/srv/twin\n' "$
 out=$(remote_shown)
 assert_eq "an ssh tab whose window name two remote sessions share lists no agents" \
   "" "$(under "ssh remote-title" "$out")"
-assert_eq "and both sessions stay under the host" "🛑 N remote-title +1  which one?
+assert_eq "and both sessions stay under the host" "🛑 N remote-title +1
+       which one?
 ▶ N far-win
 ▶ N remote-title
 ▶ N remote-a
@@ -551,7 +560,8 @@ cp "$remote_rows.orig" "$remote_rows"
 printf 'box\tremote-sess\t@9\t%%16\tremote-title\tbusy\t%s\t\t\t\t/srv/side\n' "$((now - 40))" >>"$remote_rows"
 out=$(remote_shown)
 assert_eq "two agents in the window the title names, in one session, still match the tab" \
-  "🛑 N remote-title +1  which one?
+  "🛑 N remote-title +1
+       which one?
 ▶ N remote-title
 ▶ N remote-a
 🟢 N remote-b" "$(under "ssh remote-title" "$out")"
@@ -562,7 +572,8 @@ cp "$remote_rows.orig" "$remote_rows"
 printf 'yonder\tfar-sess\t@15\t%%15\tremote-title\tbusy\t%s\t\t\t\t/srv/yonder\n' "$((now - 50))" >>"$remote_rows"
 out=$(remote_shown)
 assert_eq "a same-named window on another host does not unmatch the tab" \
-  "🛑 N remote-title +1  which one?
+  "🛑 N remote-title +1
+       which one?
 ▶ N remote-a
 🟢 N remote-b" "$(under "ssh remote-title" "$out")"
 assert_eq "and that host keeps its own agent" "▶ N remote-title" "$(under "ssh yonder" "$out")"
@@ -577,7 +588,7 @@ ssh_win=$(tmux display-message -p -t "$ssh_pane" '#{window_id}')
 assert_eq "an ssh tab with one remote agent is one row, keyed to its ssh pane" \
   "T|3|3|$remote_tty|box|$ssh_win|$ssh_pane|/srv/work|t3" "$merged_key"
 assert_eq "drawn as the agent under the tab's tagged title" \
-  "🛑 N ssh remote-title  which one?" \
+  "🛑 N ssh remote-title" \
   "$(agent-sidebar --rows | strip | grep '^T|3|' | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /')"
 tmux select-window -t remote:r-other
 agent-sidebar --go "$merged_key" >/dev/null
@@ -594,7 +605,8 @@ tmux new-window -d -t remote -n r-local -c "$dirs/r-local" "$IDLE"
 agent remote:r-local busy 10
 out=$(remote_shown)
 assert_eq "a tab with local and ssh agents tags the remote rows, not the tab" \
-  "🛑 N ssh remote-title +1  which one?
+  "🛑 N ssh remote-title +1
+       which one?
 ▶ N r-local
 ▶ N ssh remote-a
 🟢 N ssh remote-b" "$(under "remote-title" "$out" | sed -E 's/ +$//')"
@@ -608,7 +620,8 @@ rm -f "$snap"
 # untagged, and the remote agents carry the tag.
 local_pane=$(tmux split-window -d -P -F '#{pane_id}' -t "$ssh_pane" "$IDLE")
 tmux rename-window -t remote:r-main "≫,r-loc"
-mixed_all="🛑 N ssh remote-title +1  which one?
+mixed_all="🛑 N ssh remote-title +1
+       which one?
 ▶ N ssh remote-a
 🟢 N ssh remote-b"
 out=$(remote_shown)
@@ -644,7 +657,8 @@ tmux select-pane -t "$ssh_pane" -T "🛑remote-title"
 head -2 "$remote_rows.orig" >"$remote_rows"
 out=$(remote_shown)
 assert_eq "a mixed window with one remote agent keeps it a tagged row under the tab" \
-  "🛑 N ssh remote-title  which one?" "$(under "r-loc" "$out" | sed -E 's/ +$//')"
+  "🛑 N ssh remote-title
+       which one?" "$(under "r-loc" "$out" | sed -E 's/ +$//')"
 cp "$remote_rows.orig" "$remote_rows"
 tmux kill-pane -t "$local_pane"
 tmux rename-window -t remote:r-main r-main
@@ -670,7 +684,8 @@ assert_eq "and ends fzf once the script has changed since" \
 band=$'\033[48;2;79;88;94m'
 grey_rows() { grep -F "$band" | strip | cut -f2 | sed -E 's/ +$//; s/ *[0-9]+[smhd] / N /'; }
 assert_eq "this tab's whole block is on grey, and nothing else" "alpha-title
-🛑 N a-other +1  needs permission
+🛑 N a-other +1
+       needs permission
 ▶ N a-main" "$(grey_rows <<<"$rows")"
 assert_eq "the grey runs past the pane's edge, for fzf to cut" "1" \
   "$(grep -F 'alpha-title' <<<"$rows" | strip | cut -f2 | awk '{ print (length($0) >= 200) }')"
@@ -678,7 +693,8 @@ assert_contains "and survives the reset after the dimmed age" \
   "$(grep -F 'a-other' <<<"$rows" | head -1)" $'\033[0m'"$band a-other"
 assert_eq "an ssh tab's sidebar greys its own block: the tab and its remote agents" \
   "ssh remote-title
-🛑 N remote-title +1  which one?
+🛑 N remote-title +1
+       which one?
 ▶ N remote-a
 🟢 N remote-b" "$(AGENT_SIDEBAR_TAB=3 agent-sidebar --rows | grey_rows)"
 assert_eq "a sidebar with no tab of its own greys nothing" "" \
@@ -697,10 +713,18 @@ assert_contains "and focuses its pane, leaving the sidebar" "$wez" "activate-pan
 assert_eq "and clears a refusal left in the footer" "change-footer()" "$out"
 
 : >"$work/wez.log"
-agent-sidebar --go "$(grep -F "|$a_other_pane|" <<<"$keys")" >/dev/null
+agent-sidebar --go "$(grep -F "|$a_other_pane|" <<<"$keys" | grep '^A')" >/dev/null
 assert_eq "an agent row brings its own tmux window forward" \
   "$a_other_win" "$(tmux display-message -p -t alpha: '#{window_id}')"
 assert_contains "and raises the tab showing its session" "$(cat "$work/wez.log")" "activate-tab --tab-id 1"
+tmux select-window -t alpha:a-main
+
+# The note under an agent is part of its row: a click on it goes there too.
+: >"$work/wez.log"
+agent-sidebar --go "$(grep -F "|$a_other_pane|" <<<"$keys" | grep '^W')" >/dev/null
+assert_eq "a click on the note under an agent goes to that agent" \
+  "$a_other_win" "$(tmux display-message -p -t alpha: '#{window_id}')"
+assert_contains "and raises its tab" "$(cat "$work/wez.log")" "activate-tab --tab-id 1"
 tmux select-window -t alpha:a-main
 
 # india's one row stands for its agent as well as its tab: a click goes to the
@@ -920,11 +944,12 @@ done
 assert_eq "nor does any go anywhere" "" "$(cat "$work/wez.log")"
 
 # No cursor is drawn: no pointer, no gutter, and no background but this tab's
-# band (exactly its three rows) and the ssh tags' purple.
+# band (exactly its four rows, the note under a-other one of them) and the ssh tags' purple.
 side_screen=$(tmux capture-pane -p -e -N -t side)
-assert_eq "this tab's band is drawn on its three rows" \
+assert_eq "this tab's band is drawn on its four rows" \
   "alpha-title
-🛑 N a-other +1  needs permission
+🛑 N a-other +1
+needs permission
 ▶ N a-main" "$(grep -F "$band" <<<"$side_screen" | strip | sed -E 's/^ +//; s/ +$//; s/ *[0-9]+[smhd] / N /')"
 other_bg=$(sed -e "s/$(printf '\033')\[48;2;79;88;94m//g" -e "s/$(printf '\033')\[48;2;70;63;72m//g" <<<"$side_screen" |
   grep -c "$(printf '\033')\[48;" || true)
@@ -952,7 +977,7 @@ tmux kill-session -t side
 
 # The cursor is not drawn, but fzf keeps it on screen, so where it sits decides
 # what is in view. A pane too short for the list (a line of header room and
-# five rows), as tab 7's sidebar: foxtrot is the fifteenth row, below the
+# five rows), as tab 7's sidebar: foxtrot is the sixteenth row, below the
 # first screen. It must start in view (start:pos puts the cursor on this
 # tab's row), and stay in view when a tick's rebuild adds a row above it
 # (track-current, by the key that --id-nth picks: tracked by whole lines, the
