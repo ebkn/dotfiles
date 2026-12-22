@@ -198,6 +198,18 @@ and nothing else.
 
 Consequences worth knowing:
 
+- **The width is held, not only set at the split.** WezTerm rescales every
+  split when a window's size or DPI changes (dragging it to another display),
+  so sidebars split at different moments drifted apart: 34 to 41 cells in one
+  window, and one at 10, which read as closed. `update-status` puts each
+  sidebar of the focused window back to `SIDEBAR_COLS` (40), shrinking only
+  when that would leave the tab's own pane narrower than the sidebar, and
+  never under `SIDEBAR_MIN_PCT` (15%) of the tab. Every tab of a window is
+  one width, so they agree. It goes through `wezterm cli adjust-pane-size
+  --pane-id`, which reaches a sidebar in a tab not in front and leaves the
+  focus alone; the Lua `AdjustPaneSize` acts only on the active tab's active
+  pane. The cost: a sidebar dragged wider by hand springs back within a
+  second, and a zoomed tab is left as it is.
 - **Each tab's sidebar is its own process**, so moving between tabs does not
   carry the scroll position. It does not need to: each sidebar starts with,
   and bands, the tab it is in.

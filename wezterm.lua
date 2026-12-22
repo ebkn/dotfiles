@@ -160,7 +160,20 @@ local SSH_TAB_INACTIVE = { bg = '#332c36', fg = '#a88fa3' }
 -- title and the agent_sidebar user var; either marks a sidebar pane.
 local SIDEBAR_TITLE = 'agent-sidebar'
 -- Cells, not a fraction: the list has a natural width, the window does not.
+-- The width is held there, not only set at the split: WezTerm rescales every
+-- split when the window's size or DPI changes (moving it between displays), so
+-- sidebars split at different moments drifted to different widths, down to 10
+-- cells, which read as closed. maintain_sidebars puts each back every tick.
 local SIDEBAR_COLS = 40
+-- The floor, as a share of the tab, for a window too narrow for SIDEBAR_COLS.
+local SIDEBAR_MIN_PCT = 15
+
+-- SIDEBAR_COLS, unless that would leave the tab's own pane narrower than the
+-- sidebar (one column goes to the divider); never under SIDEBAR_MIN_PCT.
+local function sidebar_width(tab_cols)
+  local fit = math.min(SIDEBAR_COLS, math.floor((tab_cols - 1) / 2))
+  return math.max(fit, math.ceil(tab_cols * SIDEBAR_MIN_PCT / 100), 1)
+end
 -- Through sh to repair PATH, as read-doc below: a GUI app on macOS inherits
 -- launchd's PATH, with no Homebrew prefix for the tmux, fzf and jq it runs.
 local SIDEBAR_ARGS = {
@@ -212,7 +225,7 @@ local function add_sidebar(tab)
   local side = main:split {
     direction = 'Left',
     top_level = true,
-    size = SIDEBAR_COLS,
+    size = sidebar_width(tab:get_size().cols),
     args = SIDEBAR_ARGS,
   }
   wezterm.GLOBAL['agent_sidebar_' .. tab:tab_id()] = side:pane_id()
@@ -230,6 +243,36 @@ local function close_pane(pane)
   wezterm.background_child_process({
     wezterm.executable_dir .. '/wezterm', 'cli', '--no-auto-start',
     'kill-pane', '--pane-id', tostring(pane:pane_id()),
+  })
+end
+
+-- Puts a tab's sidebar back to sidebar_width. Through the CLI because the Lua
+-- API can resize a pane only through AdjustPaneSize, which acts on the active
+-- tab's active pane; `adjust-pane-size --pane-id` reaches a sidebar in any tab
+-- and leaves the focus where it is. The sidebar is the first child of the
+-- tab's root split (top_level), so Right widens it and Left narrows it. A
+-- zoomed tab is left alone: its panes' sizes are the zoom's, not the split's.
+local function hold_sidebar_width(tab, side)
+  local width
+  for _, info in ipairs(tab:panes_with_info()) do
+    if info.is_zoomed then
+      return
+    end
+    if info.pane:pane_id() == side:pane_id() then
+      width = info.width
+    end
+  end
+  if not width then
+    return
+  end
+  local delta = sidebar_width(tab:get_size().cols) - width
+  if delta == 0 then
+    return
+  end
+  wezterm.background_child_process({
+    wezterm.executable_dir .. '/wezterm', 'cli', '--no-auto-start',
+    'adjust-pane-size', '--pane-id', tostring(side:pane_id()),
+    '--amount', tostring(math.abs(delta)), delta > 0 and 'Right' or 'Left',
   })
 end
 
@@ -251,16 +294,20 @@ local function toggle_sidebar()
 end
 
 -- Called from update-status, about once a second for the focused window: put
--- a sidebar into a tab opened since it was turned on, and close a tab whose
--- own pane has gone (tmux exited) and left only its sidebar behind -- that tab
--- would otherwise stay open showing a list and nothing else.
+-- a sidebar into a tab opened since it was turned on, hold every sidebar's
+-- width, and close a tab whose own pane has gone (tmux exited) and left only
+-- its sidebar behind -- that tab would otherwise stay open showing a list and
+-- nothing else. Only this window's tabs: another window's sidebars are put
+-- right once it has the focus.
 local function maintain_sidebars(window)
   local mux_window = window:mux_window()
   for _, tab in ipairs(mux_window:tabs()) do
     local side = sidebar_of(tab)
     if side and #tab:panes() == 1 then
       close_pane(side)
-    elseif sidebar_on() and not side then
+    elseif side then
+      hold_sidebar_width(tab, side)
+    elseif sidebar_on() then
       add_sidebar(tab)
     end
   end
