@@ -6,6 +6,7 @@ How changes made on the device reach the server once, without loss, and how the 
 
 | Decision | Default | Why it cannot wait |
 | --- | --- | --- |
+| What may be written offline? (rework) | Only facts that are only ever appended, never undone or edited (an answer, an open). Other changes wait for the network, and the screen says so | An undo that deletes the server's record cannot be ordered against a queued change: the queue, sent after an undo made online meanwhile, brings back what was undone. One reading app built an outbox for every move, then removed it and went read-only offline, keeping only opens |
 | Which copy is the source of truth? | The device's until the server confirms an entry, the server's after | It decides the conflict rule and what "clear offline data" loses |
 | Store facts or results? | An append-only log of facts; compute state from it | State computed on the device can be recomputed when a rule or threshold changes, for past entries too |
 | How does an entry say it was sent? | A field `synced: 0 \| 1` on the entry | IndexedDB cannot index booleans. A missing field counts as unsent, so entries stored before sync existed are sent without a migration |
