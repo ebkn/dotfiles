@@ -70,6 +70,25 @@ A gesture is a shortcut to something a visible control already does. Build that 
 - [ ] **State survives a relaunch where the user expects it** (rework) [device]
       `verify:` close the installed app completely and reopen it · `pass:` position, filters and drafts return. iOS ends background apps freely
 
+## Launch and updates
+
+A launch from the home screen comes after hours away, so it is not a revisit: what the app showed last is likely out of date. How the service worker keeps and answers the launch page, and how the app learns of a new build, is in the `build-pwa` skill's `references/pwa.md`. These are what the user sees.
+
+- [ ] **The launch is the app's colour from the first frame** (rework) [device]
+      `verify:` with the phone in dark mode, close the app completely and launch it from the home screen, on a slow network · `pass:` no other colour shows before the first screen. Until the first page paints, iOS shows its own launch screen, blank and black in dark mode, whatever the manifest's `background_color`, `theme-color` and the page's CSS say. Only `<link rel="apple-touch-startup-image">` colours it, one image per screen, each with a media query matching the screen exactly (`device-width`, `device-height`, `-webkit-device-pixel-ratio`, `orientation: portrait`). A plain image in the background colour is enough. List the screens once and render the links and the files from that list. Pin one screen's query and file name as literal text in a test, since a test built from the same list passes even with a misspelt query. Not yet confirmed on a phone: whether the app has to be added to the home screen again before iOS uses new images, and whether `apple-mobile-web-app-capable` is still needed
+- [ ] **The first screen does not wait on the network** (rework) [device]
+      `verify:` with a copy of the launch page kept, throttle the network and launch from the home screen · `pass:` the screen's layout shows at once and fills in when the data arrives. A launch page served network first showed iOS's blank screen for about 2 s while the request went through Cloudflare Access and the Worker, although the database answered in under 10 ms. Time the server first, so the fix goes where the wait is
+- [ ] **A kept launch page shows no old content: keep a shell, not the last list** (rework)
+      `verify:` launch with the copy kept, after the list has changed on another device; then again with the session expired · `pass:` no item shows before the current list, nothing on screen is replaced by different content, and an expired session shows only the sign-in prompt. The last launch's list, kept whole, showed old rows that then changed under the user's thumb: a swipe in that moment acts on a row that has already moved, and an expired session showed content before "Signed out". Keep a shell instead: the server renders the page with no data (the loader returns an empty, flagged result for a query parameter, named once in a module both the worker and the loader import), and the page draws placeholder rows. Online, the worker answers the launch page from the shell and fetches the shell again behind it, never the full page. The "A revisit is immediate" criterion above still applies to revisits within a session, which are recent enough for a copy to show
+- [ ] **Placeholders hold the real layout and nothing to act on**
+      `verify:` hold the page on its shell (block the data request) and look at it, then inspect it · `pass:` the placeholder rows have the size of real rows, so nothing jumps when the real rows replace them. They offer nothing to tap or select, and the bulk actions and notices that depend on the data are hidden. The list is `aria-busy` with a name, the rows are `aria-hidden`, and the screen does not say "empty". Keep the placeholders still: a shimmer animation is not worth adding for a wait of about a second [judgement]
+- [ ] **The shell fetches its data once, and can fail** (rework)
+      `verify:` render the route in a DOM test (jsdom, React Router's `createRoutesStub` with `hydrationData` set to the shell), so the loader runs only when the page asks for data. Then switch the fetch off in the code and run the test again · `pass:` the loader runs exactly once and the real rows replace the placeholders. Offline, the offline screen shows, and with an expired session the sign-in prompt shows, never placeholders left up for good. With the fetch switched off, the test fails. The worker's half is easy to unit-test; the page's half is not, and if it breaks, every launch stops on placeholders while the tests still pass
+- [ ] **A new build is offered, never forced** (rework)
+      `verify:` deploy a visible change while the app is open, then bring the app back to the screen; also leave it visible for a while · `pass:` a bar at the top (`role="status"`) says a new version is available, with a Reload button and a Close button. It appears on launch, on `visibilitychange`, on `online` and on a timer (every 10 minutes) [judgement]. Once closed, it stays closed in that page. It never reloads by itself, and it clears the safe area and does not cover what is being read
+- [ ] **One Reload reaches the new build** (rework) [device]
+      `verify:` deploy while the app is open on its launch page, then tap Reload once · `pass:` the new build runs and the bar is gone. If the launch page is answered from a copy, a plain `location.reload()` brings back the copy, which loads the old build's scripts. The bar then appears again, and the new build arrives only with the second reload, after the worker has stored the new copy behind the first. Make the update's reload skip the copy, or have the copy fetched again first
+
 ## Motion
 
 - [ ] **Motion explains something**
@@ -155,12 +174,12 @@ This settles the **[device]** criteria here and in the `build-pwa` skill's `pwa.
 5. Swipe rows slowly, quickly, diagonally, and change your mind halfway.
 6. Open the keyboard in every form.
 7. Turn on airplane mode while the app is open, then close and reopen it. At offline level 1 (the `build-pwa` skill's levels), the browser's own error on reopening is expected; above it, the app's own screen should appear.
-8. Close it completely and reopen it. Is it where you left it? Did the launch flash another colour?
+8. Close it completely and reopen it, once in dark mode. Is it where you left it? Did the launch flash another colour? Did old content show before the current content?
 9. Let the session expire, then open the app. Can you sign in and land back inside it?
 10. If it plays media: lock the phone, press every lock-screen button, then end playback. Does each do what it says, and does the player disappear?
 11. If it keeps the screen on: switch apps and return, then stop. Does the screen stay on, then sleep?
 12. If it saves files: save the largest one. Then connect the phone to a computer, open the web inspector on the installed app, and run `await navigator.storage.persisted()`. What does it return?
-13. Deploy a visible change while the app is open. When does it show?
+13. Deploy a visible change while the app is open. When is it offered, and does one Reload show it?
 14. If it sends push: tap a notification with the app closed, and again with it open.
 15. Use it for two days, and write down each time you hesitate.
 
