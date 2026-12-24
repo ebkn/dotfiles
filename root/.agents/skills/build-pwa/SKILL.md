@@ -10,6 +10,7 @@ The criteria live in these files. Read the ones that apply, in full, before desi
 | File | Read when |
 | --- | --- |
 | `references/pwa.md` | always: levels, install, service worker, updates, storage, push, Cloudflare Access |
+| `references/offline-sync.md` | changes made offline must reach a server (level 4) |
 
 For the screens themselves (navigation, gestures, loading states, safe areas), use the `build-app-ui` skill alongside this one.
 
