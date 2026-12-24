@@ -31,7 +31,9 @@ Each is cheap now and a rewrite later. Take the answer from the request and the 
 ## 2. Build in this order
 
 1. **Manifest and icons first**; a service worker only once something needs it.
-2. **Offline data**, at the level chosen in "Settle these first".
+2. **The update path** (build id, update check, reload) before the first cache: a cache you cannot invalidate on devices you cannot reach is the costliest bug here.
+3. **The ways back** (clear caches, clear offline data) together with the first cache, not after the first broken one.
+4. **Offline data**, at the level chosen in "Settle these first".
 
 ## 3. Verify
 

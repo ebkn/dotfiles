@@ -64,13 +64,20 @@ The failure to prevent is silent: users keep running an old version, and nobody 
 
       At level 2, the offline page carries its own styles, so that it needs no other cached file. An app that caches a row earlier than its level still follows that row
 
+- [ ] **An HTML answer is never kept under an asset's name** (rework)
+      `verify:` request `/assets/does-not-exist.js` through the worker, then list Cache Storage · `pass:` nothing is stored under that URL. An SPA fallback answers a missing file with `index.html` and 200; a cache-first handler then keeps the page as the stylesheet or script for good, and the app stays unstyled through every reload with no update offered. Keep an asset only when `res.ok && !res.redirected && res.type === "basic"` and its `content-type` is not `text/html`
+- [ ] **A build's cache is complete before its worker takes over** (level 3)
+      `verify:` install a new build online, go offline, close and reopen the app · `pass:` it opens with every screen, including chunks loaded on demand. With one cache per build, `activate` deletes the last build's files; `install` must first store the page and every built file (have the build write their list into `sw.js`), and fail if any answer is not kept
+
 - [ ] **Private data does not outlive the session** (every level)
       `verify:` sign out, inspect Cache Storage, IndexedDB and localStorage in DevTools, then go offline and reopen · `pass:` no private content is stored or shown
 - [ ] **An open page survives a deploy**
-      `verify:` open the app, switch the server to a new build, then visit a screen that loads its code on demand · `pass:` it works or offers a reload. `skipWaiting()` puts a new worker in charge of pages loaded by the old version, so old pages can request files that no longer exist
+      `verify:` open the app, switch the server to a new build, then visit a screen that loads its code on demand · `pass:` it works or offers a reload. `skipWaiting()` puts a new worker in charge of pages loaded by the old version, so old pages can request files that no longer exist. Call it only when the user reloads: post a message to `registration.waiting`, wait for `controllerchange` (with a timeout), then reload. A failed dynamic import (Vite's `vite:preloadError`) should offer the same reload
 - [ ] **A new version can be picked up, and is not forced** (rework)
-      `verify:` leave the installed app open, switch to a new build, return to it · `pass:` it learns that the build changed (compare its own build id with the server's on `visibilitychange`), offers a reload, and does not interrupt playback or typing. Refreshing data alone is not an update: it put new data into old code, and new screens never appeared
-- [ ] **There is a way out**
+      `verify:` leave the installed app open, switch to a new build, return to it · `pass:` it learns that the build changed (compare its own build id with the server's on `visibilitychange`), offers a reload, and does not interrupt playback or typing. Refreshing data alone is not an update: it put new data into old code, and new screens never appeared. Write the id into `index.html` as a `<meta>` tag and fetch `/` with `cache: "no-store"` and `redirect: "manual"`; treat any failure as "no new build". Do not compare asset names: a CSS-only change can leave the entry script's hash as it was, and Vite adds preload links to the running page. Find the tag first, then read its attributes, and test the parse against the tag exactly as the build writes it: a parse that misses turns the check off without a sign (rework)
+- [ ] **The app can clear its caches, and separately its offline data** (rework) (from level 2)
+      `verify:` find both actions in the app's own settings; run each online, then try each offline · `pass:` "clear caches" unregisters the worker, deletes every Cache Storage entry and reloads, losing nothing of the user's. "Clear offline data" (level 3+) syncs first, says what has not reached the server (counts, or that it could not count), asks, then deletes IndexedDB and the app's other storage and reloads. Both refuse while the server does not answer: without a cache the app cannot open, and without data it cannot fill itself again. A home-screen app shows no browser site settings, so without these a broken cache can only be fixed by deleting the app. Close the page's own database connection before `deleteDatabase`; when another tab blocks it, say so and keep waiting, since the delete is not withdrawn
+- [ ] **There is a way out when the app does not open at all**
       `verify:` serve a worker that deletes its caches and unregisters itself to a browser holding the real one · `pass:` after a reload, no worker and no caches remain, and the steps are written down
 
 ## 3. Offline and storage
@@ -94,7 +101,21 @@ These criteria start at level 3 unless one says otherwise.
 - [ ] **Downloads are managed by the user** (rework)
       `verify:` save several items, then save one more than any limit in the code · `pass:` sizes are shown, each can be deleted, and nothing the user saved is removed silently
 - [ ] **Offline writes arrive once** (level 4)
-      `verify:` write offline, reconnect, and drop the first response · `pass:` one record. Send on launch, on `online` and on `visibilitychange`: iOS has no Background Sync
+      `verify:` write offline, reconnect, and drop the first response · `pass:` one record. Send on launch, on `online` and on `visibilitychange`: iOS has no Background Sync. The patterns that get there are in `offline-sync.md`
+
+## Behind Cloudflare Access
+
+When Cloudflare Access (or any SSO proxy) guards the whole origin, these apply on top of the criteria above.
+
+- [ ] **Expiry is told apart from offline** (rework)
+      `verify:` let the session expire, then sync · `pass:` the app says to sign in again and keeps working from the device. Fetch the API with `redirect: "manual"`; `type === "opaqueredirect"`, 401 or 403 is "signed out", a thrown fetch is "offline". A followed redirect returns the sign-in page with 200
+- [ ] **The worker never stands in for the sign-in**
+      `verify:` read the `fetch` handler · `pass:` it never intercepts `/cdn-cgi/*` or the API, and never keeps a redirected, 401/403 or opaque answer. Precaching fetches with `redirect: "manual"`, so a lapsed session fails the install instead of storing the sign-in page as `/`
+- [ ] **The Worker checks the Access JWT on every request it receives**
+      `verify:` read the Worker's entry and its routes; send a request without `Cf-Access-Jwt-Assertion` to a local build run outside development · `pass:` every path is refused without a valid token (signed RS256 by a key from `https://<team>/cdn-cgi/access/certs`, the team as issuer, the application's AUD, not expired), not only `/api/*`. Access stops strangers, but a new route, a mistaken policy or a preview URL reaches the Worker without it. Keep the keys cached so a stranger cannot make every request fetch them. Turn preview URLs off, as each is another hostname to cover
+- [ ] **Calls between your Workers do not go through HTTP**
+      `verify:` read `services` in the Wrangler config · `pass:` another Worker is called through a Service Binding RPC entrypoint. A binding call carries no Access JWT, so an HTTP route for it would either be refused or need to skip the check
+- [ ] **The manifest loads with credentials**: the "Installable" criterion above, which Access makes certain to fail without `crossorigin="use-credentials"`
 
 ## 4. Push and badges, when needed
 
@@ -120,3 +141,5 @@ These criteria start at level 3 unless one says otherwise.
 - The 7-day rule — https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/
 - Push on iOS — https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/
 - Next.js guide — https://nextjs.org/docs/app/guides/progressive-web-apps
+- Access JWT validation — https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
+- Vite `vite:preloadError` — https://vite.dev/guide/build#load-error-handling
