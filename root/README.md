@@ -620,7 +620,7 @@ guarantee.
 
 This applies to `review-test`, `review-design`, `review-design-doc`, `review-support`,
 `check-production-readiness`, `retrospective`, `session-summary`, and the audit
-modes of `build-app-ui` and `plan-seo`. Of these, `review-design` is
+modes of `build-app-ui`, `build-pwa` and `plan-seo`. Of these, `review-design` is
 the one whose `allowed-tools` pre-approves git — the reading commands only, since the
 range under review is the input of every run — so its body also forbids
 `--output`, the flag that makes `git diff` and `git log` write a file.

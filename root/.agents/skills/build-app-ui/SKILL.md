@@ -1,18 +1,13 @@
 ---
 name: build-app-ui
-description: Criteria for building a web app that behaves like an installed app — PWA setup (manifest, service worker, updates, offline, iOS home screen) and rich app UI/UX (navigation, gestures, press feedback, loading, safe areas, motion, undo). Use when planning or building a PWA or a phone-first app UI, when adding a swipe, drag, page transition, bottom bar, sheet or offline support, or when asked why an app "feels like a web page" — "PWAを作りたい", "アプリっぽいUIにしたい", "ネイティブアプリのような操作感", "UI/UXを改善したい", "make it feel native", "installable", "/build-app-ui". Settles the costly decisions before the first screen, then gives each criterion a check and a pass condition. Also audits an existing app against the same criteria. Not for visual identity (frontend-design), a pre-launch sweep (check-production-readiness) or marketing pages.
+description: Criteria for a phone-first web app UI that feels like an installed app — navigation, gestures, press feedback, loading, empty and error states, safe areas, motion, undo. Use when planning or building a phone-first app UI, when adding a swipe, drag, page transition, bottom bar or sheet, or when asked why an app "feels like a web page" — "アプリっぽいUIにしたい", "ネイティブアプリのような操作感", "UI/UXを改善したい", "make it feel native", "/build-app-ui". Settles the costly decisions before the first screen, then gives each criterion a check and a pass condition. Also audits an existing app against the same criteria. Not for install, service workers or offline support (build-pwa), visual identity (frontend-design), a pre-launch sweep (check-production-readiness) or marketing pages.
 ---
 
 Build a web app that holds up as an app on a phone: installed, opened from the home screen, used with a thumb, on a bad network, across deploys.
 
-The criteria live in two files. Read the ones that apply, in full, before designing:
+The criteria live in `references/app-ui.md`. Read it in full before designing. When the app should also install, work offline or send push, use the `build-pwa` skill alongside this one.
 
-| File | Read when |
-| --- | --- |
-| `references/app-ui.md` | always |
-| `references/pwa.md` | the app should be installable, work offline, or send push |
-
-They come from two sources: platform documentation, and what two real phone-first apps had to rebuild after their first version. Three marks are used in both files:
+They come from two sources: platform documentation, and what two real phone-first apps had to rebuild after their first version. Three marks are used:
 
 - **(rework)**: at least one of those apps shipped without it and paid for it later.
 - **[device]**: only a real phone can settle it, for at least part of the check.
@@ -27,8 +22,7 @@ Each is cheap now and a rewrite later. Take the answer from the request and the 
 | Who scrolls: the window, or a pane inside a fixed shell? | The window if there will be no page transitions. If they are planned, choose together with the transition method: a pane, or a method that captures the whole viewport | Transitions, scroll restoration, sticky bars and overscroll all depend on it. One app replaced its transition approach because a snapshot of a window-scrolled page showed the top of the list, not the part on screen |
 | What must keep running across navigation (audio, an upload, a recording)? | Nothing | It has to live above the router. Moving it there later is structural |
 | What must survive a full relaunch? | Position, filters and drafts, saved on the device | It decides where state is kept |
-| What works offline? | Nothing: level 1 in `references/pwa.md`. Go higher once someone will open the app without a network | "Offline support" ranges from one page to a synced database. Name the screens and the data |
-| How does a new deploy reach an installed app? | The app notices a new build and offers a reload. Never a forced reload during work | An installed app has no browser reload button and can stay open for days |
+| What works offline, and how does a deploy reach an installed app? | Settle both with the `build-pwa` skill | Where state lives and which screens need an offline state follow from them |
 | Which destructive actions exist, and is each undoable? | Undo for one item, confirmation for bulk or irreversible ones | Undo needs a delayed or reversible write on the server side |
 | Light, dark, or both? | Both, from tokens | Colour is also copied into the manifest, `theme-color` and icons |
 | Which devices count? | iOS home screen and Android Chrome, one real phone of the user's | The worst bugs do not appear in a desktop browser |
@@ -38,7 +32,7 @@ Each is cheap now and a rewrite later. Take the answer from the request and the 
 1. **Shell**: viewport, safe areas, scroll container, colour tokens, focus ring, pressed state, reduced-motion rule.
 2. **One complete screen**: including its loading, empty, error, offline and long-text states.
 3. **Navigation** between two screens, with Back and scroll position correct, before adding any animation.
-4. **PWA layer**, if wanted: manifest and icons first; a service worker only once something needs it.
+4. **PWA layer**, if wanted: by the `build-pwa` skill.
 5. **Gestures and transitions last**, each on top of a control that already works by tapping.
 
 Build a shared piece (row, sheet, toast, icon button) once and reuse it. A gesture copied into a second screen will drift.
@@ -59,8 +53,6 @@ Safe-area spacing in particular was adjusted six times in one app, and reversed 
 When asked to review and not to build, this skill is **read and report only**. Do not edit files, run git commands that write (`git add`, `commit`, `push`), open a PR, deploy, or create, change or delete data in a real environment. Some hosts run these without asking, so the absence of a prompt is not permission.
 
 The only exception is app data: you may create, change or delete throwaway records in a local instance that the user started. File edits and git writes have no exception, including switching commits, and neither does building or starting the app. Hand a check that needs a second build, another commit, a code change, or a running app when none is running to the user, and report it by the rule at the end of "3. Verify".
-
-Judge each criterion at the app's own offline level (`references/pwa.md`). One that starts at a higher level is N/A, not a Gap.
 
 Judge each criterion as OK, Gap, N/A or Cannot verify, with `path:line` or the command and its output. Order the gaps by what a user meets first: lost work, then actions that seem dead, then layout, then polish. Report the gaps and let the user choose.
 

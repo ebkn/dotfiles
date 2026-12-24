@@ -147,7 +147,7 @@ This settles the **[device]** criteria in both files. Give it to the user when y
 4. Swipe back from the left edge. Is there one animation, and the same scroll position? Swipe in from the right edge too. Does a row action start by mistake?
 5. Swipe rows slowly, quickly, diagonally, and change your mind halfway.
 6. Open the keyboard in every form.
-7. Turn on airplane mode while the app is open, then close and reopen it. At offline level 1, the browser's own error on reopening is expected; above it, the app's own screen should appear.
+7. Turn on airplane mode while the app is open, then close and reopen it. At offline level 1 (the `build-pwa` skill's levels), the browser's own error on reopening is expected; above it, the app's own screen should appear.
 8. Close it completely and reopen it. Is it where you left it? Did the launch flash another colour?
 9. Let the session expire, then open the app. Can you sign in and land back inside it?
 10. If it plays media: lock the phone, press every lock-screen button, then end playback. Does each do what it says, and does the player disappear?

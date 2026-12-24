@@ -1,6 +1,6 @@
 # PWA criteria
 
-The marks **(rework)** and **[device]** are defined in `SKILL.md`. The phone steps are in `app-ui.md`, "Real-device pass".
+The marks **(rework)** and **[device]** are defined in `SKILL.md`. The phone steps are in the `build-app-ui` skill's `references/app-ui.md`, "Real-device pass".
 
 ## Choose a level first
 

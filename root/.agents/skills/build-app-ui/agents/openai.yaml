@@ -1,4 +1,4 @@
 interface:
   display_name: "Build App UI"
-  short_description: "Criteria for PWAs and app-like web UI, each with a check"
+  short_description: "Criteria for app-like phone web UI, each with a check"
   default_prompt: "Use $build-app-ui to plan and build this web app so that it behaves like an installed app."
