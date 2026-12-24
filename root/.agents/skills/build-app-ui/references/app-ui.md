@@ -2,18 +2,14 @@
 
 The marks **(rework)**, **[device]** and **[judgement]** are defined in `SKILL.md`.
 
+The shell of an installed app (a bottom tab bar and the home indicator, a screen that does not rubber-band, history and scroll between tabs, the system's Back, links that leave the app) is in the `build-pwa` skill's `references/app-shell.md`. This file holds what any rich phone UI needs.
+
 ## Layout and edges
 
 - [ ] **Safe areas are active and used** (rework) [device]
       `verify:` the viewport has `viewport-fit=cover`, and every element touching a screen edge uses `env(safe-area-inset-*)`; then look at each edge on a notched phone · `pass:` both are present and nothing sits under the clock or the home indicator. Without `viewport-fit=cover`, do not expect the insets to be anything but 0, so CSS that looks correct does nothing
-- [ ] **Bottom controls stay out of the home-indicator area** (rework) [device]
-      `verify:` on a notched phone from the home screen, tap the lowest control ten times, then swipe home · `pass:` no tap is lost and the gap does not look like a mistake. The inset is the strip reserved for the system swipe, not the size of the visible bar. Start with the whole inset for floating elements, and `max(own padding, inset)` for a bar whose background runs to the edge. Do not subtract a constant: the inset differs between devices
 - [ ] **One viewport unit for full-height layout** (rework) [device]
       `verify:` search for `100vh`, `100%` and `100dvh` on the root, body and shell; scroll on iOS and look for dead space · `pass:` the shell uses `dvh` consistently. Mixing them left dead space on iOS that vanished after scrolling
-- [ ] **Rubber-banding is a decision** (rework) [device]
-      `verify:` pull down at the top of a short page and of a long one · `pass:` the header stays put if it is meant to. `overscroll-behavior: none` on `html` does this; inner panes take `contain`. In iOS Safari the property has no effect on a container with nothing to scroll
-- [ ] **A removed platform feature has a replacement** (rework)
-      `verify:` list what the app disabled (pull-to-refresh, browser reload, text selection, Back) · `pass:` each has a visible equivalent. Both source apps disabled pull-to-refresh, then had to add a Reload button
 - [ ] **Floating elements do not cover content or other targets** (rework)
       `verify:` scroll to the end with every floating element showing, and press what is next to each · `pass:` the last row can be scrolled clear and nothing is pressed by accident
 - [ ] **The keyboard does not hide the field or its button** [device]
@@ -54,6 +50,10 @@ A gesture is a shortcut to something a visible control already does. Build that 
   `verify:` try each by hand, and unit-test the release decision as a pure function · `pass:` all hold
 - [ ] **Other actions account for the animation** (rework)
       `verify:` swipe a row and immediately press a bulk action · `pass:` neither is lost. If the save waits for the animation, anything that reads the list must wait for the save
+- [ ] **A gesture during a settle starts from where the control now points** (rework)
+      `verify:` flick a segmented switch or a pager, and flick or tap again before the page changes · `pass:` the second gesture turns from the new choice. While a thumb settles it already shows the new choice and the page still shows the old one; judging from the page turned the wrong way or ignored a tap back
+- [ ] **A moving indicator's position and size share one timing** (rework)
+      `verify:` drag a segmented switch's thumb to each end · `pass:` it stays inside its track. With the position faster than the width, the thumb reached the clamp still at the last segment's width and overshot it
 
 ## Navigation
 
@@ -62,7 +62,9 @@ A gesture is a shortcut to something a visible control already does. Build that 
 - [ ] **Back is one shared control** (rework)
       `verify:` find every Back control in the code, then compare the screens side by side · `pass:` one component, the same mark in the same place on every screen
 - [ ] **A revisit is immediate** (rework)
-      `verify:` go list → item → list · `pass:` the list shows from cache and refreshes behind, with no loading screen
+      `verify:` go list → item → list, and switch to a section or segment seen before, on a slow network · `pass:` it shows from a copy and refreshes behind, with no loading screen
+- [ ] **A copy never hides the user's own change** (rework) [judgement]
+      `verify:` change something in a list, then switch away and back at once · `pass:` the change stays on screen. Let only a plain revisit (a section switch, Back) ask for the copy; a revalidation after an action, a pull to refresh and a fresh tap go to the server. Keep the copy under the key the loader reads, not the path the page renders: two keys kept in step by a comment drifted. With React Router's `clientLoader.hydrate`, the first page loaded is kept too
 - [ ] **What must keep running across navigation does** (rework)
       `verify:` start audio or an upload, then visit every screen and trigger a failing action · `pass:` it continues. It lives above the router, and an action returns its error instead of throwing it into a boundary that unmounts the page
 - [ ] **State survives a relaunch where the user expects it** (rework) [device]
@@ -76,10 +78,15 @@ A gesture is a shortcut to something a visible control already does. Build that 
       `verify:` read the durations, then tap and scroll while each animation runs · `pass:` input works, and durations are roughly 100–200 ms for small changes and 250–350 ms for a full-screen push [judgement]. Set `pointer-events: none` on `::view-transition`
 - [ ] **Forward and back are separate animations** (rework)
       `verify:` watch both at quarter speed · `pass:` each starts fast and settles. Playing the forward keyframes in reverse also reverses the easing, so Back creeps and then snaps
-- [ ] **The system's own Back animation is not played twice** (rework) [device]
-      `verify:` edge-swipe back on iOS · `pass:` one animation. Skip yours when `popstate` reports `hasUAVisualTransition` (Safari 18+, Chrome 118+)
+- [ ] **The system's own Back animation is not played twice** (rework) [device]: in the `build-pwa` skill's `references/app-shell.md`. `hasUAVisualTransition` alone is not enough: WebKit did not set it on the iOS edge swipe
+- [ ] **Every transition is marked with its direction just before it** (rework)
+      `verify:` push a page, go back, then switch tabs or segments, and watch each · `pass:` a push slides in, Back slides off, a switch crossfades. A router's transition cannot carry a direction, so put it on `<html data-nav>` and select the `::view-transition-*` rules by it. The mark stays until the next one: a navigation that does not set it slides the way the last one went. A "fade" mark exists to overwrite a leftover forward or back
 - [ ] **The outgoing page is captured as the user sees it** (rework)
-      `verify:` scroll halfway, then navigate · `pass:` the old page does not jump to its top
+      `verify:` scroll halfway, then navigate · `pass:` the old page does not jump to its top. With a window that scrolls, use a transition of the whole document (`document.startViewTransition`, which React Router's `viewTransition` calls), not one that snapshots an element (React's `<ViewTransition>`), unless the content scrolls inside a pane. A fetcher's submission starts no transition: an action that leaves the page submits as a navigation
+- [ ] **A floating control holds still in a crossfade and moves with a slide** (rework)
+      `verify:` crossfade between two pages that share a floating control, then push from one of them · `pass:` the control stays put while the content fades under it, and slides away with the page on a push. Give it its own `view-transition-name` only under the fade mark: under a slide, a named element stays behind
+- [ ] **A crossfade between sibling pages is quicker than the browser's** [judgement]
+      `verify:` switch tabs or segments quickly · `pass:` the fade feels part of the tap. The default 250 ms felt slow after a tab tap; 160 ms was kept
 - [ ] **Reduced motion is respected everywhere**
       `verify:` turn it on and repeat every transition, swipe, sheet and spinner · `pass:` movement is gone and a fade or an instant change remains. Neither the browser nor React's `<ViewTransition>` does this for you. Keep every rule belonging to an animation inside the same media query (rework)
 - [ ] **View transitions are an enhancement**
@@ -139,7 +146,7 @@ A gesture is a shortcut to something a visible control already does. Build that 
 
 ## Real-device pass
 
-This settles the **[device]** criteria in both files. Give it to the user when you have no phone. Install the app, open it from the home screen, and:
+This settles the **[device]** criteria here and in the `build-pwa` skill's `pwa.md`; `app-shell.md` there adds its own steps. Give it to the user when you have no phone. Install the app, open it from the home screen, and:
 
 1. Look at the top and bottom edges on every screen. Is anything under the clock or the home indicator, or is there an odd gap?
 2. Tap the lowest controls with one thumb. Does any tap get lost or trigger the app switcher?

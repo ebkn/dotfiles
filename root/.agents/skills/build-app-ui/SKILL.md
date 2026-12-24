@@ -1,11 +1,11 @@
 ---
 name: build-app-ui
-description: Criteria for a phone-first web app UI that feels like an installed app — navigation, gestures, press feedback, loading, empty and error states, safe areas, motion, undo. Use when planning or building a phone-first app UI, when adding a swipe, drag, page transition, bottom bar or sheet, or when asked why an app "feels like a web page" — "アプリっぽいUIにしたい", "ネイティブアプリのような操作感", "UI/UXを改善したい", "make it feel native", "/build-app-ui". Settles the costly decisions before the first screen, then gives each criterion a check and a pass condition. Also audits an existing app against the same criteria. Not for install, service workers or offline support (build-pwa), visual identity (frontend-design), a pre-launch sweep (check-production-readiness) or marketing pages.
+description: Criteria for a rich phone-first web UI, installed or not — navigation, gestures, press feedback, loading, empty and error states, safe areas, motion and page transitions, cached revisits, undo. Use when planning or building a phone-first app UI, when adding a swipe, drag, segmented switch, page transition or sheet, or when asked why an app "feels like a web page" — "アプリっぽいUIにしたい", "ネイティブアプリのような操作感", "UI/UXを改善したい", "make it feel native", "/build-app-ui". Settles the costly decisions before the first screen, then gives each criterion a check and a pass condition. Also audits an existing app against the same criteria. Not for install, service workers, offline support or the installed app's shell — bottom tab bar, fixed screen, history and scroll between tabs, the system's swipe back (build-pwa); visual identity (frontend-design), a pre-launch sweep (check-production-readiness) or marketing pages.
 ---
 
 Build a web app that holds up as an app on a phone: installed, opened from the home screen, used with a thumb, on a bad network, across deploys.
 
-The criteria live in `references/app-ui.md`. Read it in full before designing. When the app should also install, work offline or send push, use the `build-pwa` skill alongside this one.
+The criteria live in `references/app-ui.md`. Read it in full before designing. When the app should also install, have a native shell (a bottom tab bar, tabs with their own history and scroll, no rubber-banding), work offline or send push, use the `build-pwa` skill alongside this one.
 
 They come from two sources: platform documentation, and what two real phone-first apps had to rebuild after their first version. Three marks are used:
 

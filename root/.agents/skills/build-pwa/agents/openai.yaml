@@ -1,4 +1,4 @@
 interface:
   display_name: "Build PWA"
-  short_description: "Criteria for installable, offline-capable web apps, each with a check"
-  default_prompt: "Use $build-pwa to plan and build this web app so that it installs, works offline and picks up each deploy."
+  short_description: "Criteria for installable, offline-capable web apps with a native shell, each with a check"
+  default_prompt: "Use $build-pwa to plan and build this web app so that it installs, behaves like a native app from the home screen, works offline and picks up each deploy."
