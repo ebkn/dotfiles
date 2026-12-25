@@ -245,12 +245,39 @@ local function wezterm_cli(args)
   wezterm.background_child_process(argv)
 end
 
+-- Seconds a CLI call on a pane is left to land before the same call is sent
+-- again. The calls are fire-and-forget, and the mux still shows the old state
+-- until one lands, so every update-status meanwhile sent it again; and
+-- update-status fires far more often than once a second while tabs are
+-- closing. Quitting with 13 tabs left holding only their sidebars once sent
+-- ~370 `kill-pane`s in one second, each a process connecting to this GUI,
+-- and WezTerm stopped responding (bin/agent-sidebar.md).
+local CLI_RESEND_SECS = 3
+
+-- wezterm_cli for one verb on one pane, sent at most once per CLI_RESEND_SECS.
+-- In wezterm.GLOBAL, as agent_sidebar_<tab> is: a local is lost whenever the
+-- config reloads, and WezTerm reloads it on every save of this file.
+local function wezterm_cli_once(verb, pane_id, args)
+  local key = 'sidebar_cli_' .. verb .. '_' .. pane_id
+  local now = os.time()
+  local sent = wezterm.GLOBAL[key]
+  if sent and now - sent < CLI_RESEND_SECS then
+    return
+  end
+  wezterm.GLOBAL[key] = now
+  local argv = { verb, '--pane-id', tostring(pane_id) }
+  for _, a in ipairs(args or {}) do
+    table.insert(argv, a)
+  end
+  wezterm_cli(argv)
+end
+
 -- Closes exactly this pane, by id. Not CloseCurrentPane through
 -- perform_action: that closes the window's *focused* pane whatever pane it is
 -- handed, so turning the sidebar off (one call per tab) closed the tmux pane
 -- of the focused tab again and again, tab after tab, detaching their sessions.
 local function close_pane(pane)
-  wezterm_cli({ 'kill-pane', '--pane-id', tostring(pane:pane_id()) })
+  wezterm_cli_once('kill-pane', pane:pane_id())
 end
 
 -- Puts a tab's sidebar back to sidebar_width, every tick: WezTerm rescales
@@ -279,8 +306,7 @@ local function hold_sidebar_width(tab, side)
   if delta == 0 then
     return
   end
-  wezterm_cli({
-    'adjust-pane-size', '--pane-id', tostring(side:pane_id()),
+  wezterm_cli_once('adjust-pane-size', side:pane_id(), {
     '--amount', tostring(math.abs(delta)), delta > 0 and 'Right' or 'Left',
   })
 end
@@ -309,8 +335,15 @@ end
 -- nothing else. Only this window's tabs: another window's sidebars are put
 -- right once it has the focus.
 local function maintain_sidebars(window)
-  local mux_window = window:mux_window()
-  for _, tab in ipairs(mux_window:tabs()) do
+  -- A window being closed still gets update-status after the mux has dropped
+  -- it, and tabs() then raises "window id N not found in mux".
+  local ok, tabs = pcall(function()
+    return window:mux_window():tabs()
+  end)
+  if not ok then
+    return
+  end
+  for _, tab in ipairs(tabs) do
     local side = sidebar_of(tab)
     if side and #tab:panes() == 1 then
       close_pane(side)
