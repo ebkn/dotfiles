@@ -35,7 +35,7 @@ Push notifications are separate: they need a service worker but no offline suppo
 - [ ] **Colours agree** (rework) [device]
       `verify:` compare the CSS background, `theme-color` (one per colour scheme), the manifest colours and the icons; then launch from the home screen · `pass:` same source or a comment linking them, and no unexpected colour on launch
 - [ ] **The app works without browser controls** (rework)
-      `verify:` in standalone mode, reach every screen and return, reload, and open an external link · `pass:` all possible from the app's own interface
+      `verify:` in standalone mode, reach every screen and return, reload, and open an external link · `pass:` all possible from the app's own interface. The shell that replaces the browser's chrome (tab bar, history, scroll, the system's Back, external links) is in `app-shell.md`
 - [ ] **Signing in works when installed** [device]
       `verify:` let the session expire, then open the installed app; repeat with third-party login · `pass:` the user returns to the app, signed in
 

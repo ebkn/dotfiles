@@ -1,18 +1,19 @@
 ---
 name: build-pwa
-description: Criteria for a web app that installs and keeps working offline — manifest and home-screen install, service worker caching and updates, offline reading and writing with sync, device storage, recovery from a broken cache, push, and apps behind Cloudflare Access. Use when planning or building a PWA, adding offline support or a service worker, or debugging an installed app that shows an old version, opens blank or unstyled, loses data offline or never syncs — "PWAを作りたい", "オフライン対応したい", "オフラインでも動かしたい", "Service Workerを入れたい", "新しい版が反映されない", "installable", "/build-pwa". Settles the costly decisions first, then gives each criterion a check and a pass condition. Also audits an existing app against the same criteria. Not for how the UI feels (build-app-ui), a pre-launch sweep (check-production-readiness) or marketing pages.
+description: Criteria for a web app that installs, behaves like a native app once installed, and keeps working offline — manifest and home-screen install; the installed shell (a bottom tab bar clear of the home indicator, a fixed screen with no rubber-banding and its own pull to refresh, tabs that replace history and keep their own scroll and section, the iOS edge swipe back, links that open Safari); service worker caching and updates, offline reading and writing with sync, device storage, recovery from a broken cache, push, and apps behind Cloudflare Access. Use when planning or building a PWA, adding a tab bar or footer, offline support or a service worker, or debugging an installed app that shows an old version, opens blank or unstyled, steps back through tabs, loses its scroll, slides twice on swipe back, loses data offline or never syncs — "PWAを作りたい", "フッターにタブを置きたい", "スワイプで戻る", "スクロール位置を保持したい", "オフライン対応したい", "オフラインでも動かしたい", "Service Workerを入れたい", "新しい版が反映されない", "installable", "/build-pwa". Settles the costly decisions first, then gives each criterion a check and a pass condition. Also audits an existing app against the same criteria. Not for gestures, transitions and screen states in general (build-app-ui), a pre-launch sweep (check-production-readiness) or marketing pages.
 ---
 
-Build a web app that installs, opens without a network, keeps what the user does offline, and picks up each deploy without losing anything.
+Build a web app that installs, behaves as a native app once the browser's chrome is gone, opens without a network, keeps what the user does offline, and picks up each deploy without losing anything.
 
 The criteria live in these files. Read the ones that apply, in full, before designing:
 
 | File | Read when |
 | --- | --- |
 | `references/pwa.md` | always: levels, install, service worker, updates, storage, push, Cloudflare Access |
+| `references/app-shell.md` | the app is used from the home screen as an app: a bottom tab bar, a fixed screen, history and scroll between tabs, the system's Back, links that leave the app |
 | `references/offline-sync.md` | changes made offline must reach a server (level 4) |
 
-For the screens themselves (navigation, gestures, loading states, safe areas), use the `build-app-ui` skill alongside this one.
+For how any rich UI is built (gestures, transitions, loading states, safe areas, undo), use the `build-app-ui` skill alongside this one.
 
 They come from two sources: platform documentation, and what real phone-first apps had to rebuild after their first version. Three marks are used in all of them:
 
@@ -32,9 +33,10 @@ Each is cheap now and a rewrite later. Take the answer from the request and the 
 ## 2. Build in this order
 
 1. **Manifest and icons first**; a service worker only once something needs it.
-2. **The update path** (build id, update check, reload) before the first cache: a cache you cannot invalidate on devices you cannot reach is the costliest bug here.
-3. **The ways back** (clear caches, clear offline data) together with the first cache, not after the first broken one.
-4. **Offline data**, at the level chosen in "Settle these first".
+2. **The shell** (`references/app-shell.md`): which pages are tabs, the bar, history and scroll keys, before any page transition is added on top.
+3. **The update path** (build id, update check, reload) before the first cache: a cache you cannot invalidate on devices you cannot reach is the costliest bug here.
+4. **The ways back** (clear caches, clear offline data) together with the first cache, not after the first broken one.
+5. **Offline data**, at the level chosen in "Settle these first".
 
 ## 3. Verify
 
