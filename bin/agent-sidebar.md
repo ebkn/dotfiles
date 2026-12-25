@@ -221,7 +221,8 @@ without the tag.
 WezTerm splits panes inside a tab; there is no window-level panel. So the
 sidebar is a pane wezterm.lua splits off the left of **every** tab (`top_level`,
 `sidebar_width` cells, below), and `SUPER+b` adds or removes all of them at once.
-`update-status`, which runs about once a second, adds one to any tab opened
+`update-status`, which runs about once a second (many times a second while
+tabs close), adds one to any tab opened
 while the sidebar is on, and closes a tab left holding nothing but its sidebar
 (its tmux client exited) — that tab would otherwise stay open showing a list
 and nothing else.
@@ -240,8 +241,19 @@ Consequences worth knowing:
   one width, so they agree. It goes through `wezterm cli adjust-pane-size
   --pane-id`, which reaches a sidebar in a tab not in front and leaves the
   focus alone; the Lua `AdjustPaneSize` acts only on the active tab's active
-  pane. The cost: a sidebar dragged wider by hand springs back within a
-  second, and a zoomed tab is left as it is.
+  pane. The cost: a sidebar dragged wider by hand springs back within a few
+  seconds, and a zoomed tab is left as it is.
+- **A CLI call on a pane is sent once, then not again for `CLI_RESEND_SECS`
+  (3s)** (`wezterm_cli_once`): the resize above, and the `kill-pane` that
+  closes a tab left holding only its sidebar. Each call is a background
+  process, and the mux shows the old state until it lands, so without the
+  hold every `update-status` until then sent it again, and `update-status`
+  fires many times a second while tabs close. Quitting with 13 tabs left as
+  bare sidebars once sent ~370 `kill-pane`s in one second (each failing
+  `pane_id N invalid` after the first, each writing a
+  `~/.local/share/wezterm/wezterm-log-<pid>.txt`), and WezTerm stopped
+  responding. A call that fails is sent again after the hold. An
+  `update-status` for a window the mux has already dropped does nothing.
 - **Each tab's sidebar is its own process**, so moving between tabs does not
   carry the scroll position. It does not need to: each sidebar starts with,
   and bands, the tab it is in.
