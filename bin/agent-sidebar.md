@@ -221,7 +221,8 @@ without the tag.
 WezTerm splits panes inside a tab; there is no window-level panel. So the
 sidebar is a pane wezterm.lua splits off the left of **every** tab (`top_level`,
 `sidebar_width` cells, below), and `SUPER+b` adds or removes all of them at once.
-`update-status`, which runs about once a second, adds one to any tab opened
+`update-status`, which runs about once a second (many times a second while
+tabs close), adds one to any tab opened
 while the sidebar is on, and closes a tab left holding nothing but its sidebar
 (its tmux client exited) — that tab would otherwise stay open showing a list
 and nothing else.

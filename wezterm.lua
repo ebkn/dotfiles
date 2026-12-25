@@ -236,7 +236,8 @@ end
 
 -- `wezterm cli` against this GUI, in the background. --no-auto-start: should
 -- the GUI socket not be found, fail rather than start a mux server of its own
--- (hold_sidebar_width calls this every tick).
+-- (wezterm_cli_once resends a call every CLI_RESEND_SECS until the mux catches
+-- up, so a missing socket would otherwise start a server again and again).
 local function wezterm_cli(args)
   local argv = { wezterm.executable_dir .. '/wezterm', 'cli', '--no-auto-start' }
   for _, a in ipairs(args) do
@@ -328,7 +329,8 @@ local function toggle_sidebar()
   end
 end
 
--- Called from update-status, about once a second for the focused window: put
+-- Called from update-status for the focused window, about once a second but
+-- many times a second while tabs close (so no unthrottled process here): put
 -- a sidebar into a tab opened since it was turned on, hold every sidebar's
 -- width, and close a tab whose own pane has gone (tmux exited) and left only
 -- its sidebar behind -- that tab would otherwise stay open showing a list and
@@ -502,7 +504,7 @@ end)
 -- built to avoid (tmux formats have no loop over panes outside the current
 -- window, so a global count cannot be a format at all). Reading titles WezTerm
 -- already holds costs no process and no tmux round-trip, so it is affordable on
--- a once-a-second callback. The cost of deriving it from the rendering is that
+-- update-status (about once a second, many times a second while tabs close). The cost of deriving it from the rendering is that
 -- this agrees with the tab bar by construction, including when the tab bar is
 -- wrong -- which is the direction worth being wrong in for an indicator whose
 -- only job is to explain what the tabs are showing.
