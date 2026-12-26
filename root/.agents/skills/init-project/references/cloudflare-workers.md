@@ -54,6 +54,24 @@ Fetch these — they are the pieces whose exact shape must match the installed t
 
 Read what you fetch before writing it in, and don't copy the template's `package.json` version pins — the template's devDependency ranges are known to lag npm; the installs above already resolved current versions under the `.npmrc` gates. Skip the template's `.prettierrc`/`.editorconfig` (Biome is this scaffold's formatter) and its `.gitignore` (Step 6's is broader).
 
+## Region — mandatory for every D1 database and R2 bucket
+
+**Never let a deploy create a D1 database or R2 bucket.** Automatic provisioning (`wrangler deploy` or Workers Builds creating a binding that has no id) takes no location. The resource then lands near wherever the build ran, which in practice is often Eastern North America. Neither location can be changed afterwards. Moving one means creating a new resource under another name and copying the data over, and D1 databases cannot be renamed. (Seen 2026-12: a Japan-only app's D1 and R2 both landed in ENAM, so every query crossed the Pacific.)
+
+1. **Ask where the users are** if the request does not say. Pick the location hint nearest them: `apac` for Japan, and `wnam`, `enam`, `weur`, `eeur` or `oc` elsewhere. A `--jurisdiction` overrides the hint, so use it only when a legal requirement asks for one.
+2. **Create each resource by hand with the hint, before the first deploy:**
+   ```bash
+   npx wrangler d1 create {name} --location={hint}
+   npx wrangler r2 bucket create {name} --location={hint}
+   ```
+   Hints are best effort. An R2 hint is honoured only the first time a bucket name is used, so a recreated bucket keeps its old location.
+3. **Verify where each one actually landed:** `npx wrangler d1 info {name}` (`running_in_region`) and `npx wrangler r2 bucket info {name}` (`location`). A query's response meta (`served_by_region`, `served_by_colo`) also names the colo. If a resource is in the wrong region, delete it and create it again. Do not bind it.
+4. **Pin the binding:** D1 by `database_id`, R2 by `bucket_name`, so no deploy provisions another.
+5. **Place the Worker beside the data** when a request makes several calls to it in turn. Use `"placement": { "region": "{provider}:{region}" }`, for example `aws:ap-southeast-1` for a D1 primary in Singapore. Placement moves only `fetch()`: Cron Triggers and RPC entrypoints still run wherever Cloudflare chooses. Smart Placement (`"mode": "smart"`) needs steady traffic from several locations, so it does not suit a low-traffic personal app.
+6. **Record the chosen region and the verified result** in the project's docs (README deploy section or design doc), so the next resource is created the same way.
+
+Run steps 3–6 when auditing an existing project too: run `wrangler d1 info` and `wrangler r2 bucket info` on every binding in `wrangler.jsonc`.
+
 ## Generated types — `wrangler types`
 
 Current guidance is to generate runtime types with `wrangler types` rather than depending on `@cloudflare/workers-types`: it writes `worker-configuration.d.ts` matched to the exact `compatibility_date`, flags, and bindings (including the `Env` interface). That file is **generated output** — gitignore it (Step 6 additions below) and make the typecheck script regenerate it, exactly the `next typegen && tsc` pattern from the Next.js path and for the same reason: a fresh CI checkout doesn't have it, and `tsconfig.json` points at it.
