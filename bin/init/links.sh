@@ -157,6 +157,7 @@ link_dotfiles() {
   link_with_backup "${DOTFILES_DIR}/bin/fzf-files" "${HOME}/.local/bin/fzf-files"
   link_with_backup "${DOTFILES_DIR}/bin/git-generated" "${HOME}/.local/bin/git-generated"
   link_with_backup "${DOTFILES_DIR}/bin/relink" "${HOME}/.local/bin/relink"
+  link_with_backup "${DOTFILES_DIR}/bin/warm-up-device" "${HOME}/.local/bin/warm-up-device"
   # Resolves its rules via the script's own path, so it works through this link.
   link_with_backup "${DOTFILES_DIR}/bin/textlint-docs" "${HOME}/.local/bin/textlint-docs"
   # Same idiom: resolves read-doc/style.css relative to its own resolved path.

@@ -1,0 +1,250 @@
+#!/bin/bash
+#
+# warm-up-device.test.sh
+#
+# The contract (bin/warm-up-device.md): the number of workers asked for are started
+# -- by argument, by WARM_UP_DEVICE_CORES, or 6 -- and every one of them is gone
+# once the command ends, however it ends: a signal, the time limit, the
+# machine going onto battery, or the command itself being killed outright.
+# It refuses to start on battery power unless --battery is given, and refuses
+# a core count or duration it cannot honour before starting anything.
+#
+# pmset and getconf are stubs: CI is Linux and has no pmset, and the CPU count
+# must not depend on the runner. The pmset stub reads the power source from a
+# file, so a case can pull the plug while the command runs.
+#
+# Workers are found as the command's child processes other than its `sleep`.
+# That they are *busy* is not asserted: CPU use over a few milliseconds is
+# not a stable observable.
+
+set -u
+
+. "$(dirname "$0")/test-lib.sh" || exit 2
+
+SCRIPT="$(cd "$(dirname "$0")" && pwd)/warm-up-device"
+
+test_tmpdir
+DIR=$TEST_TMPDIR
+mkdir -p "$DIR/stub"
+cat >"$DIR/stub/pmset" <<'STUB'
+#!/bin/sh
+read -r source <"$POWER_FILE" || exit 1
+case "$source" in
+  broken) exit 1 ;;
+esac
+printf "Now drawing from '%s'\n -InternalBattery-0 (id=1)\t80%%; present: true\n" "$source"
+STUB
+cat >"$DIR/stub/getconf" <<'STUB'
+#!/bin/sh
+echo 8
+STUB
+chmod +x "$DIR/stub/pmset" "$DIR/stub/getconf"
+
+export POWER_FILE="$DIR/power"
+export WARM_UP_DEVICE_POLL=0.05
+PATH="$DIR/stub:$PATH"
+unset WARM_UP_DEVICE_CORES
+
+# shellcheck disable=SC2329 # called from the cases below
+power() { printf '%s\n' "$1" >"$POWER_FILE"; }
+
+# worker_pids <pid> -- the command's children, without the sleep it waits on.
+# shellcheck disable=SC2329 # called from the cases below
+worker_pids() {
+  ps -A -o pid=,ppid=,comm= | awk -v parent="$1" '$2 == parent && $3 !~ /sleep$/ { print $1 }'
+}
+# has_workers <pid> <n> -- exactly n workers right now. Polled, not read once:
+# the pmset call is a child too, for the instant it runs.
+# shellcheck disable=SC2329 # called from the cases below
+has_workers() {
+  local pids
+  pids=$(worker_pids "$1")
+  # shellcheck disable=SC2086 # split on purpose: one word per pid
+  set -- "$2" $pids
+  [ $(($# - 1)) -eq "$1" ]
+}
+# all_gone <pid>... -- none of these processes is left.
+# shellcheck disable=SC2329 # called from the cases below
+all_gone() {
+  local p
+  for p in "$@"; do
+    if kill -0 "$p" 2>/dev/null; then return 1; fi
+  done
+}
+# start [args] -- run the command in the background; sets PID. Its output goes
+# to $DIR/out and $DIR/err.
+# shellcheck disable=SC2329 # called from the cases below
+start() {
+  "$SCRIPT" "$@" >"$DIR/out" 2>"$DIR/err" &
+  PID=$!
+  track_pid "$PID"
+}
+# finish -- wait for the command; sets RC, OUT, ERR.
+# shellcheck disable=SC2329 # called from the cases below
+finish() {
+  wait "$PID"
+  RC=$?
+  OUT=$(cat "$DIR/out")
+  ERR=$(cat "$DIR/err")
+}
+# run [args] -- the command to its end, for the cases that never start a worker.
+# shellcheck disable=SC2329 # called from the cases below
+run() {
+  start "$@"
+  finish
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_default_is_six_workers() {
+  power 'AC Power'
+  start -t 0
+  assert_status "no argument: 6 workers" 0 wait_until 5 has_workers "$PID" 6
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_argument_sets_the_workers() {
+  power 'AC Power'
+  start -t 0 3
+  assert_status "an argument: that many workers" 0 wait_until 5 has_workers "$PID" 3
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_environment_sets_the_default() {
+  power 'AC Power'
+  WARM_UP_DEVICE_CORES=2 start -t 0
+  assert_status "WARM_UP_DEVICE_CORES: that many workers" 0 wait_until 5 has_workers "$PID" 2
+  kill "$PID"
+  finish
+  WARM_UP_DEVICE_CORES=2 start -t 0 4
+  assert_status "an argument wins over WARM_UP_DEVICE_CORES" 0 wait_until 5 has_workers "$PID" 4
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_a_signal_stops_every_worker() {
+  local pids
+  power 'AC Power'
+  start -t 0 3
+  wait_until 5 has_workers "$PID" 3
+  pids=$(worker_pids "$PID")
+  kill "$PID"
+  finish
+  assert_eq "SIGTERM: exits 143" 143 "$RC"
+  # shellcheck disable=SC2086 # split on purpose: one word per pid
+  assert_status "SIGTERM: no worker is left" 0 wait_until 5 all_gone $pids
+}
+
+# A SIGKILL runs no trap, so nothing tells the workers to stop: they have to
+# notice for themselves that the command is gone.
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_workers_do_not_outlive_a_killed_command() {
+  local pids
+  power 'AC Power'
+  start -t 0 3
+  # Asserted, not only waited for: with no worker running, "none is left"
+  # below would pass having checked nothing.
+  assert_status "SIGKILL: three workers were running" 0 wait_until 5 has_workers "$PID" 3
+  # May hold the pid of a pmset call caught mid-run as well; it is gone by the
+  # time all_gone looks, so it cannot fail the case.
+  pids=$(worker_pids "$PID")
+  kill -9 "$PID"
+  # Reaped here: a zombie still answers kill -0, and outside a test the
+  # command's parent shell reaps it at once.
+  wait "$PID" 2>/dev/null
+  # shellcheck disable=SC2086 # split on purpose: one word per pid
+  assert_status "SIGKILL: the workers end by themselves" 0 wait_until 5 all_gone $pids
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_the_time_limit_ends_it() {
+  local pids
+  power 'AC Power'
+  start -t 1s 2
+  wait_until 5 has_workers "$PID" 2
+  pids=$(worker_pids "$PID")
+  finish
+  assert_eq "-t 1s: exits 0 by itself" 0 "$RC"
+  assert_contains "-t 1s: says the time is up" "$OUT" "time is up"
+  # shellcheck disable=SC2086 # split on purpose: one word per pid
+  assert_status "-t 1s: no worker is left" 0 wait_until 5 all_gone $pids
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_refuses_to_start_on_battery() {
+  power 'Battery Power'
+  run 3
+  assert_eq "on battery: exits 1" 1 "$RC"
+  assert_contains "on battery: names the way out" "$ERR" "--battery"
+  assert_eq "on battery: announces no run" "" "$OUT"
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_battery_flag_runs_on_battery() {
+  power 'Battery Power'
+  start --battery -t 0 2
+  assert_status "--battery: starts on battery" 0 wait_until 5 has_workers "$PID" 2
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_going_onto_battery_stops_it() {
+  local pids
+  power 'AC Power'
+  start -t 0 2
+  wait_until 5 has_workers "$PID" 2
+  pids=$(worker_pids "$PID")
+  power 'Battery Power'
+  finish
+  assert_eq "unplugged: exits 0" 0 "$RC"
+  assert_contains "unplugged: says why it stopped" "$OUT" "on battery power now"
+  # shellcheck disable=SC2086 # split on purpose: one word per pid
+  assert_status "unplugged: no worker is left" 0 wait_until 5 all_gone $pids
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_unreadable_power_source_is_an_error() {
+  power broken
+  run 3
+  assert_eq "pmset fails: exits 1" 1 "$RC"
+  assert_contains "pmset fails: says what could not be read" "$ERR" "cannot read the power source"
+  power broken
+  run --battery -t 1s 1
+  assert_eq "pmset fails, --battery: runs without the check" 0 "$RC"
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_refuses_a_core_count_it_cannot_honour() {
+  power 'AC Power'
+  run 0
+  assert_eq "0 cores: exits 1" 1 "$RC"
+  run abc
+  assert_eq "a word for cores: exits 1" 1 "$RC"
+  assert_contains "a word for cores: names it" "$ERR" "abc"
+  run 9
+  assert_eq "more cores than CPUs: exits 1" 1 "$RC"
+  assert_contains "more cores than CPUs: names both numbers" "$ERR" "9 cores asked for, but this machine has 8"
+  start -t 0 8
+  assert_status "as many cores as CPUs: runs" 0 wait_until 5 has_workers "$PID" 8
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_refuses_a_bad_duration_or_option() {
+  power 'AC Power'
+  run -t soon 2
+  assert_eq "a word for a duration: exits 1" 1 "$RC"
+  assert_contains "a word for a duration: names it" "$ERR" "soon"
+  run -t
+  assert_eq "-t with nothing after it: exits 1" 1 "$RC"
+  run --bogus
+  assert_eq "an unknown option: exits 1" 1 "$RC"
+  assert_contains "an unknown option: names it" "$ERR" "--bogus"
+}
+
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_help_prints_the_usage() {
+  power 'Battery Power'
+  run --help
+  assert_eq "--help: exits 0, even on battery" 0 "$RC"
+  assert_contains "--help: shows the usage" "$OUT" "warm-up-device 8 "
+  assert_not_contains "--help: stops before the code" "$OUT" "set -euo"
+}
+
+run_tests

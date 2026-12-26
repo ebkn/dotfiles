@@ -1,0 +1,148 @@
+#!/bin/bash
+# warm-up-device — keep a cold laptop warm with a steady, moderate CPU load.
+#
+# An aluminium case sits at room temperature in winter. Spinning a few cores
+# at a constant rate warms it through without reaching the point where the
+# fans start, which a full-tilt job (an image batch, a build) goes past.
+#
+# Usage:
+#   warm-up-device              6 cores for 60 minutes
+#   warm-up-device 8            8 cores
+#   warm-up-device -t 20m 4     4 cores for 20 minutes (30s, 20m, 2h; a bare
+#                               number is minutes; 0 runs until stopped)
+#   warm-up-device --battery    keep going on battery power
+#
+# Stop it with Ctrl-C. It also stops by itself when the time is up, and when
+# the machine goes onto battery power unless --battery was given.
+#
+# Environment:
+#   WARM_UP_DEVICE_CORES   the default number of cores (6)
+#   WARM_UP_DEVICE_POLL    seconds between checks of the power source and the
+#                          clock (30)
+#
+# See bin/warm-up-device.md.
+set -euo pipefail
+
+cores=${WARM_UP_DEVICE_CORES:-6}
+poll=${WARM_UP_DEVICE_POLL:-30}
+duration=60m
+allow_battery=no
+
+die() {
+  printf 'warm-up-device: %s\n' "$1" >&2
+  exit 1
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help)
+      sed -n '2,/^set -euo/p' "$0" | sed 's/^# \{0,1\}//; $d'
+      exit 0
+      ;;
+    --battery) allow_battery=yes ;;
+    -t)
+      if [ $# -lt 2 ]; then die '-t needs a duration (30s, 20m, 2h)'; fi
+      duration=$2
+      shift
+      ;;
+    -*) die "unknown option: $1" ;;
+    *) cores=$1 ;;
+  esac
+  shift
+done
+
+case "$cores" in
+  '' | *[!0-9]*) die "not a number of cores: $cores" ;;
+esac
+# 10#: a leading zero would otherwise read as octal (08 is an error).
+cores=$((10#$cores))
+if [ "$cores" -lt 1 ]; then die 'the number of cores must be at least 1'; fi
+# More busy loops than CPUs add no heat, only contention for whatever else is
+# running, so a typo like 60 is refused rather than obeyed.
+ncpu=$(getconf _NPROCESSORS_ONLN) || die 'cannot read the number of CPUs'
+if [ "$cores" -gt "$ncpu" ]; then
+  die "$cores cores asked for, but this machine has $ncpu"
+fi
+
+case "$duration" in
+  *[smh]) unit=${duration: -1} amount=${duration%?} ;;
+  *) unit=m amount=$duration ;;
+esac
+case "$amount" in
+  '' | *[!0-9]*) die "not a duration: $duration (30s, 20m, 2h)" ;;
+esac
+case "$unit" in
+  s) limit=$((10#$amount)) ;;
+  m) limit=$((10#$amount * 60)) ;;
+  h) limit=$((10#$amount * 3600)) ;;
+esac
+
+# on_battery -- 0 on battery power, 1 on mains. A power source that cannot be
+# read ends the run: guessing "mains" would drain a battery unnoticed, which
+# is the one thing this check is here to prevent.
+on_battery() {
+  local out
+  out=$(pmset -g batt 2>&1) ||
+    die 'cannot read the power source (pmset -g batt); --battery skips the check'
+  case "$out" in
+    *"'Battery Power'"*) return 0 ;;
+  esac
+  return 1
+}
+
+if [ "$allow_battery" = no ] && on_battery; then
+  die 'on battery power; plug in, or pass --battery'
+fi
+
+workers=''
+sleeper=''
+cleanup() {
+  local p
+  for p in $workers $sleeper; do
+    # Disowned first, or bash reports each killed job as "Terminated".
+    disown "$p" 2>/dev/null || :
+    kill "$p" 2>/dev/null || :
+  done
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+
+i=0
+while [ "$i" -lt "$cores" ]; do
+  # A busy loop in the shell rather than `yes >/dev/null`: it can watch for
+  # this script's death between spins. A SIGKILL, or a terminal that goes away
+  # without a hangup, skips the trap above, and a worker that outlived it
+  # would heat the machine until someone noticed the fans.
+  (
+    while kill -0 "$$" 2>/dev/null; do
+      n=0
+      while [ "$n" -lt 20000 ]; do n=$((n + 1)); done
+    done
+  ) &
+  workers="$workers $!"
+  i=$((i + 1))
+done
+
+if [ "$limit" -gt 0 ]; then
+  printf 'warm-up-device: %d cores for %s%s; Ctrl-C to stop\n' "$cores" "$amount" "$unit"
+else
+  printf 'warm-up-device: %d cores until stopped; Ctrl-C to stop\n' "$cores"
+fi
+
+while :; do
+  if [ "$limit" -gt 0 ] && [ "$SECONDS" -ge "$limit" ]; then
+    printf 'warm-up-device: time is up\n'
+    break
+  fi
+  if [ "$allow_battery" = no ] && on_battery; then
+    printf 'warm-up-device: on battery power now; stopping\n'
+    break
+  fi
+  # In the background and waited for: bash runs a trap only once the
+  # foreground command returns, so a plain sleep would hold a SIGTERM for the
+  # whole interval.
+  sleep "$poll" &
+  sleeper=$!
+  wait "$sleeper" || :
+done

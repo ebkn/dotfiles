@@ -67,4 +67,5 @@ Claude Code loads these from `.claude/rules/` when a matching file is touched. C
 | Installer pins: Homebrew, Volta, node, gcloud, Claude Code, Docker key (`bin/init/pins.sh`) | [bin/init/pins.md](bin/init/pins.md) |
 | tmux plugin pins (`tmux-plugins.txt`)            | [bin/tmux-plugins-install.md](bin/tmux-plugins-install.md) |
 | zsh plugin pins and their cooldown               | [zsh/README.md](zsh/README.md#zinit-and-every-plugin-are-pinned-to-a-commit), [bin/zinit-pins.md](bin/zinit-pins.md), [bin/zinit-cooldown.md](bin/zinit-cooldown.md) |
+| Warming a cold laptop with a steady CPU load (`warm-up-device`) | [bin/warm-up-device.md](bin/warm-up-device.md) |
 | Session retrospective (`/retrospective`)         | [root/.agents/skills/retrospective/NOTES.md](root/.agents/skills/retrospective/NOTES.md) |
