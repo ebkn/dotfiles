@@ -72,18 +72,32 @@ The suite covers:
 
 - the number of workers: 6 by default, the argument, `WARM_UP_DEVICE_CORES`,
   and the argument winning over the variable;
-- no worker is left after a `SIGTERM`, after the time limit, after going
-  onto battery, and after a `SIGKILL` of the command;
+- no worker is left after a `SIGTERM`, a `SIGINT`, the time limit, going
+  onto battery, a `pmset` that starts failing mid-run, and a `SIGKILL` of
+  the command — each case first asserts that the workers were there, or
+  "none is left" would pass having looked at nothing;
+- the limit each form of `-t` stands for, read off the announcement;
 - on battery it refuses to start, and starts with `--battery`;
 - a failing `pmset` is an error, and is not consulted under `--battery`;
-- a core count of 0, a word, or more than the CPUs is refused, and exactly
-  as many as the CPUs runs;
-- a bad duration, a `-t` with nothing after it and an unknown option exit 1.
+- a core count of 0, a word, or more than the CPUs is refused, exactly as
+  many as the CPUs runs, and `08` is eight;
+- a bad duration, a `-t` with nothing after it and an unknown option exit 1;
+- every refusal announces no run. An empty stdout stands for "started
+  nothing": a refused command has exited before anything could look for
+  its workers.
+
+The `SIGINT` case starts the command with job control on (`set -m`). Without
+it bash starts a background command with `SIGINT` ignored, and an ignored
+signal cannot be trapped, so the case would test nothing a terminal does.
 
 Not covered:
 
 - **That the workers are busy.** CPU use over a few milliseconds is not a
   stable observable, so a worker that slept would pass.
+- **That a minute is 60 seconds and an hour 3600.** The shortest such limit
+  takes a minute to run out; only `-t 2s` is waited for, and the other
+  units are checked as far as the announcement.
+- **A hangup.** It shares its trap with `SIGTERM`.
 - **The trap, apart from the parent check.** With the trap removed the
   workers still end, through the check, so no case tells the two apart.
 

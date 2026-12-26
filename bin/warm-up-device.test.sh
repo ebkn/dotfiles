@@ -71,6 +71,9 @@ all_gone() {
     if kill -0 "$p" 2>/dev/null; then return 1; fi
   done
 }
+# said <text> -- the running command has printed this.
+# shellcheck disable=SC2329 # called from the cases below
+said() { grep -qF -- "$1" "$DIR/out"; }
 # start [args] -- run the command in the background; sets PID. Its output goes
 # to $DIR/out and $DIR/err.
 # shellcheck disable=SC2329 # called from the cases below
@@ -124,13 +127,33 @@ test_a_signal_stops_every_worker() {
   local pids
   power 'AC Power'
   start -t 0 3
-  wait_until 5 has_workers "$PID" 3
+  assert_status "SIGTERM: three workers were running" 0 wait_until 5 has_workers "$PID" 3
   pids=$(worker_pids "$PID")
   kill "$PID"
   finish
   assert_eq "SIGTERM: exits 143" 143 "$RC"
   # shellcheck disable=SC2086 # split on purpose: one word per pid
   assert_status "SIGTERM: no worker is left" 0 wait_until 5 all_gone $pids
+}
+
+# Ctrl-C is the documented way to stop it.
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_ctrl_c_stops_every_worker() {
+  local pids
+  power 'AC Power'
+  # Job control on for the start only: without it bash starts a background
+  # command with SIGINT ignored, and an ignored signal cannot be trapped, so
+  # the command would never see the interrupt a terminal delivers.
+  set -m
+  start -t 0 3
+  set +m
+  assert_status "SIGINT: three workers were running" 0 wait_until 5 has_workers "$PID" 3
+  pids=$(worker_pids "$PID")
+  kill -INT "$PID"
+  finish
+  assert_eq "SIGINT: exits 130" 130 "$RC"
+  # shellcheck disable=SC2086 # split on purpose: one word per pid
+  assert_status "SIGINT: no worker is left" 0 wait_until 5 all_gone $pids
 }
 
 # A SIGKILL runs no trap, so nothing tells the workers to stop: they have to
@@ -158,14 +181,37 @@ test_workers_do_not_outlive_a_killed_command() {
 test_the_time_limit_ends_it() {
   local pids
   power 'AC Power'
-  start -t 1s 2
-  wait_until 5 has_workers "$PID" 2
+  # 2s, not 1s: the command counts whole seconds on the clock, so a 1s limit
+  # started just before a second turns can be over before a worker is seen.
+  start -t 2s 2
+  assert_status "-t 2s: two workers were running" 0 wait_until 5 has_workers "$PID" 2
   pids=$(worker_pids "$PID")
   finish
-  assert_eq "-t 1s: exits 0 by itself" 0 "$RC"
-  assert_contains "-t 1s: says the time is up" "$OUT" "time is up"
+  assert_eq "-t 2s: exits 0 by itself" 0 "$RC"
+  assert_contains "-t 2s: says the time is up" "$OUT" "time is up"
   # shellcheck disable=SC2086 # split on purpose: one word per pid
-  assert_status "-t 1s: no worker is left" 0 wait_until 5 all_gone $pids
+  assert_status "-t 2s: no worker is left" 0 wait_until 5 all_gone $pids
+}
+
+# The limit a unit stands for is read off the announcement: waiting out a
+# minute, the shortest of them, is not something a suite can pay for.
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_announces_the_limit_it_was_given() {
+  power 'AC Power'
+  start 2
+  assert_status "no -t: 60 minutes" 0 wait_until 5 said "2 cores for 60m;"
+  kill "$PID"
+  finish
+  start -t 20 2
+  assert_status "-t 20: a bare number is minutes" 0 wait_until 5 said "2 cores for 20m;"
+  kill "$PID"
+  finish
+  start -t 2h 2
+  assert_status "-t 2h: hours" 0 wait_until 5 said "2 cores for 2h;"
+  kill "$PID"
+  finish
+  start -t 0 2
+  assert_status "-t 0: no limit" 0 wait_until 5 said "2 cores until stopped;"
 }
 
 # shellcheck disable=SC2329 # run by run_tests, which finds it by name
@@ -189,7 +235,7 @@ test_going_onto_battery_stops_it() {
   local pids
   power 'AC Power'
   start -t 0 2
-  wait_until 5 has_workers "$PID" 2
+  assert_status "unplugged: two workers were running" 0 wait_until 5 has_workers "$PID" 2
   pids=$(worker_pids "$PID")
   power 'Battery Power'
   finish
@@ -197,6 +243,22 @@ test_going_onto_battery_stops_it() {
   assert_contains "unplugged: says why it stopped" "$OUT" "on battery power now"
   # shellcheck disable=SC2086 # split on purpose: one word per pid
   assert_status "unplugged: no worker is left" 0 wait_until 5 all_gone $pids
+}
+
+# Carrying on would be guessing "mains", which is what the check must not do.
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_power_source_lost_while_running_stops_it() {
+  local pids
+  power 'AC Power'
+  start -t 0 2
+  assert_status "pmset fails mid-run: two workers were running" 0 wait_until 5 has_workers "$PID" 2
+  pids=$(worker_pids "$PID")
+  power broken
+  finish
+  assert_eq "pmset fails mid-run: exits 1" 1 "$RC"
+  assert_contains "pmset fails mid-run: says what could not be read" "$ERR" "cannot read the power source"
+  # shellcheck disable=SC2086 # split on purpose: one word per pid
+  assert_status "pmset fails mid-run: no worker is left" 0 wait_until 5 all_gone $pids
 }
 
 # shellcheck disable=SC2329 # run by run_tests, which finds it by name
@@ -213,16 +275,28 @@ test_unreadable_power_source_is_an_error() {
 # shellcheck disable=SC2329 # run by run_tests, which finds it by name
 test_refuses_a_core_count_it_cannot_honour() {
   power 'AC Power'
+  # An empty stdout stands for "started nothing": the run is announced only
+  # once the workers are up, and a refused command has exited by the time
+  # anything could look for them.
   run 0
   assert_eq "0 cores: exits 1" 1 "$RC"
+  assert_contains "0 cores: says the least it takes" "$ERR" "at least 1"
+  assert_eq "0 cores: announces no run" "" "$OUT"
   run abc
   assert_eq "a word for cores: exits 1" 1 "$RC"
   assert_contains "a word for cores: names it" "$ERR" "abc"
+  assert_eq "a word for cores: announces no run" "" "$OUT"
   run 9
   assert_eq "more cores than CPUs: exits 1" 1 "$RC"
   assert_contains "more cores than CPUs: names both numbers" "$ERR" "9 cores asked for, but this machine has 8"
+  assert_eq "more cores than CPUs: announces no run" "" "$OUT"
   start -t 0 8
   assert_status "as many cores as CPUs: runs" 0 wait_until 5 has_workers "$PID" 8
+  kill "$PID"
+  finish
+  # 08 is not a number to the shell's arithmetic, which reads it as octal.
+  start -t 0 08
+  assert_status "a leading zero: 08 is eight" 0 wait_until 5 has_workers "$PID" 8
 }
 
 # shellcheck disable=SC2329 # run by run_tests, which finds it by name
@@ -231,11 +305,14 @@ test_refuses_a_bad_duration_or_option() {
   run -t soon 2
   assert_eq "a word for a duration: exits 1" 1 "$RC"
   assert_contains "a word for a duration: names it" "$ERR" "soon"
+  assert_eq "a word for a duration: announces no run" "" "$OUT"
   run -t
   assert_eq "-t with nothing after it: exits 1" 1 "$RC"
+  assert_eq "-t with nothing after it: announces no run" "" "$OUT"
   run --bogus
   assert_eq "an unknown option: exits 1" 1 "$RC"
   assert_contains "an unknown option: names it" "$ERR" "--bogus"
+  assert_eq "an unknown option: announces no run" "" "$OUT"
 }
 
 # shellcheck disable=SC2329 # run by run_tests, which finds it by name
