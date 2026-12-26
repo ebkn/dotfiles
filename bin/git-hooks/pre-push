@@ -10,7 +10,8 @@
 # The gate is the checkout being pushed from: git starts a hook at the top of
 # the work tree it runs for, and a linked worktree has its own bin/lint-shell.
 # A path taken from the repository's common dir would lint the main checkout
-# while a worktree's commits went out.
+# while a worktree's commits went out. What it checks is that work tree, not
+# the commits being pushed (bin/lint-shell.md).
 set -eo pipefail
 
 top=$(git rev-parse --show-toplevel)

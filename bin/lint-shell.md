@@ -22,7 +22,10 @@ the real checkout, and a link into `.git/hooks` would have it write there (and
 fail in the container, which mounts the checkout read-only). It runs the
 `bin/lint-shell` of the work tree being pushed from, which in a linked
 worktree is that worktree's own. `bin/git-hooks/pre-push.test.sh` pins both
-through a real `git push`.
+through a real `git push`. **It checks that work tree, not the commits being
+pushed**: an uncommitted fix passes it while the pushed commits fail CI, and so
+does pushing a branch that is not checked out. CI is still the verdict on the
+commits.
 
 ## shellcheck runs as parallel jobs
 

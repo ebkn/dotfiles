@@ -420,11 +420,12 @@ install_or_upgrade_git_repo() {
   git clone "$@" "$repo_url" "$dest"
 }
 
-# use_repo_git_hooks <repo> -- run the repo's tracked hooks (bin/git-hooks:
-# pre-push runs bin/lint-shell). core.hooksPath rather than links in
-# .git/hooks: a relative path is resolved from the top of the work tree a hook
-# runs for, so each linked worktree runs its own copy, and nothing is written
-# inside .git. A repo with no bin/git-hooks is left as it is.
+# use_repo_git_hooks <repo> -- run the repo's tracked hooks in bin/git-hooks.
+# core.hooksPath rather than links in .git/hooks: a relative path is resolved
+# from the top of the work tree a hook runs for, so each linked worktree runs
+# its own copy. Nothing goes in .git/hooks; the one key written is in
+# .git/config, which is why relink does not call this (bin/lint-shell.md). A
+# repo with no bin/git-hooks is left as it is.
 use_repo_git_hooks() {
   local repo=$1
   [ -d "$repo/bin/git-hooks" ] || return 0
