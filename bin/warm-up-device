@@ -77,6 +77,18 @@ case "$unit" in
   h) limit=$((10#$amount * 3600)) ;;
 esac
 
+# A poll that sleep rejects, or one of 0, would turn the loop below into a
+# spin that starts pmset as fast as it can -- the load this command exists
+# to avoid -- so it is refused here rather than passed to sleep.
+case "$poll" in
+  '' | *[!0-9.]* | *.*.* | .) die "not a number of seconds: WARM_UP_DEVICE_POLL=$poll" ;;
+esac
+if [ -z "${poll//[0.]/}" ]; then die 'WARM_UP_DEVICE_POLL must be more than 0'; fi
+# Whole seconds of the poll, for comparing with the time left; 0 for a poll
+# under a second, which is then never the longer of the two.
+poll_whole=${poll%%.*}
+poll_whole=$((10#${poll_whole:-0}))
+
 # on_battery -- 0 on battery power, 1 on mains. A power source that cannot be
 # read ends the run: guessing "mains" would drain a battery unnoticed, which
 # is the one thing this check is here to prevent.
@@ -142,7 +154,13 @@ while :; do
   # In the background and waited for: bash runs a trap only once the
   # foreground command returns, so a plain sleep would hold a SIGTERM for the
   # whole interval.
-  sleep "$poll" &
+  # No longer than the time left: the clock is looked at once per pass, so a
+  # full poll would carry a limit shorter than it out to the poll's length.
+  nap=$poll
+  if [ "$limit" -gt 0 ] && [ $((limit - SECONDS)) -lt "$poll_whole" ]; then
+    nap=$((limit - SECONDS))
+  fi
+  sleep "$nap" &
   sleeper=$!
   wait "$sleeper" || :
 done

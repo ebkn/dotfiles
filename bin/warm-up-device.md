@@ -34,7 +34,9 @@ only contention, and the likely cause is a typo.
 - **Ctrl-C**, a `SIGTERM` or a hangup.
 - **The time limit**, 60 minutes unless `-t` says otherwise. A heater left
   running in a forgotten tab costs battery health for nothing, so running
-  without a limit has to be asked for (`-t 0`).
+  without a limit has to be asked for (`-t 0`). The limit is kept to the
+  second even when it is shorter than the 30 seconds between checks: the
+  last wait is cut to the time left.
 - **Going onto battery power**, checked with `pmset -g batt` at start and
   every 30 seconds after. `--battery` turns the check off. A power source
   that cannot be read is an error, not "mains": the check exists to stop a
@@ -82,6 +84,9 @@ The suite covers:
 - a core count of 0, a word, or more than the CPUs is refused, exactly as
   many as the CPUs runs, and `08` is eight;
 - a bad duration, a `-t` with nothing after it and an unknown option exit 1;
+- a limit shorter than the poll ends at the limit (`-t 10s` once ran for 30);
+- a `WARM_UP_DEVICE_POLL` that is not a number, or is 0, is refused — passed
+  on to `sleep` it would fail at once, and the loop would spin;
 - every refusal announces no run. An empty stdout stands for "started
   nothing": a refused command has exited before anything could look for
   its workers.

@@ -214,6 +214,34 @@ test_announces_the_limit_it_was_given() {
   assert_status "-t 0: no limit" 0 wait_until 5 said "2 cores until stopped;"
 }
 
+# The clock is looked at once per poll, so a limit shorter than the poll once
+# ran for the whole poll: -t 10s kept going for 30.
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_a_limit_shorter_than_the_poll_is_kept() {
+  local began=$SECONDS
+  power 'AC Power'
+  WARM_UP_DEVICE_POLL=30 run -t 2s 1
+  assert_eq "a limit shorter than the poll: exits 0" 0 "$RC"
+  assert_status "a limit shorter than the poll: ends at the limit, not the poll" 0 \
+    test $((SECONDS - began)) -le 10
+}
+
+# A poll that sleep rejects, or one of 0, turns the loop into a spin that
+# starts pmset as fast as it can: the load this command exists to avoid.
+# shellcheck disable=SC2329 # run by run_tests, which finds it by name
+test_refuses_a_poll_it_cannot_sleep_for() {
+  power 'AC Power'
+  WARM_UP_DEVICE_POLL=abc run 2
+  assert_eq "a word for the poll: exits 1" 1 "$RC"
+  assert_contains "a word for the poll: names it" "$ERR" "abc"
+  assert_eq "a word for the poll: announces no run" "" "$OUT"
+  WARM_UP_DEVICE_POLL=0 run 2
+  assert_eq "a poll of 0: exits 1" 1 "$RC"
+  assert_eq "a poll of 0: announces no run" "" "$OUT"
+  WARM_UP_DEVICE_POLL=0.0 run 2
+  assert_eq "a poll of 0.0: exits 1" 1 "$RC"
+}
+
 # shellcheck disable=SC2329 # run by run_tests, which finds it by name
 test_refuses_to_start_on_battery() {
   power 'Battery Power'
