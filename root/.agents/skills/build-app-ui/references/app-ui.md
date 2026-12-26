@@ -38,6 +38,7 @@ A gesture is a shortcut to something a visible control already does. Build that 
       `verify:` start swipes from the left and right screen edges · `pass:` the system Back gesture wins at the edges. Prefer swiping left for row actions
 - [ ] **A swipe or drag is complete** (rework: about 20 commits in one app, six in the other) [device]. All of these, from the first version:
   - the axis is decided early; a vertical drag remains a scroll (`touch-action: pan-y`)
+  - a pane that scrolls inside the dragged element says `pan-y` itself (rework). `touch-action` is combined only up to the nearest scroll container, so a touch on a card's scrolling text was `auto`: Safari took a drag that drifted vertically as a scroll, cancelled it, and the card stuck part-way
   - pointer capture, so leaving the row does not drop the drag
   - release is decided by distance **or** flick speed, with identical timestamps handled
   - the point where letting go will act is visible
@@ -98,6 +99,8 @@ A launch from the home screen comes after hours away, so it is not a revisit: wh
 - [ ] **Forward and back are separate animations** (rework)
       `verify:` watch both at quarter speed · `pass:` each starts fast and settles. Playing the forward keyframes in reverse also reverses the easing, so Back creeps and then snaps
 - [ ] **The system's own Back animation is not played twice** (rework) [device]: in the `build-pwa` skill's `references/app-shell.md`. `hasUAVisualTransition` alone is not enough: WebKit did not set it on the iOS edge swipe
+- [ ] **Content that changes mid-animation is on screen before the next part plays** (rework)
+      `verify:` slow animations down (DevTools → Animations, 10%) and watch a flip, a page turn or any motion that swaps what it shows halfway · `pass:` at the swap the new content is already drawn; no sliver of the old one shows. A card that turned over changed its face when it stood edge-on, but React rendered the answer on its own schedule, a frame or two after the second half began, so the old face came round first and read as an afterimage. Render the change synchronously at that point (`flushSync`, or a direct DOM write), then start the next part
 - [ ] **Every transition is marked with its direction just before it** (rework)
       `verify:` push a page, go back, then switch tabs or segments, and watch each · `pass:` a push slides in, Back slides off, a switch crossfades. A router's transition cannot carry a direction, so put it on `<html data-nav>` and select the `::view-transition-*` rules by it. The mark stays until the next one: a navigation that does not set it slides the way the last one went. A "fade" mark exists to overwrite a leftover forward or back
 - [ ] **The outgoing page is captured as the user sees it** (rework)
@@ -153,6 +156,15 @@ A launch from the home screen comes after hours away, so it is not a revisit: wh
 
 - [ ] **The lock screen matches the app** (rework) [device]
       `verify:` play, lock the phone, use each lock-screen button, then end playback · `pass:` title, artwork and state are right, each button does what its label says, and everything is cleared at the end. iOS drew "10" on a button that skipped 15 s
+- [ ] **Sound follows the silent switch, and loud is a choice the user makes** (rework) [device]
+      `verify:` on an iPhone with the silent switch on, start everything that plays sound, through the speaker and then with headphones · `pass:` nothing speaks out loud unless the user chose it on that screen, and the screen says sound may not be heard in silent mode. An `<audio>` element plays as media, through the speaker with the switch on: a study app opened in a quiet room spoke out loud. Setting `navigator.audioSession.type = "ambient"` (Safari 16.4+, a subset of the W3C draft) made its clips obey the switch and mix with other apps' audio. The draft itself says nothing about the switch, so what follows was seen on one iPhone (2026-12), not documented:
+  - which type plays through silent mode is not settled. `playback`, the documented choice for media, stayed silent, and the app moved to `auto`, the element's default; but that was seen while the unlock below was broken, so the result may be the unlock's. Set the type before the tap's first play
+  - the page cannot tell that silent mode is on. A screen whose content depends on hearing (a listening question) cannot detect that it is not heard; offer a start without sound, and a separate start that plays in silent mode, rather than guessing
+  - not confirmed: whether `ambient` plays through headphones in silent mode, and whether the device's speech (`speechSynthesis`) follows the type. The draft applies a change of type at once; that app sets it again before every play in case it does not, also unconfirmed
+
+  When the platform's answer is unclear, do not guess again: build a sound test into settings that plays a short beep with each type and shows whether it played, and read it on the phone, with the switch on and off
+- [ ] **The first sound after a tap is unlocked by that tap** (rework) [device]
+      `verify:` on an iPhone, start something whose first sound comes seconds after the tap (a countdown, a fetch), then let it play further sounds with no tap · `pass:` every one plays. iOS lets a media element play by itself only once a tap has played it, so use one element for every clip and play something inside the tap. Play real samples of silence (0.2 s of a generated WAV): a WAV with no samples failed to play, the element stayed locked, and every later clip was refused, while a settings sound test, which plays from its own tap, worked. The device's voice follows the same rule: speak an empty utterance inside the tap. Not yet confirmed on a phone that the silent samples unlock it. Safari drops a `speechSynthesis` utterance's events, after a `cancel()` most of all, so anything that waits for one needs a time limit
 - [ ] **The wake lock is held only while needed** (rework) [device]
       `verify:` start the activity, switch apps and return, then stop · `pass:` the screen stays on after returning and sleeps after stopping. The lock must be requested again on `visibilitychange`
 - [ ] **Large files stay out of memory** (rework) [device]
@@ -176,7 +188,7 @@ This settles the **[device]** criteria here and in the `build-pwa` skill's `pwa.
 7. Turn on airplane mode while the app is open, then close and reopen it. At offline level 1 (the `build-pwa` skill's levels), the browser's own error on reopening is expected; above it, the app's own screen should appear.
 8. Close it completely and reopen it, once in dark mode. Is it where you left it? Did the launch flash another colour? Did old content show before the current content?
 9. Let the session expire, then open the app. Can you sign in and land back inside it?
-10. If it plays media: lock the phone, press every lock-screen button, then end playback. Does each do what it says, and does the player disappear?
+10. If it plays media: lock the phone, press every lock-screen button, then end playback. Does each do what it says, and does the player disappear? Turn the silent switch on and start each kind of sound, through the speaker and with headphones. Does anything speak out loud that you did not choose, and does the first sound after a countdown play?
 11. If it keeps the screen on: switch apps and return, then stop. Does the screen stay on, then sleep?
 12. If it saves files: save the largest one. Then connect the phone to a computer, open the web inspector on the installed app, and run `await navigator.storage.persisted()`. What does it return?
 13. Deploy a visible change while the app is open. When is it offered, and does one Reload show it?
@@ -191,6 +203,7 @@ This settles the **[device]** criteria here and in the `build-pwa` skill's `pwa.
 - Target size — https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html · https://developer.apple.com/design/human-interface-guidelines/accessibility · https://m3.material.io/foundations/designing/structure
 - Dragging — https://www.w3.org/WAI/WCAG22/Understanding/dragging-movements.html
 - Viewport units — https://web.dev/blog/viewport-units
+- Audio Session API (W3C draft; Safari 16.4 ships a subset) — https://w3c.github.io/audio-session/ · https://webkit.org/blog/13966/webkit-features-in-safari-16-4/
 - Keyboard and viewport — https://developer.chrome.com/blog/viewport-resize-behavior
 - View transitions in Next.js — https://nextjs.org/docs/app/guides/view-transitions
 - Browser support — https://github.com/mdn/browser-compat-data

@@ -24,6 +24,7 @@ Each is cheap now and a rewrite later. Take the answer from the request and the 
 | What must survive a full relaunch? | Position, filters and drafts, saved on the device | It decides where state is kept |
 | What works offline, and how does a deploy reach an installed app? | Settle both with the `build-pwa` skill | Where state lives and which screens need an offline state follow from them |
 | Which destructive actions exist, and is each undoable? | Undo for one item, confirmation for bulk or irreversible ones | Undo needs a delayed or reversible write on the server side |
+| Does it make sound, and what happens with the iPhone's silent switch on? | Sound follows the switch; playing through it is a separate start the user picks | The page cannot detect silent mode, so a screen that depends on hearing needs a choice at its start, and the first sound must be unlocked by that tap (`references/app-ui.md`, "Device integration") |
 | Light, dark, or both? | Both, from tokens | Colour is also copied into the manifest, `theme-color` and icons |
 | Which devices count? | iOS home screen and Android Chrome, one real phone of the user's | The worst bugs do not appear in a desktop browser |
 
