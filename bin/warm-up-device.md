@@ -3,7 +3,7 @@
 Keep a cold laptop warm with a steady, moderate CPU load.
 
 ```
-warm-up-device              6 cores for 60 minutes
+warm-up-device              the default number of cores for 60 minutes
 warm-up-device 8            8 cores
 warm-up-device -t 20m 4     4 cores for 20 minutes
 warm-up-device -t 0         until stopped
@@ -70,7 +70,7 @@ polled until it matches, never read once.
 
 The suite covers:
 
-- the number of workers: 6 by default, the argument, `WARM_UP_DEVICE_CORES`,
+- the number of workers: the default, the argument, `WARM_UP_DEVICE_CORES`,
   and the argument winning over the variable;
 - no worker is left after a `SIGTERM`, a `SIGINT`, the time limit, going
   onto battery, a `pmset` that starts failing mid-run, and a `SIGKILL` of

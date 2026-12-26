@@ -6,7 +6,7 @@
 # fans start, which a full-tilt job (an image batch, a build) goes past.
 #
 # Usage:
-#   warm-up-device              6 cores for 60 minutes
+#   warm-up-device              the default number of cores for 60 minutes
 #   warm-up-device 8            8 cores
 #   warm-up-device -t 20m 4     4 cores for 20 minutes (30s, 20m, 2h; a bare
 #                               number is minutes; 0 runs until stopped)

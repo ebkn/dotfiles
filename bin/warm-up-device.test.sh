@@ -3,7 +3,7 @@
 # warm-up-device.test.sh
 #
 # The contract (bin/warm-up-device.md): the number of workers asked for are started
-# -- by argument, by WARM_UP_DEVICE_CORES, or 6 -- and every one of them is gone
+# -- by argument, by WARM_UP_DEVICE_CORES, or the default -- and every one of them is gone
 # once the command ends, however it ends: a signal, the time limit, the
 # machine going onto battery, or the command itself being killed outright.
 # It refuses to start on battery power unless --battery is given, and refuses
@@ -98,7 +98,7 @@ run() {
 }
 
 # shellcheck disable=SC2329 # run by run_tests, which finds it by name
-test_default_is_six_workers() {
+test_default_worker_count() {
   power 'AC Power'
   start -t 0
   assert_status "no argument: 6 workers" 0 wait_until 5 has_workers "$PID" 6
