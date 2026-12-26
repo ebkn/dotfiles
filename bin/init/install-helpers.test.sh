@@ -163,7 +163,7 @@ shift
 echo \$? >"$TEST_TMPDIR/st"
 EOF
 chmod +x "$TEST_TMPDIR/in-tty"
-if script -q /dev/null echo probe 2>/dev/null | grep -q probe; then
+if grep -q probe <<<"$(script -q /dev/null echo probe 2>/dev/null)"; then
   in_tty() { script -q /dev/null "$TEST_TMPDIR/in-tty" "$@" </dev/null >/dev/null 2>&1; }
 else
   in_tty() { script -qec "$TEST_TMPDIR/in-tty $*" /dev/null </dev/null >/dev/null 2>&1; }

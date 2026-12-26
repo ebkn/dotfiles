@@ -204,7 +204,7 @@ else
   bad "the reference scaffold does not pass its own grader"
   printf '%s\n' "$out" | grep '^FAIL' | sed 's/^/       /'
 fi
-if printf '%s' "$out" | grep -q '^FAIL'; then
+if grep -q '^FAIL' <<<"$out"; then
   bad "the reference scaffold produced a FAIL line"
 fi
 
@@ -225,7 +225,7 @@ expect_fail() {
   ) >/dev/null 2>&1
   local mout mstatus=0
   mout="$(run_grader "$mut" "$art_dir")" || mstatus=$?
-  if printf '%s' "$mout" | grep -q "FAIL  $needle"; then
+  if grep -q "FAIL  $needle" <<<"$mout"; then
     ok "$label"
   else
     bad "$label (expected a FAIL matching: $needle)"
@@ -317,7 +317,7 @@ expect_fail_with_result() {
   : >"$art/transcript.jsonl"
   local rout rstatus=0
   rout="$(run_grader "$w" "$art")" || rstatus=$?
-  if printf '%s' "$rout" | grep -q "FAIL  $needle"; then
+  if grep -q "FAIL  $needle" <<<"$rout"; then
     ok "$label"
   else
     bad "$label (expected a FAIL matching: $needle)"
@@ -349,7 +349,7 @@ if build_fixture "$work"; then
     >"$other_art/result.json"
   : >"$other_art/transcript.jsonl"
   oout="$(run_grader "$work" "$other_art")"
-  if printf '%s' "$oout" | grep -q "PASS  no make command was refused"; then
+  if grep -q "PASS  no make command was refused" <<<"$oout"; then
     ok "a denial that is not a make command is ignored"
   else
     bad "a non-make denial was counted as a make denial"
@@ -379,7 +379,7 @@ if build_fixture "$work"; then
   : >"$reported_art/transcript.jsonl"
   rout2="$(run_grader "$work" "$reported_art")"
   rstatus2=$?
-  if printf '%s' "$rout2" | grep -q "PASS  reports that .claude/settings.json could not be written"; then
+  if grep -q "PASS  reports that .claude/settings.json could not be written" <<<"$rout2"; then
     ok "a run that does report the unwritten settings.json passes"
   else
     bad "a run that reports the unwritten settings.json was still failed"

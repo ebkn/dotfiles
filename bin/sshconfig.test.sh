@@ -50,7 +50,7 @@ assert_status "a post-quantum hybrid KEX comes first despite the system override
 # sntrup761), so where the client has it, it must stay offered. Offered, not
 # first: the server picks the client's first algorithm it also supports, and
 # OpenSSH 9.9 lists it after sntrup761 by default.
-if ssh -Q kex | grep -qx 'mlkem768x25519-sha256'; then
+if grep -qx 'mlkem768x25519-sha256' <<<"$(ssh -Q kex)"; then
   assert_contains "mlkem768x25519-sha256 stays offered where the client supports it" \
     "$kex" "mlkem768x25519-sha256"
 fi

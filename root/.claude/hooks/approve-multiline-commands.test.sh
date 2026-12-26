@@ -30,7 +30,7 @@ check() {
   local expect=$1 label=$2 cmd=$3 cwd=${4-$PROJ} project=${5-$PROJ} out rc got
   out=$(printf '%s' "$cmd" | jq -Rs --arg d "$cwd" '{tool_name:"Bash", tool_input:{command:.}, cwd:$d}' |
     CLAUDE_PROJECT_DIR=$project "$HOOK" 2>/dev/null) && rc=0 || rc=$?
-  if [[ $rc -eq 0 ]] && printf '%s' "$out" | grep -q '"permissionDecision": *"allow"'; then
+  if [[ $rc -eq 0 ]] && grep -q '"permissionDecision": *"allow"' <<<"$out"; then
     got=ALLOW
   elif [[ $rc -eq 0 && -z "$out" ]]; then
     got=DEFER

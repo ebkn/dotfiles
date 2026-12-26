@@ -331,7 +331,7 @@ lacks "and does not forbid replying outright" "$(printf '%s' "$line" | jq -r .me
 # payload is ignored and `from` arrives as "unknown". So the first line has to
 # identify its own source, or the preview reads as an anonymous peer message.
 eq "the first line names its source" "ok" \
-  "$(printf '%s' "$line" | jq -r '.message.content | split("\n")[0]' | grep -q '^\[pr-review-dispatch\]' && echo ok)"
+  "$(grep -q '^\[pr-review-dispatch\]' <<<"$(jq -r '.message.content | split("\n")[0]' <<<"$line")" && echo ok)"
 has "run reports the send" "$out" "send  acme/widget#42"
 
 # --- the job after delivery -------------------------------------------------

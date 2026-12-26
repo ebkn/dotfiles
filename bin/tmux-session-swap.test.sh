@@ -36,6 +36,7 @@ command -v tmux >/dev/null || {
   exit 1
 }
 
+# shellcheck disable=SC2329 # invoked by the EXIT trap below
 cleanup() {
   for p in $CLIENT_PIDS; do kill "$p" 2>/dev/null; done
   tmux kill-server 2>/dev/null
@@ -262,6 +263,7 @@ assert_eq "crowded target: every incumbent was moved off" "lonely lonely" \
 # that goes.
 mode_of() { tmux display-message -p -t "$1" '#{pane_mode}'; }
 is_tree() { [ "$(mode_of "$1")" = tree-mode ]; }
+# shellcheck disable=SC2329 # invoked by name through wait_until
 not_tree() { [ "$(mode_of "$1")" != tree-mode ]; }
 place "$ttyA" alpha
 paneA=$(tmux display-message -p -t "$ttyA" '#{pane_id}')
@@ -272,6 +274,7 @@ assert_eq "open: armed for the client that asked" "$ttyA" \
 # The template open builds must reach `go`: a quoting break there makes w do
 # nothing, silently. Enter on the first row, the client's own session, runs
 # `go`, which consumes the arm and moves nobody.
+# shellcheck disable=SC2329 # invoked by name through wait_until
 armed_gone() { [ ! -f "$XDG_STATE_HOME/tmux-session-swap/armed" ]; }
 # No shortcut keys: tmux's own 0-9/a-z would pick a row at once, ending the
 # tree through `go`. With -K '' a 0 does nothing. An absence, so a bounded wait.
@@ -314,11 +317,13 @@ gone() { ! tmux has-session -t "=$1" 2>/dev/null; }
 # On the client's pane as it is then, which is not always paneA: a pick moves
 # the client.
 client_pane() { tmux display-message -p -t "$ttyA" '#{pane_id}'; }
+# shellcheck disable=SC2329 # invoked by name through wait_until
 reopened() { is_tree "$(client_pane)" && [ -f "$XDG_STATE_HOME/tmux-session-swap/armed" ]; }
 # answer_until <tty> <key> <cmd...> -- press <key> on the client until <cmd>
 # holds. Nothing tells a test that the kill prompt is up (no format
 # shows a client's prompt), and a y with no prompt open only reaches the idle
 # pane, so repeating it is harmless.
+# shellcheck disable=SC2329 # invoked by name through assert_status
 answer_until() {
   local tty=$1 key=$2
   shift 2
@@ -342,6 +347,7 @@ assert_status "x on a session row: the chooser is gone before anything is killed
 # Once `go` has taken the pending kill and exited, its prompt is up:
 # the CLI returns only after the server has opened the prompt. That is the
 # positive event the n below waits for, so it lands on the prompt.
+# shellcheck disable=SC2329 # invoked by name through wait_until
 go_done() {
   [ ! -f "$XDG_STATE_HOME/tmux-session-swap/kill" ] &&
     ! pgrep -f "tmux-session-swap go" >/dev/null
@@ -395,7 +401,8 @@ vpane=$(tmux list-panes -t '=victim:' -F '#{pane_id}' | head -1)
 open_tree "$paneA" victim
 tmux send-keys -t "$paneA" Down Down
 "$SCRIPT" pick-kill "$paneA" "$ttyA"
-pane_gone() { ! tmux list-panes -a -F '#{pane_id}' | grep -qx "$vpane"; }
+# shellcheck disable=SC2329 # invoked by name through answer_until
+pane_gone() { ! grep -qx "$vpane" <<<"$(tmux list-panes -a -F '#{pane_id}')"; }
 assert_status "x on a pane row: y kills that pane" 0 answer_until "$ttyA" y pane_gone
 assert_status "fixture: the chooser reopened after the pane kill" 0 wait_until 5 reopened
 assert_eq "x on a pane row: its window and session survive" "1" \
@@ -403,7 +410,8 @@ assert_eq "x on a pane row: its window and session survive" "1" \
 
 # A second window, so a window kill and a session kill leave different states.
 tmux new-window -d -t '=victim:' "$IDLE"
-window_gone() { ! tmux list-windows -t '=victim:' -F '#{window_index}' | grep -qx "$vwin"; }
+# shellcheck disable=SC2329 # invoked by name through answer_until
+window_gone() { ! grep -qx "$vwin" <<<"$(tmux list-windows -t '=victim:' -F '#{window_index}')"; }
 "$SCRIPT" arm "$ttyA"
 open_tree "$paneA" victim
 tmux send-keys -t "$paneA" Down
@@ -440,6 +448,7 @@ assert_eq "stale kill: and kills nothing" "alive" "$(gone calm && echo gone || e
 # a quoted name never gets this far -- it already breaks the template's own
 # run-shell, so `go` does not run -- which is why `go` is called directly here,
 # with a kill left pending the way the stale case above leaves one.
+# shellcheck disable=SC2016 # the literal $HOME is the odd name under test
 for odd in "it's" 'cost$HOME'; do
   tmux new-session -d -s "$odd" "$IDLE"
   "$SCRIPT" arm "$ttyA"
@@ -475,6 +484,7 @@ assert_status "x on the chooser's own session: the server is still up" 0 \
 # The client went with its session (detach-on-destroy is on here), so it has
 # no pane for the chooser to come back on, and none is opened anywhere else.
 # An absence, so a bounded wait of its own, as for the n above.
+# shellcheck disable=SC2329 # invoked by name through wait_until
 reopened_anywhere() {
   tmux list-panes -a -F '#{pane_mode}' | grep -qx tree-mode ||
     [ -f "$XDG_STATE_HOME/tmux-session-swap/armed" ]

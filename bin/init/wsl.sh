@@ -83,7 +83,7 @@ copy_to_windows() {
   mkdir -p "$(dirname "$dest")"
 
   if [ -d "$src" ]; then
-    cp -r "$src" "$dest"
+    cp -R "$src" "$dest"
   else
     cp "$src" "$dest"
   fi

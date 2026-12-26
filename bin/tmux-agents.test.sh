@@ -1371,7 +1371,7 @@ else
   # failed four cases here before this and none after.
   wait_mirror() {
     for _ in $(seq 1 100); do
-      tmux -L "$socket" list-clients -F '#{client_session}' | grep -q '^_agent_' && return 0
+      grep -q '^_agent_' <<<"$(tmux -L "$socket" list-clients -F '#{client_session}')" && return 0
       sleep 0.05
     done
     return 1
