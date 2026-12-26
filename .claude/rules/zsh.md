@@ -7,7 +7,7 @@ paths:
 
 # zsh config
 
-Read [zsh/README.md](../../zsh/README.md) first; per-module notes are in [ssh.md](../../zsh/ssh.md), [git.md](../../zsh/git.md), [alias.md](../../zsh/alias.md), [op.md](../../zsh/op.md).
+Read [zsh/README.md](../../zsh/README.md) first; per-module notes are in [ssh.md](../../zsh/ssh.md), [git.md](../../zsh/git.md), [alias.md](../../zsh/alias.md).
 
 - **Edit the module in `zsh/` that owns the concern, not `.zshrc`.** Module order is not free and the constraint is invisible: `alias.zsh` must precede `git.zsh`.
 - **`.zshrc` finds `zsh/` via `${(%):-%N}`, never `$0`**, so any checkout loads its own modules. Pinned by `zsh/zshrc-resolve.test.zsh`.
