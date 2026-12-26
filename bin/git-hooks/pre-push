@@ -1,0 +1,20 @@
+#!/bin/bash
+# pre-push — run bin/lint-shell before a push leaves the machine.
+#
+# Switched on by the setup scripts (use_repo_git_hooks in bin/init/common.sh
+# sets core.hooksPath to bin/git-hooks); on a machine set up before that, run
+# `git config core.hooksPath bin/git-hooks` once. CI runs the same gate on
+# every push, but a red run there is noticed late in a repo whose CI nobody
+# watches; this stops the push instead. `git push --no-verify` skips it.
+#
+# The gate is the checkout being pushed from: git starts a hook at the top of
+# the work tree it runs for, and a linked worktree has its own bin/lint-shell.
+# A path taken from the repository's common dir would lint the main checkout
+# while a worktree's commits went out.
+set -eo pipefail
+
+top=$(git rev-parse --show-toplevel)
+if ! "$top/bin/lint-shell"; then
+  printf '\npre-push: bin/lint-shell failed; fix it (bin/lint-shell --write formats) or push with --no-verify\n' >&2
+  exit 1
+fi

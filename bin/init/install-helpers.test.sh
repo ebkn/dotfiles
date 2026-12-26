@@ -383,4 +383,19 @@ assert_eq "  ... and its temporary directory is removed" "" "$(left_behind)"
 st=$(GCLOUD_SHA256_LINUX_X64='' installer "$FIX/gcloud.tar.gz" install_or_upgrade_gcloud)
 assert_eq "gcloud: with no pin it fails, downloading nothing" "1 " "$st $(cat "$LOG")"
 
+# --- the repo's own git hooks -----------------------------------------------
+hooks_of() { GIT_CONFIG_GLOBAL=/dev/null git -C "$1" config --get core.hooksPath || echo unset; }
+# shellcheck disable=SC2329 # invoked by name through assert_status
+use_hooks() { GIT_CONFIG_GLOBAL=/dev/null bash -c '. "$1"; use_repo_git_hooks "$2"' _ "$COMMON" "$1"; }
+git init -q "$TEST_TMPDIR/with-hooks"
+mkdir -p "$TEST_TMPDIR/with-hooks/bin/git-hooks"
+git init -q "$TEST_TMPDIR/no-hooks"
+assert_status "git hooks: setting them succeeds" 0 use_hooks "$TEST_TMPDIR/with-hooks"
+assert_eq "  ... and points the repo at its tracked bin/git-hooks, relative to its work tree" \
+  bin/git-hooks "$(hooks_of "$TEST_TMPDIR/with-hooks")"
+assert_status "  ... and setting them again changes nothing" 0 use_hooks "$TEST_TMPDIR/with-hooks"
+assert_eq "  ... the path stays as it was" bin/git-hooks "$(hooks_of "$TEST_TMPDIR/with-hooks")"
+assert_status "git hooks: a repo with no bin/git-hooks succeeds" 0 use_hooks "$TEST_TMPDIR/no-hooks"
+assert_eq "  ... and is left with git's own hooks" unset "$(hooks_of "$TEST_TMPDIR/no-hooks")"
+
 test_summary

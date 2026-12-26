@@ -142,6 +142,7 @@ ensure_locale "en_US.UTF-8"
 
 log_step "Cloning or updating dotfiles"
 install_or_upgrade_git_repo "https://github.com/ebkn/dotfiles" "$DOTFILES_DIR"
+use_repo_git_hooks "$DOTFILES_DIR"
 
 log_step "Linking package manager configs"
 # Before the first install, so the 7-day cooldowns hold from the start. The
