@@ -37,8 +37,8 @@ jobs:
       # when the pin was made" rather than an upstream-signed value.
       - name: Install shellcheck
         run: |
-          version=0.11.0
-          expected=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+          version=0.12.0
+          expected=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
           curl -fsSL -o shellcheck.tar.xz \
             "https://github.com/koalaman/shellcheck/releases/download/v${version}/shellcheck-v${version}.linux.x86_64.tar.xz"
           echo "${expected}  shellcheck.tar.xz" | sha256sum --check --strict
@@ -57,8 +57,8 @@ jobs:
       # comes from https://github.com/mvdan/sh/releases.
       - name: Install shfmt
         run: |
-          version=3.13.1
-          expected=fb096c5d1ac6beabbdbaa2874d025badb03ee07929f0c9ff67563ce8c75398b1
+          version=3.15.0
+          expected=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
           curl -fsSL -o shfmt \
             "https://github.com/mvdan/sh/releases/download/v${version}/shfmt_v${version}_linux_amd64"
           echo "${expected}  shfmt" | sha256sum --check --strict

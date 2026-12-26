@@ -42,8 +42,8 @@ not() { # not <label> <command...> -- the command must fail
   shift
   if "$@"; then no "$label"; else ok "$label"; fi
 }
-has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1" "does not contain [$3]: $2" ;; esac }
-lacks() { case "$2" in *"$3"*) no "$1" "unexpectedly contains [$3]: $2" ;; *) ok "$1" ;; esac }
+has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1" "does not contain [$3]: $2" ;; esac; }
+lacks() { case "$2" in *"$3"*) no "$1" "unexpectedly contains [$3]: $2" ;; *) ok "$1" ;; esac; }
 
 work=$(mktemp -d)
 work=$(cd "$work" && pwd -P)
