@@ -180,6 +180,9 @@ by itself. Add a line when you add a suite.
 - **`launchd-load.test.sh`** — which launchctl calls it makes, launchctl
   stubbed: load through the linked path, never restart a running agent, change
   nothing under `--status`; and every plist's Label matching its file name.
+- **`warm-up-device.test.sh`** — pmset stubbed: that no worker outlives the
+  command, a killed one included. A worker left behind heats the machine
+  with nothing on screen to say so.
 - **`textlint-docs.test.sh`** — npm stubbed: when to install, that a failed
   install is not mistaken for a finished one, and which ignore list textlint
   gets — a wrong one skips files without a word. Also that the local rules
