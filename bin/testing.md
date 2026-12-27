@@ -282,7 +282,11 @@ Estimates are from the measurements above, not yet confirmed by doing the work.
 Existing suites move to the helper fragment when they are next touched, not in
 one sweep: the rewrite would be large and the gain is consistency, not speed.
 
-Open: `zsh/ssh-keepalive.test.zsh` fails under load — once alone ("the last
-session ending stops it"), once in an 18-job `bin/test` run ("a session starts
-a ping"). The suite already polls at 0.2 s, so the suspect is its 4 s
-deadlines (`first_ping`, `wait_gone`) on a loaded machine. Unconfirmed.
+`zsh/ssh-keepalive.test.zsh`'s "the last session ending stops it" failure was
+not a deadline: `zsh/ssh.zsh` touched the owner files without `-c`, so one
+removed between the poll's listing and its touch was made again and the ping
+ran on (fixed 2026-12, with a case that slows `touch` to open the window).
+
+Open: the suite once failed "a session starts a ping" in an 18-job `bin/test`
+run. The suspect is `first_ping`'s 4 s deadline on a loaded machine.
+Unconfirmed.

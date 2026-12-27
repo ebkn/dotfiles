@@ -161,7 +161,7 @@ assert "resumed old session does not stretch missing_weeks" 0 \
 # The text report is what step 1 of the skill runs, and step 3 needs a path it
 # can hand to session-extract; the id alone cannot be turned into one.
 assert "text outliers carry the source path" true \
-  "$("$review" --days 3650 | grep -q 'projects/-repo/s6.jsonl' && echo true || echo false)"
+  "$(grep -q 'projects/-repo/s6.jsonl' <<<"$("$review" --days 3650)" && echo true || echo false)"
 
 # The mean is deliberately absent: one 30-hour session drags it far enough to
 # describe nobody, and the report exists to surface the ends, not the middle.

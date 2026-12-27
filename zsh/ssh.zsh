@@ -266,8 +266,11 @@ ssh::keepalive_start() {
       # than 3 days, and a connection can outlive that. A swept owner file
       # reads as "nobody left" and stops the ping; a swept lock lets the next
       # connection start a second one. The dead were pruned just above.
-      touch "$owners"/*(N) 2>/dev/null
-      touch -h "$lock" 2>/dev/null
+      # -c: an owner file ssh::keepalive_stop removed since the glob must stay
+      # gone. Without it touch made the file again, and the ping ran on for
+      # as long as that shell lived.
+      touch -c "$owners"/*(N) 2>/dev/null
+      touch -ch "$lock" 2>/dev/null
       sleep "$_SSH_KEEPALIVE_POLL"
     done
     kill $ping_pid 2>/dev/null

@@ -34,9 +34,9 @@ run_hook() {
 verdict() {
   local cmd=$1 out rc
   out=$(run_hook "$cmd") && rc=0 || rc=$?
-  if [[ $rc -eq 0 ]] && printf '%s' "$out" | grep -q '"permissionDecision": *"deny"'; then
+  if [[ $rc -eq 0 ]] && grep -q '"permissionDecision": *"deny"' <<<"$out"; then
     echo DENY
-  elif [[ $rc -eq 0 ]] && printf '%s' "$out" | grep -q '"permissionDecision": *"ask"'; then
+  elif [[ $rc -eq 0 ]] && grep -q '"permissionDecision": *"ask"' <<<"$out"; then
     echo ASK
   elif [[ $rc -eq 0 && -z "$out" ]]; then
     echo PASS

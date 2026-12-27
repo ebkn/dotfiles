@@ -75,7 +75,7 @@ run() {
 check() {
   local expect=$1 label=$2 cmd=$3 cwd=${4:-$PROJ} home=${5:-$TMP/home} project=${6-$PROJ} out rc got
   out=$(run "$cwd" "$cmd" "$home" "$project") && rc=0 || rc=$?
-  if [[ $rc -eq 0 ]] && printf '%s' "$out" | grep -q '"permissionDecision": *"allow"'; then
+  if [[ $rc -eq 0 ]] && grep -q '"permissionDecision": *"allow"' <<<"$out"; then
     got=ALLOW
   elif [[ $rc -eq 0 && -z "$out" ]]; then
     got=DEFER

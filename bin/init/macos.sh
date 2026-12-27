@@ -97,6 +97,7 @@ install_or_upgrade_brew_formula zsh
 
 log_step "Cloning or updating dotfiles"
 install_or_upgrade_git_repo "https://github.com/ebkn/dotfiles" "$DOTFILES_DIR"
+use_repo_git_hooks "$DOTFILES_DIR"
 
 log_step "Installing Google Cloud CLI"
 # update-all expects gcloud to exist before shell lazy-loading is used.

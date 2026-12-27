@@ -42,8 +42,8 @@ not() { # not <label> <command...> -- the command must fail
   shift
   if "$@"; then no "$label"; else ok "$label"; fi
 }
-has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1" "does not contain [$3]: $2" ;; esac }
-lacks() { case "$2" in *"$3"*) no "$1" "unexpectedly contains [$3]: $2" ;; *) ok "$1" ;; esac }
+has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1" "does not contain [$3]: $2" ;; esac; }
+lacks() { case "$2" in *"$3"*) no "$1" "unexpectedly contains [$3]: $2" ;; *) ok "$1" ;; esac; }
 
 work=$(mktemp -d)
 work=$(cd "$work" && pwd -P)
@@ -106,7 +106,7 @@ runargs() { # runargs <env assignment>... -- <args>...
 
 # --- what it runs -------------------------------------------------------------
 printf 'discovery\n'
-rm -f "$marks"/*
+rm -f "${marks:?}"/*
 list=$(runargs "${host[@]}" -- --list)
 eq "--list runs no suite" "" "$(ls "$marks")"
 has "a tracked suite is listed to run" "$list" "run  a/pass.test.sh"
@@ -124,7 +124,7 @@ box_list=$(runargs GITHUB_ACTIONS=false TEST_CONTAINER_MARK="$work/dockerenv" --
 has "and in a container" "$box_list" "run  t/tmux-x.test.sh"
 
 printf 'a full run\n'
-rm -f "$marks"/*
+rm -f "${marks:?}"/*
 out=$(run "${host[@]}")
 rc=$?
 eq "a failing suite fails the run" "1" "$rc"
@@ -156,7 +156,7 @@ out=$(runargs "${host[@]}" -- a/pass.test.sh z/only.test.zsh)
 rc=$?
 eq "named passing suites pass the run" "0" "$rc"
 has "and only they are counted" "$out" "2 passed, 0 failed"
-rm -f "$marks"/*
+rm -f "${marks:?}"/*
 out=$(runargs "${host[@]}" -- root/.claude/hooks/git-guard.test.sh)
 yes "an excluded suite runs when named" [ -e "$marks/git-guard.test.sh" ]
 out=$(runargs "${host[@]}" -- a/no-such.test.sh)
@@ -182,7 +182,7 @@ has "with what it printed before it was stopped" "$out" "partial line"
 # shellcheck disable=SC2016 # expanded by the fixture suite, not here
 suite a/stopper.test.sh 'kill -HUP "$PARALLEL_PID"; sleep 0.5'
 suite a/never.test.sh ':'
-rm -f "$marks"/*
+rm -f "${marks:?}"/*
 out=$(runargs "${host[@]}" TEST_JOBS=1 -- a/stopper.test.sh a/never.test.sh)
 rc=$?
 not "a suite parallel never started did not run" [ -e "$marks/never.test.sh" ]
@@ -218,7 +218,7 @@ else
 fi
 
 printf 'settings\n'
-rm -f "$marks"/*
+rm -f "${marks:?}"/*
 out=$(runargs "${host[@]}" TEST_TIMEOUT=0 -- a/pass.test.sh)
 rc=$?
 # parallel takes --timeout 0 as no timeout at all.
@@ -238,7 +238,7 @@ eq "an exclusion naming no tracked suite fails --list" "1" "$rc"
 has "and names it" "$out" "a/gone.test.sh"
 # The fixture has a failing suite, so a bare run exits 1 anyway: what shows the
 # refusal is that it names the entry and runs nothing.
-rm -f "$marks"/*
+rm -f "${marks:?}"/*
 out=$(run "${host[@]}")
 rc=$?
 eq "and fails a bare run" "1" "$rc"

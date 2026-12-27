@@ -213,7 +213,7 @@ eq 'the moved session answers for the worktree it is in' 'mover' \
 eq 'and no longer for the checkout it was launched in' 'none' \
   "$(sid "$cur" "$REPO" "$WTS2")"
 
-/bin/rm -f "$CLAUDE_SESSION_CWD_DIR"/*
+/bin/rm -f "${CLAUDE_SESSION_CWD_DIR:?}"/*
 eq 'with no record the registry cwd stands' 'mover' \
   "$(sid "$(with_current_cwd "$moved")" "$REPO" "$WTS2")"
 
@@ -236,7 +236,7 @@ record_cwd other "$REPO/git-worktrees/b" 50
 cur=$(with_current_cwd "$two")
 eq 'a corrupt record costs its own session the overlay' 'mover' "$(sid "$cur" "$REPO" "$WTS2")"
 eq 'and no other session' 'other' "$(sid "$cur" "$REPO/git-worktrees/b" "$WTS2")"
-/bin/rm -f "$CLAUDE_SESSION_CWD_DIR"/*
+/bin/rm -f "${CLAUDE_SESSION_CWD_DIR:?}"/*
 
 # The id becomes part of a file path. One that could leave the directory must
 # not reach a record placed outside it, and a session with no id is kept as is.
@@ -292,7 +292,7 @@ eq 'a session that moved in after another launched there wins' 'moved-in' \
 record_cwd moved-in "$REPO/git-worktrees/a" 15
 eq 'one launched there after the move wins instead' 'launched-there' \
   "$(sid "$(with_current_cwd "$pair")" "$REPO/git-worktrees/a" "$WTS2")"
-/bin/rm -f "$CLAUDE_SESSION_CWD_DIR"/*
+/bin/rm -f "${CLAUDE_SESSION_CWD_DIR:?}"/*
 
 echo
 echo "== repo_path =="

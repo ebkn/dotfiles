@@ -354,7 +354,11 @@ assert_contains "an agent row shows glyph, age, window and how many more agents 
 # a-other waits on a permission prompt: its note names the tool call, which is
 # left out. remote-title asks a question (asking), which is the one note shown.
 assert_not_contains "a permission prompt's note is not shown" "$shown" "needs permission"
-assert_contains "a question is, on the line under its agent" "$shown" "🛑 30s remote-title +1
+# The age masked as above: the row was stamped 30 s before the render, and on a
+# loaded runner the sessions and clients before it took past the next second,
+# so an exact "30s" failed now and then with the row and its note both right.
+assert_contains "a question is, on the line under its agent" \
+  "$(sed -E 's/ *[0-9]+[smhd] / N /' <<<"$shown")" "🛑 N remote-title +1
        which one?"
 # The age is dimmed, as the note is; the window name, which says what the agent
 # is, is not.

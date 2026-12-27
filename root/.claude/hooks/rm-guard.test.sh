@@ -55,7 +55,7 @@ check() {
   status=$?
   if ((status != 0)); then
     got="EXIT$status"
-  elif printf '%s' "$out" | grep -q '"permissionDecision": *"allow"'; then
+  elif grep -q '"permissionDecision": *"allow"' <<<"$out"; then
     got=ALLOW
   elif [[ -n "$out" ]]; then
     got=OUTPUT

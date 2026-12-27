@@ -33,7 +33,7 @@ pass=0
 fail=0
 
 present() {
-  if printf '%s' "$dump" | grep -qF -- "$1"; then
+  if grep -qF -- "$1" <<<"$dump"; then
     pass=$((pass + 1))
     printf '  ok   present  %s\n' "$1"
   else
@@ -43,7 +43,7 @@ present() {
 }
 
 absent() {
-  if printf '%s' "$dump" | grep -qF -- "$1"; then
+  if grep -qF -- "$1" <<<"$dump"; then
     fail=$((fail + 1))
     printf '  FAIL allowed  %s\n' "$1"
   else

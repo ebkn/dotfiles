@@ -34,7 +34,7 @@ no() {
   [ $# -gt 1 ] && printf '       %s\n' "$2"
 }
 eq() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1" "want=[$2] got=[$3]"; fi; }
-has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1" "[$2] does not contain [$3]" ;; esac }
+has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1" "[$2] does not contain [$3]" ;; esac; }
 
 TMP=$(mktemp -d)
 trap 'chmod -R u+w "$TMP" 2>/dev/null; /bin/rm -rf "$TMP"' EXIT
@@ -248,7 +248,7 @@ eq 'and the job is pending once more' 'pending' "$(job .status)"
 prs MERGEABLE false newsha
 out=$(run)
 eq 'a mergeable PR with no job writes none' 'no' "$([ -f "$JOB" ] && echo yes || echo no)"
-eq 'and reports nothing' '' "$(printf '%s' "$out" | grep -v '^$' || true)"
+eq 'and reports nothing' '' "$(grep -v '^$' <<<"$out" || true)"
 
 echo "-- a conflict that resolves itself before delivery is never delivered --"
 prs CONFLICTING false sha-a
@@ -750,7 +750,7 @@ arrange_merged state-m4
 without_session
 out=$(run)
 eq 'no job is written' 'no' "$(exists "$(MJOB)")"
-eq 'and nothing is said about it' '' "$(printf '%s' "$out" | grep -v '^$' || true)"
+eq 'and nothing is said about it' '' "$(grep -v '^$' <<<"$out" || true)"
 # ...but it is not forgotten either: the search still returns the PR, so a
 # session opened later in that worktree is told on the next pass.
 with_session
@@ -761,7 +761,7 @@ echo "-- a merged branch with no worktree is already cleaned up --"
 arrange_merged state-m5 no/such/branch
 out=$(run)
 eq 'no job is written' 'no' "$(exists "$(MJOB)")"
-eq 'and nothing is said about it' '' "$(printf '%s' "$out" | grep -v '^$' || true)"
+eq 'and nothing is said about it' '' "$(grep -v '^$' <<<"$out" || true)"
 
 echo "-- a merged PR in a repo with no local checkout is not this pipeline's business --"
 arrange_merged state-m6
@@ -853,7 +853,7 @@ eq 'and queues nothing from it' 'no' \
 printf '[]' >"$FIX/search.json"
 out=$(run)
 eq 'an empty but successful search is not reported as a failure' 'no' \
-  "$(printf '%s' "$out" | grep -q 'could not search for open' && echo yes || echo no)"
+  "$(grep -q 'could not search for open' <<<"$out" && echo yes || echo no)"
 /bin/cp "$TMP/search.json.keep" "$FIX/search.json"
 
 echo "-- a library that cannot be loaded fails the run --"

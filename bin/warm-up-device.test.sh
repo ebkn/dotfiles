@@ -45,8 +45,11 @@ export WARM_UP_DEVICE_POLL=0.05
 PATH="$DIR/stub:$PATH"
 unset WARM_UP_DEVICE_CORES
 
+# Replaced in one rename, not rewritten in place: `>` truncates before it
+# writes, and a pmset poll landing between the two read an empty file, failed,
+# and made the script die mid-case now and then on a loaded runner.
 # shellcheck disable=SC2329 # called from the cases below
-power() { printf '%s\n' "$1" >"$POWER_FILE"; }
+power() { printf '%s\n' "$1" >"$POWER_FILE.new" && mv "$POWER_FILE.new" "$POWER_FILE"; }
 
 # worker_pids <pid> -- the command's children, without the sleep it waits on.
 # shellcheck disable=SC2329 # called from the cases below

@@ -69,11 +69,11 @@ alive() { kill -0 "$1" 2>/dev/null && echo alive || echo gone; }
 # slow; this reports as soon as the process is reaped and only pays the full
 # wait when the answer is genuinely "still alive", i.e. when the test fails.
 #
-# "alive" carries the process's state and parent. 'the last session ending
-# stops it' has failed in CI now and then (2 runs in ~20, the suite 8.0s
-# against 4.3s: the full wait), never locally, and kill -0 cannot tell a ping
+# "alive" carries the process's state and parent: kill -0 cannot tell a ping
 # still running -- a leak -- from a killed one its parent has not reaped yet
-# (stat Z). The FAIL line says which, next time.
+# (stat Z). That is how 'the last session ending stops it', failing in CI now
+# and then, was read as a leak (stat SN) and traced to the supervisor's touch
+# making a removed owner file again; see the refresh case below.
 wait_gone() {
   local pid=$1 i
   for i in {1..40}; do
@@ -279,6 +279,34 @@ loser=$!
 check 'and still blocks a second one' '1' "$(settled_pings 1 "$loser")"
 ssh::keepalive_stop
 kill "$o1" "$o2"
+
+# --- an owner leaving while the supervisor keeps the state young -----------
+# Each poll lists the owners, prunes the dead, then touches what is left. An
+# owner file removed between the listing and the touch must stay removed: a
+# touch that created it again kept the ping running for as long as that shell
+# lived. On CI the race showed as 'the last session ending stops it' failing
+# 2 runs in ~20. A touch that takes half a second opens the window wide, and
+# wait_poll returns just before the supervisor reaches it.
+case_file refresh
+slow_bin="$work/slow-touch"
+mkdir -p "$slow_bin"
+real_touch=$(command -v touch)
+cat >"$slow_bin/touch" <<STUB
+#!/bin/sh
+sleep 0.5
+exec "$real_touch" "\$@"
+STUB
+chmod +x "$slow_bin/touch"
+o1=$(owner)
+PATH="$slow_bin:$PATH" ssh::keepalive_start 10.0.0.6 "$o1"
+own1=$_SSH_KEEPALIVE_OWNER
+png=$(first_ping)
+wait_poll "${own1:h}"
+ssh::keepalive_stop
+check 'an owner leaving during the refresh stops the ping' 'gone' "$(wait_gone "$png")"
+check 'and its owner file is not made again' 'absent' \
+  "$([[ -e $own1 ]] && echo present || echo absent)"
+kill "$o1"
 
 # --- the shared state cannot be created -------------------------------------
 # A best-effort extra must never get in the way of the connection: no message

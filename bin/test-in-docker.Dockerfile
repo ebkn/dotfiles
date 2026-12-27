@@ -1,6 +1,7 @@
 # Image for bin/test-in-docker: the GitHub runner, as far as the tmux suites
 # can tell. See bin/test-in-docker.md for why each line is here -- every
-# difference from the runner is a failure this container would invent.
+# difference from the runner is a failure this container would invent. Its
+# Open note: the base below is 24.04 while the runner is 26.04.
 #
 # Built for the host's architecture unless bin/test-in-docker is told
 # otherwise (TEST_DOCKER_PLATFORM): the runner is amd64, but emulating it on

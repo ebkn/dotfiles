@@ -83,7 +83,7 @@ copy_to_windows() {
   mkdir -p "$(dirname "$dest")"
 
   if [ -d "$src" ]; then
-    cp -r "$src" "$dest"
+    cp -R "$src" "$dest"
   else
     cp "$src" "$dest"
   fi
@@ -112,8 +112,6 @@ log_step "Installing base packages"
 sudo apt update
 # libnotify-bin: provides `notify-send`, required by the zsh-auto-notify plugin
 # (zsh/plugin.zsh) which otherwise warns "notify-send must be installed".
-# wslu: provides `wslview`, used by xdg-open and tools that open URLs in
-# the Windows default browser (tmux-fzf-url, gh, etc.).
 install_or_upgrade_apt_packages \
   build-essential \
   procps \
@@ -125,14 +123,26 @@ install_or_upgrade_apt_packages \
   apt-transport-https \
   software-properties-common \
   keychain \
-  libnotify-bin \
-  wslu
+  libnotify-bin
+
+# wslu: provides `wslview`, used by xdg-open and tools that open URLs in the
+# Windows default browser (tmux-fzf-url, gh, etc.). Ubuntu dropped it from
+# 26.04 (discontinued upstream, LP #2131669), and naming it in the list above
+# failed the whole apt step there, so it is installed only where the archive
+# still carries it. `apt-cache madison` prints nothing for a package with no
+# candidate.
+if [ -n "$(apt-cache madison wslu 2>/dev/null)" ]; then
+  install_or_upgrade_apt_packages wslu
+else
+  printf 'warning: wslu is not in this release'\''s archive; wslview is not installed, so URLs will not open in the Windows browser\n' >&2
+fi
 
 log_step "Ensuring en_US.UTF-8 locale"
 ensure_locale "en_US.UTF-8"
 
 log_step "Cloning or updating dotfiles"
 install_or_upgrade_git_repo "https://github.com/ebkn/dotfiles" "$DOTFILES_DIR"
+use_repo_git_hooks "$DOTFILES_DIR"
 
 log_step "Linking package manager configs"
 # Before the first install, so the 7-day cooldowns hold from the start. The

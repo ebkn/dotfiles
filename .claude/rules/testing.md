@@ -24,7 +24,7 @@ Each suite's rationale is in the doc beside it (`<script>.md`, or the suite's he
 ## The test container
 
 - **A test asserting a permission failure needs a non-root runner**: as root the kernel ignores `chmod 500`, and the case reports a bug that does not exist.
-- That, a missing UTF-8 locale (tmux renders wide glyphs as `_`), a missing `nc` and a missing `fzf` are four failures a careless container invented, so **a difference only the container finds is a hypothesis until the container is shown to match the runner**. The one difference kept on purpose: it runs on the host's architecture, so re-run a container-only failure with `TEST_DOCKER_PLATFORM=linux/amd64` before believing it. See [bin/test-in-docker.md](../../bin/test-in-docker.md).
+- That, a missing UTF-8 locale (tmux renders wide glyphs as `_`), a missing `nc` and a missing `fzf` are four failures a careless container invented, so **a difference only the container finds is a hypothesis until the container is shown to match the runner**. The one difference kept on purpose: it runs on the host's architecture, so re-run a container-only failure with `TEST_DOCKER_PLATFORM=linux/amd64` before believing it. See [bin/test-in-docker.md](../../bin/test-in-docker.md). **For now there is a second, not on purpose:** the container is Ubuntu 24.04 and the runner 26.04 (that doc's Open note), so a green container run does not show a green CI run.
 - Every tmux suite sources `bin/tmux-test-guard.sh`, which exits 2 outside a container or CI; `bin/tmux-test-guard.test.sh` fails CI when one is missing.
 
 ## Fixtures

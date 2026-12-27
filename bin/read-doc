@@ -109,7 +109,7 @@ fi
 # path containing a colon still wins. The host pattern is deliberately narrow
 # (ssh_config aliases and hostnames) to keep "./a:b" and "C:/x" out of it.
 fetched=""
-if [ -n "${src}" ] && [ ! -e "${src}" ] && printf '%s' "${src}" | grep -qE '^[A-Za-z0-9_][A-Za-z0-9_.-]*:'; then
+if [ -n "${src}" ] && [ ! -e "${src}" ] && grep -qE '^[A-Za-z0-9_][A-Za-z0-9_.-]*:' <<<"${src}"; then
   remote_host="${src%%:*}"
   remote_path="${src#*:}"
   [ -n "${name}" ] || name="$(basename -- "${remote_path}")"
