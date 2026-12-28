@@ -88,6 +88,12 @@ update-all() {
   local -a failed=()
   brew upgrade
   brew upgrade --cask
+  # Drop formulae that came in as a dependency and that nothing installed
+  # needs any more: `brew uninstall` leaves them, and they would be upgraded
+  # here for good, each one more package to trust. A formula used directly but
+  # first pulled in as a dependency goes too once its dependent does; a line
+  # in brewfiles/ (installed on request) is what keeps it.
+  brew autoremove
   # Move the pins in zsh/plugin.zsh to release tags that have been on their
   # default branch for 7 days (bin/zinit-cooldown.md), then let zinit follow:
   # it moves a plugin only as far as its ver pin, and zinit itself moves to

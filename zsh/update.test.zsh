@@ -210,6 +210,24 @@ nvim '--headless' '+Lazy! restore' '+qa'" \
     ) | grep -i 'lazy'
   )"
 
+# A formula uninstalled by hand leaves behind the libraries it pulled in, and
+# nothing says they are orphans: they stay installed, upgraded on every run,
+# for good. autoremove drops them. After the upgrades, since an upgrade can
+# itself stop needing a dependency. brew logs each argument, as nvim does above.
+check 'update-all upgrades Homebrew, then removes what nothing depends on' \
+  "brew 'upgrade'
+brew 'upgrade' '--cask'
+brew 'autoremove'" \
+  "$(
+    (
+      OSTYPE=linux
+      relink() { :; }
+      brew() { print -r -- "brew ${(qq)@}"; }
+      path=()
+      update-all 2>/dev/null
+    ) | grep '^brew'
+  )"
+
 # ~/.npmrc's ignore-scripts=true keeps a dependency's install script -- the
 # usual way a hijacked package runs -- from running. update-all once turned it
 # off for every global and their whole trees; none of them needs a script
