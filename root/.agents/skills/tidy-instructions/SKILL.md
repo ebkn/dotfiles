@@ -20,7 +20,7 @@ Newer models follow plain instructions closely, so instructions written for olde
 ## 0. Inputs
 
 - **The audit's output.** If it is not in the conversation, ask the user to run `/doctor prompt-audit` and continue from what it showed. It needs Claude Code v2.1.283 or later and the bundled `claude-api` skill. If it is unavailable, or the user would rather skip it, run step 1 against the files directly and say that no audit was used.
-- **Edits the audit already applied.** Check `git status` / `git diff` in each repo in scope. Edits already in the working tree go through step 1 like any other finding, and they get their own commit. Lines they removed still go on the watch list in step 5.
+- **Edits the audit already applied.** Check `git status` / `git diff` in each repo in scope. Edits already in the working tree go through step 1 like any other finding. Commit them apart from this skill's own edits, split as step 4 says. Lines they removed still go on the watch list in step 5.
 - **Scope.** Ask which files are in play when it isn't obvious: the user's own (`~/.claude/CLAUDE.md`, `~/.claude/rules/`, personal skills and agents) or one project's (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/rules/`, `.claude/skills/`, `.claude/agents/`). Read every file in scope in full before judging any line; a line that looks redundant may be the only place a fact lives.
 
 ## 1. Triage every finding and every line
@@ -62,7 +62,7 @@ When the files are in a git repository, keep **cuts and additions in separate co
 
 The effect shows only in a new session, which this one cannot start. End with:
 
-- **Load check:** run `/context all` with Remote Control off. The files should appear under Memory files, and their size should have dropped. Rules with `paths:` and subdirectory CLAUDE.md files load on demand, so they appear only after a matching file is touched.
+- **Load check:** run `/context all` with Remote Control off. The best-practices page sets that condition without giving a reason, so if it can't be turned off, say the result may differ. The files should appear under Memory files, and their size should have dropped. Rules with `paths:` and subdirectory CLAUDE.md files load on demand, so they appear only after a matching file is touched.
 - **Enforcement check**, one line per rule moved: provoke it and say what should happen. `/permissions` lists the deny rule and asking Claude to `Read` the file is refused; `/hooks` lists the hook and a planted violation (a type error, a file under the blocked path) triggers it.
 - **Watch list:** the lines cut, with the file each came from. If the user corrects the same thing twice, the line goes back — with its reason, and as a hook if emphasis was what it needed.
 - **Next run:** `/doctor prompt-audit` again when the model changes.
