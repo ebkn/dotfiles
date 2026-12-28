@@ -119,7 +119,6 @@ When the user states an opinion that a decision rests on, name the assumptions h
 
 Default to the fastest correct execution shape. These are defaults, not mandates — an explicit instruction from the user ("read it yourself", "one step at a time") always wins.
 
-- **Decide the shape before starting.** For multi-step work, first separate what is independent from what is strictly ordered. Split at the smallest granularity where each unit is still independently verifiable.
 - **Batch independent tool calls.** Issue independent reads, searches, and shell commands in a single message so they run concurrently. Never serialize calls whose inputs do not depend on each other.
 - **Background long-running commands.** Run test suites, builds, and installs in the background and continue with unrelated work instead of blocking on them.
 - **Delegate read-heavy fan-out to subagents, and only that.** Each subagent re-reads context and reports back, and you re-read its report, so delegate when answering requires sweeping many files, directories, or naming conventions, only the conclusion matters, and the areas are genuinely independent: then spawn one per area, launched in a single message.
