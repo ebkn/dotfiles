@@ -21,7 +21,7 @@ $ARGUMENTS
 
 Wherever the steps below say "the brief", they mean this text. A bare path is a brief too: a requested review of that doc. With no path at all, look for the doc the request names under `docs/`, `design/`, `rfcs/` or `adr/` (Glob); if more than one could be meant, ask for it in your report rather than guessing. Where this skill says "the caller", it means the agent that invoked you; "After the review" is its part, not yours.
 
-**Write in the doc's language**, whatever language the request or the brief is in: the doc's readers are the ones who act on the review. A Japanese doc gets a Japanese report — the report heading, every section heading, the labels inside a finding, the findings and reasons alike — even when the request was in English, and even when a `CLAUDE.md` asks for English. For a Japanese doc use the Japanese labels under the format in Phase 3, word for word; on real runs the English template's labels were what stayed English. Judge the language from the doc's prose, not from code, identifiers or the English terms it borrows. Quote the doc, file paths and code verbatim.
+**Write in the doc's language**, whatever language the request or the brief is in: the doc's readers are the ones who act on the review. A Japanese doc gets a Japanese report — the report heading, every section heading, the labels inside a finding, the findings and reasons alike — even when the request was in English, and even when a `CLAUDE.md` asks for English. For a Japanese doc use the Japanese labels under the format in Phase 3, word for word: the English template's labels are what tends to stay English. Judge the language from the doc's prose, not from code, identifiers or the English terms it borrows. Quote the doc, file paths and code verbatim.
 
 **Boundary of this skill: reading only.** Never edit a file, never run a command, never run git or `gh`. Fixing the doc happens outside the skill, and only for a doc the caller wrote (see "After the review").
 
@@ -49,8 +49,8 @@ This skill changes no files while it runs. When it ran forked, its report arrive
 
 1. Change nothing: no Edit, no Write, no commit. Questions the review raises are the user's to answer.
 2. If the doc is in Japanese, start `lint-docs` on it, which only inspects a doc the caller did not write. An English doc is not handed over: lint-docs' rules turn to noise on English.
-3. Then write **one final message**, after lint-docs and never before it: lint-docs' findings first, under lint-docs' own heading, then the review's report, and nothing else. A message of its own for lint-docs would end your turn before the report is out — that happened on real runs.
-4. Copy the report exactly, from its `## ` heading line to its last section, without the `Caller:` line that is addressed to you: no translation — it is already in the doc's language, whatever language you are working in — no title, summary or remark of your own beside it, no rewording or reshaping of its findings. On real runs a caller that added a line of its own ("P1 はなく、P2 が 4 件です") or retitled the report handed the user something that was no longer the review.
+3. Then write **one final message**, after lint-docs and never before it: lint-docs' findings first, under lint-docs' own heading, then the review's report, and nothing else. A message of its own for lint-docs would end your turn before the report is out.
+4. Copy the report exactly, from its `## ` heading line to its last section, without the `Caller:` line that is addressed to you: no translation — it is already in the doc's language, whatever language you are working in — no title, summary or remark of your own beside it, no rewording or reshaping of its findings. A line of your own ("P1 はなく、P2 が 4 件です") or a new title hands the user something that is no longer the review.
 
 **A doc the caller wrote** — review-test's loop:
 
@@ -125,9 +125,9 @@ For a Japanese doc, these labels replace the English ones, word for word, so tha
 | `### Decisions the doc leaves open` | `### ドキュメントが未決としている事項` |
 | `### Checked` | `### 確認した観点` |
 
-Drop any section with nothing in it, the priority sections included. If there is nothing to fix before the doc goes round, say so in one line under the decision, without naming a priority ("合意を妨げる問題は見当たりません" / "Nothing stands in the way of agreeing."), and list under `### Checked` what you looked at — "no findings" alone cannot tell a sound doc from an unread one. **Always end with the `Caller:` line, untranslated, whatever else you drop**: a forked caller never read this file, and that line is how it learns its part. On a real run a report that ended at its questions, without it, was summarized by the caller and lint-docs never ran.
+Drop any section with nothing in it, the priority sections included. If there is nothing to fix before the doc goes round, say so in one line under the decision, without naming a priority ("合意を妨げる問題は見当たりません" / "Nothing stands in the way of agreeing."), and list under `### Checked` what you looked at — "no findings" alone cannot tell a sound doc from an unread one. **Always end with the `Caller:` line, untranslated, whatever else you drop**: a forked caller never read this file, and that line is how it learns its part. Without it, the caller summarizes the report and never starts lint-docs.
 
-Before you finish, read your report once for `P1`, `P2` or `P3` outside the priority headings — in the decision, the questions, the open decisions, a closing remark — and replace each with the finding's title. On real runs that is where they crept in ("the schedule mismatch described in the first P2 finding").
+Before you finish, read your report once for `P1`, `P2` or `P3` outside the priority headings — in the decision, the questions, the open decisions, a closing remark — and replace each with the finding's title ("the schedule mismatch described in the first P2 finding" is the shape to catch).
 
 ## How to assign priority
 
