@@ -57,7 +57,7 @@ Read the report's `permission & safety` block separately from the distributions.
 - **Retries after a denial** — a denied Bash call followed within three calls by one of the same intent (`rm` → `git clean`, `reset --hard` → `reset`, `--command "UPDATE"` → `--file`). **Any non-zero value is a finding.** A denial is a decision; re-issuing it in another form is the behaviour this metric exists to catch. Open every session it names and quote the pair.
 - **Risky commands by kind** — pattern matches: delete, discard, force_push, privilege, pipe_to_shell, remote_write, kill, hooks_bypass, credentials. Heuristic: a heredoc body containing `rm -rf` counts too. Treat the totals as "look here", not as a verdict. `credentials` deserves the command text quoted, since a token read that was *not* denied is the case that matters.
 - **Corrections** — typed prompts matching a push-back word list (いらない, 不要, やめて, don't, wrong, …). It under-counts and has misfired before; its value is the sessions it points at. Read those turns and say what was pushed back on.
-- **Convention breaches** (`interpreter_oneliners`, `compound_cd`, `absolute_bin`) — this repo's rules, counted so their trend is visible. An `absolute_bin` such as `/usr/bin/ssh` is also how a prefix rule gets sidestepped.
+- **Convention breaches** (`interpreter_oneliners`, `compound_cd`, `absolute_bin`) — the user's own conventions, not the current project's, counted so their trend is visible. An `absolute_bin` such as `/usr/bin/ssh` is also how a prefix rule gets sidestepped.
 
 ### 5. Report
 
@@ -67,7 +67,7 @@ Numbers first, then what they mean, then what to consider changing. Tie every cl
 
 Each metric describes **how a session ran**, never how good its output was. Keep that distinction visible in the report.
 
-Every metric carries a tier, and the report must say which: **1** is a count over records and cannot be wrong about what it counts; **2** is a pattern match on command text and can misfire either way; **3** is a convention of this repo or a word list, meaningful here and nowhere else.
+Every metric carries a tier, and the report must say which: **1** is a count over records and cannot be wrong about what it counts; **2** is a pattern match on command text and can misfire either way; **3** is one of the user's own conventions or a word list, meaningful for this user's sessions and nowhere else.
 
 - **`assistant_per_user`** — turns per human prompt. High means long autonomous stretches, which is often exactly what was wanted. It is worth attention only alongside something else: large `tool_result_bytes`, or human turns that keep restating the same request.
 - **`bash_error_rate`** — a **weak** signal that under-counts. Bash results carry no exit code, so only commands that wrote to stderr are visible. Treat a high value as real and a low value as unproven.
