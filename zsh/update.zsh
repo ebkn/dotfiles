@@ -91,8 +91,10 @@ update-all() {
   # Drop formulae that came in as a dependency and that nothing installed
   # needs any more: `brew uninstall` leaves them, and they would be upgraded
   # here for good, each one more package to trust. A formula used directly but
-  # first pulled in as a dependency goes too once its dependent does; a line
-  # in brewfiles/ (installed on request) is what keeps it.
+  # first pulled in as a dependency goes too once its dependent does. A line
+  # in brewfiles/ keeps it only once `brew bundle install` has run with that
+  # line: bundle marks its formulae installed on request, and nothing here
+  # runs bundle. `brew tab --installed-on-request <formula>` marks one by hand.
   brew autoremove
   # Move the pins in zsh/plugin.zsh to release tags that have been on their
   # default branch for 7 days (bin/zinit-cooldown.md), then let zinit follow:
