@@ -1,7 +1,7 @@
 ---
 name: deep-dive
 description: A relentless interview to think a topic through before committing — software requirements or any general question (a decision, a concept, a plan, research). Act as a critical thinking partner: surface the real intent, challenge assumptions, weigh alternatives, name what stays uncertain. One question at a time, each with a recommended answer. Always end by writing a document capturing what was decided and what is open. Use proactively whenever the user wants to think something through, define requirements, or clear up ambiguity — triggered by "要件定義したい", "深掘りしたい", "壁打ちしたい", "一緒に考えて", "help me think this through", "grill me", or the `/deep-dive` command.
-effort: max
+effort: high
 allowed-tools: AskUserQuestion, Read, Glob, Grep, Write, Edit, WebSearch, WebFetch, Bash(git log *), Bash(git diff *), Bash(git show *), Bash(gh issue view *), Bash(gh pr view *)
 ---
 
