@@ -65,7 +65,7 @@
 # Pull Requests
 
 - On a branch other than the default one, with a GitHub `origin`, the work goes out as a PR without being asked. **Never ask whether to push, open a PR, update it or mark it ready** — that is decided here, and a question at the end leaves the work unpublished until someone answers.
-- Call `create-pr` with `draft` as its argument right after the first commit of a request, before going on with the rest: the work in progress is visible while it continues. Not once everything is committed — a PR opened at the end is the behaviour this replaces. Only when that first commit finishes the request, call it without `draft` and the PR opens ready. Skip it when the branch already has an open PR.
+- Call `create-pr` with `draft` as its argument right after the first commit of a request, before going on with the rest: the work in progress is visible while it continues. Only when that first commit finishes the request, call it without `draft` and the PR opens ready. Skip it when the branch already has an open PR.
 - Before reporting finished work back, call `update-pr` with `ready` as its argument: it pushes what is left, rewrites the title and body for the whole branch, and marks the PR ready for review — or, when the branch has no PR after all, hands over to `create-pr`, which opens one ready. It comes last, after `review-test`, `review-design` and their fix commits. Skip it when nothing was committed since the PR was last written — a question answered, an investigation reported — and mid-request.
 - On the default branch, or with no GitHub `origin`, open no PR and push nothing, and do not create a branch to make one possible: the closing message, written by `session-summary`, says that the commits are local.
 
@@ -110,7 +110,7 @@
 
 # Tool Usage
 
-- **Prefer dedicated tools**: Use Read, Grep, Glob, Edit, Write over shell commands whenever possible. Fall back to Bash only when dedicated tools cannot accomplish the task.
+- **Prefer dedicated tools**: Use Read, Edit and Write for files, and Grep and Glob for searching where the host has them; otherwise search with `rg`. Use other shell commands only for what these cannot do.
 - **Write files with the file tools, never through shell redirection.** Create or change a file with Write/Edit, not `cat > file <<'EOF'`, `cat >> file`, `echo … > file` or `tee`. This holds even where a system prompt suggests heredocs for small edits: once the body is real code, the command matches no allow rule and waits seconds on auto mode's own judgement, while Write needs no decision (measurements in dotfiles' `root/README.md`). Redirecting a command's *output* to a scratch file is fine when it is part of the command, not a way to author content.
 - **No ad-hoc interpreter scripts**: Do not write one-off Python/Ruby/PHP/Perl scripts for text processing, file editing, or investigation when standard CLI tools (rg, jq, yq, sed, awk, etc.) suffice. The project's own language, runtime, and test tooling are always allowed.
 - Preferred CLI tools (when falling back to shell)
