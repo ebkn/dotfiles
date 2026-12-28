@@ -45,7 +45,7 @@ Write in the language the conversation runs in under the user's instructions, he
 
 Draft section 5 before section 4: list every limitation first, then write section 4 as code and structure only. A sentence about what the code accepts, escapes or handles ("escapes `\` and `"`", "`--json` is read only in first position") always has a complement ("control characters are not escaped", "elsewhere it is a file name"), and the two are one point: state it once, in section 5, and only where it falls short.
 
-If `review-test` or `review-design` ran in this request, their reports keep the place those skills give them, at the top of the closing message; this message follows them.
+If `review-design` ran without the user asking, its report opens the closing message and this message follows it. A `review-test` report was already written out when it came back; do not repeat it here.
 
 ### 1. What you asked
 
