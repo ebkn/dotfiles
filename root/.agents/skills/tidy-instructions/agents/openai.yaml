@@ -2,3 +2,8 @@ interface:
   display_name: "Tidy Instructions"
   short_description: "Cut, justify and enforce agent instructions after a prompt audit"
   default_prompt: "Use $tidy-instructions to go through my agent instructions after the prompt audit."
+
+# Codex ignores disable-model-invocation; this is its counterpart, since the
+# skill edits instructions and settings and must start only when asked.
+policy:
+  allow_implicit_invocation: false

@@ -603,9 +603,11 @@ both the description and `root/CLAUDE.md`
 
 ### Ignored means unenforced, which matters for safety
 
-Skills use Claude frontmatter (`effort`, `allowed-tools`) and `!` command
-pre-fetch; other tools ignore the extra fields, and `!` lines render as inert
-text for them.
+Skills use Claude frontmatter (`effort`, `allowed-tools`,
+`disable-model-invocation`) and `!` command pre-fetch; other tools ignore the
+extra fields, and `!` lines render as inert text for them. A user-started-only
+skill therefore also sets `policy.allow_implicit_invocation: false` in its
+`agents/openai.yaml`, Codex's counterpart (`tidy-instructions`).
 
 [Codex reads only `name` and `description`](https://learn.chatgpt.com/docs/build-skills),
 so a read-only skill's `allowed-tools` fence **does not exist there** — and
