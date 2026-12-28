@@ -397,12 +397,12 @@ printf 'Mon, 07 Sep 2026 09:00:00 GMT' >"$STATE/poll.last-modified"
 : >"$FIX/gh.log"
 out=$(run --pr acme/widget#42)
 eq 'makes no notification request at all' '' "$(grep '^notifications' "$FIX/gh.log")"
-eq 'queues despite the 304 a poll would have got' 'yes' "$(printf '%s' "$out" | grep -q '^queue acme/widget#42' && echo yes || echo no)"
+eq 'queues despite the 304 a poll would have got' 'yes' "$(grep -q '^queue acme/widget#42' <<<"$out" && echo yes || echo no)"
 eq 'queues the pre-cutoff review too' 'true' "$(job '[.pending[].id]|index("review:11")!=null')"
 eq 'still drops own comments' 'false' "$(job '[.pending[].id]|index("inline:22")!=null')"
 eq 'leaves Last-Modified alone' 'Mon, 07 Sep 2026 09:00:00 GMT' "$(cat "$STATE/poll.last-modified")"
 out=$(run --pr 'nonsense')
-eq 'rejects a malformed --pr' 'yes' "$(printf '%s' "$out" | grep -q 'owner/repo#number' && echo yes || echo no)"
+eq 'rejects a malformed --pr' 'yes' "$(grep -q 'owner/repo#number' <<<"$out" && echo yes || echo no)"
 /bin/rm -f "$FIX/not-modified"
 
 echo "-- nested worktrees: the outer checkout must not claim an inner session --"
@@ -470,7 +470,7 @@ echo "-- no worktree for the branch means no job to deliver --"
 STATE="$TMP/state2"
 git -C "$REPO" worktree remove --force "$WT"
 out=$(run)
-eq 'reports the reason' 'yes' "$(printf '%s' "$out" | grep -q 'not checked out in any worktree' && echo yes || echo no)"
+eq 'reports the reason' 'yes' "$(grep -q 'not checked out in any worktree' <<<"$out" && echo yes || echo no)"
 eq 'writes no job' '0' "$(find "$STATE/jobs" -name '*.json' | wc -l | tr -d ' ')"
 
 echo "-- first sight: a notification that LAGS its own review still queues it --"
@@ -615,7 +615,7 @@ echo "-- --dry-run reports, and writes neither the job nor the cursor --"
 arrange_pr42 2026-09-07T10:02:00Z
 STATE="$TMP/state-dry"
 out=$(run --dry-run)
-eq 'it reports what it would queue' 'yes' "$(printf '%s' "$out" | grep -q '^queue acme/widget#42' && echo yes || echo no)"
+eq 'it reports what it would queue' 'yes' "$(grep -q '^queue acme/widget#42' <<<"$out" && echo yes || echo no)"
 eq 'it writes no job' 'no' "$([ -f "$STATE/jobs/acme__widget__42.json" ] && echo yes || echo no)"
 # The cursor matters more than the job: advancing it would make the next real
 # poll's 304 hide everything the dry run only looked at.
@@ -644,14 +644,14 @@ printf '502' >"$FIX/notifications-status"
 out=$(run)
 rc=$?
 eq 'a non-200 exits 1' '1' "$rc"
-eq 'and names the status' 'yes' "$(printf '%s' "$out" | grep -q 'returned HTTP 502' && echo yes || echo no)"
+eq 'and names the status' 'yes' "$(grep -q 'returned HTTP 502' <<<"$out" && echo yes || echo no)"
 eq 'and leaves Last-Modified as it was' 'Mon, 07 Sep 2026 09:00:00 GMT' "$(cat "$STATE/poll.last-modified")"
 /bin/rm -f "$FIX/notifications-status"
 : >"$FIX/no-response"
 out=$(run)
 rc=$?
 eq 'no response at all exits 1' '1' "$rc"
-eq 'and says so' 'yes' "$(printf '%s' "$out" | grep -q 'no response from the notifications API' && echo yes || echo no)"
+eq 'and says so' 'yes' "$(grep -q 'no response from the notifications API' <<<"$out" && echo yes || echo no)"
 /bin/rm -f "$FIX/no-response"
 
 echo "-- PRs that cannot be routed are skipped by name --"
@@ -686,7 +686,7 @@ cat >"$FIX/pull.json" <<'EOF'
 EOF
 out=$(run)
 eq 'a branch in no worktree is reported' 'yes' \
-  "$(printf '%s' "$out" | grep -q 'not checked out in any worktree' && echo yes || echo no)"
+  "$(grep -q 'not checked out in any worktree' <<<"$out" && echo yes || echo no)"
 eq 'and still advances Last-Modified' 'Mon, 07 Sep 2026 10:00:10 GMT' \
   "$(cat "$STATE/poll.last-modified")"
 
@@ -758,12 +758,12 @@ STATE="$TMP/state-args"
 out=$(run --dryrun)
 rc=$?
 eq 'an unknown argument exits 1' '1' "$rc"
-eq 'and names it' 'yes' "$(printf '%s' "$out" | grep -q 'unknown argument: --dryrun' && echo yes || echo no)"
+eq 'and names it' 'yes' "$(grep -q 'unknown argument: --dryrun' <<<"$out" && echo yes || echo no)"
 eq 'and makes no request' '' "$(cat "$FIX/gh.log")"
 out=$(run --pr)
 rc=$?
 eq '--pr with no value exits 1' '1' "$rc"
-eq 'and says what it wants' 'yes' "$(printf '%s' "$out" | grep -q 'owner/repo#number' && echo yes || echo no)"
+eq 'and says what it wants' 'yes' "$(grep -q 'owner/repo#number' <<<"$out" && echo yes || echo no)"
 run --pr nonsense >/dev/null
 eq 'a malformed --pr exits 1' '1' "$?"
 
@@ -775,7 +775,7 @@ mkdir -p "$TMP/lonely"
 STATE="$TMP/state-lonely"
 out=$(WATCH="$TMP/lonely/pr-review-watch" run)
 eq 'a missing pr-review-common.sh exits 1' '1' "$?"
-eq 'and names it' 'yes' "$(printf '%s' "$out" | grep -q 'cannot load .*pr-review-common.sh' && echo yes || echo no)"
+eq 'and names it' 'yes' "$(grep -q 'cannot load .*pr-review-common.sh' <<<"$out" && echo yes || echo no)"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

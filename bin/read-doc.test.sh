@@ -299,9 +299,9 @@ t "and is not fenced" "0" "$(count '<pre class="sourceCode' "$TMP/xyz.html")"
 out=$(SSH_CONNECTION='10.0.0.1 1 10.0.0.2 22' READ_DOC_MAX_BYTES=10 "$RD" "$doc/a.md" 2>&1)
 rc=$?
 t "over the forwarding cap it exits 2" "2" "$rc"
-t "and says it is over the cap" "1" "$(printf '%s\n' "$out" | grep -c 'over the 10-byte forwarding cap')"
+t "and says it is over the cap" "1" "$(grep -c 'over the 10-byte forwarding cap' <<<"$out")"
 t "and names the command to run from the terminal's machine" "1" \
-  "$(printf '%s\n' "$out" | grep -c "read-doc .*:$doc/a.md")"
+  "$(grep -c "read-doc .*:$doc/a.md" <<<"$out")"
 
 # --- forward mode, under the cap -------------------------------------------------
 # What wezterm.lua decodes is the whole contract of this half, and every way of
@@ -368,7 +368,7 @@ local_rd "$doc/b.md" 2>"$TMP/local.err"
 t "local mode exits 0" "0" "$?"
 page=$(cat "$TMP/open.argv")
 t "it opens one page under \$TMPDIR/read-doc, named for the document" "yes" \
-  "$(printf '%s' "$page" | grep -qE "^$TMP/local-tmp/read-doc/[0-9a-f]{8}-b\.html$" && echo yes || echo no)"
+  "$(grep -qE "^$TMP/local-tmp/read-doc/[0-9a-f]{8}-b\.html$" <<<"$page" && echo yes || echo no)"
 t "and says where on stderr" "read-doc: file://$page" "$(cat "$TMP/local.err" | grep -v '^read-doc: refusing')"
 t "the page it opens is the rendered document" "1" "$(count '<html' "$page")"
 t "with its images inlined" "1" \

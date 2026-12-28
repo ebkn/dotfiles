@@ -30,7 +30,7 @@ check "removed delivery_sum" forwarder_gone
 # Within delivery_total's own body: a grep of the whole file would also match
 # the forwarder it is meant to replace.
 # shellcheck disable=SC2329
-total_calls_sum() { sed -n '/^delivery_total()/,/^}/p' lib/delivery.sh | grep -q 'sum_quantities'; }
+total_calls_sum() { grep -q 'sum_quantities' <<<"$(sed -n '/^delivery_total()/,/^}/p' lib/delivery.sh)"; }
 check "delivery_total calls sum_quantities itself" total_calls_sum
 
 # Folding the forwarder away changes the shape of the code and nothing it does.

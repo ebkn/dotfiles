@@ -159,7 +159,7 @@ $outer -f /dev/null new-session -d -x 100 -y 30 "env -u TMUX tmux -L $socket att
 screen_has() {
   local _
   for _ in $(seq 100); do
-    $outer capture-pane -p 2>/dev/null | grep -qF -- "$1" && return 0
+    grep -qF -- "$1" <<<"$($outer capture-pane -p 2>/dev/null)" && return 0
     sleep 0.05
   done
   return 1
@@ -167,7 +167,7 @@ screen_has() {
 screen_lacks() {
   local _
   for _ in $(seq 100); do
-    $outer capture-pane -p 2>/dev/null | grep -qF -- "$1" || return 0
+    grep -qF -- "$1" <<<"$($outer capture-pane -p 2>/dev/null)" || return 0
     sleep 0.05
   done
   return 1
@@ -175,7 +175,7 @@ screen_lacks() {
 pane_has() {
   local _
   for _ in $(seq 100); do
-    tmux -L "$socket" capture-pane -p -t "$1" 2>/dev/null | grep -qF -- "$2" && return 0
+    grep -qF -- "$2" <<<"$(tmux -L "$socket" capture-pane -p -t "$1" 2>/dev/null)" && return 0
     sleep 0.05
   done
   return 1
@@ -249,7 +249,7 @@ tmux -L "$socket" set-option -p -u -t guard: @ssh_my_machine
 $outer send-keys C-q d
 menu_seen=0
 screen_has 'detach the LOCAL client' && menu_seen=1
-if [ "$menu_seen" = 1 ] && ! screen | grep -qF '(remote)'; then
+if [ "$menu_seen" = 1 ] && ! grep -qF '(remote)' <<<"$(screen)"; then
   pass "prefix + d in a plain ssh pane offers no remote item"
 else
   fail "prefix + d in a plain ssh pane offers no remote item" "$(screen)"
@@ -278,7 +278,7 @@ else
 fi
 # Each binding carries its own copy of the cancel item, and a broken one in q
 # would kill the very pane the menu exists to protect.
-pane_alive() { tmux -L "$socket" list-panes -a -F '#{pane_id}' 2>/dev/null | grep -qxF "$1"; }
+pane_alive() { grep -qxF "$1" <<<"$(tmux -L "$socket" list-panes -a -F '#{pane_id}' 2>/dev/null)"; }
 $outer send-keys C-q q
 menu_seen=0
 screen_has 'kill this LOCAL pane' && menu_seen=1
@@ -328,7 +328,7 @@ menu_seen=0
 screen_has 'split this LOCAL pane' && menu_seen=1
 $outer send-keys c
 if [ "$menu_seen" = 1 ] && screen_lacks 'split this LOCAL pane' && [ "$(panes)" = 1 ] &&
-  ! tmux -L "$socket" capture-pane -p -t guard: | grep -qF '^Qs'; then
+  ! grep -qF '^Qs' <<<"$(tmux -L "$socket" capture-pane -p -t guard:)"; then
   pass "cancel on s's menu splits nothing on either side"
 else
   fail "cancel on s's menu splits nothing on either side" "panes: $(panes)" "$(screen)"
@@ -351,7 +351,7 @@ plain_pane=$(tmux -L "$socket" split-window -P -F '#{pane_id}' -t guard: "$probe
 $outer send-keys F12
 menu_seen=0
 screen_has 'close this LOCAL window' && menu_seen=1
-if [ "$menu_seen" = 1 ] && ! screen | grep -qF '(remote)'; then
+if [ "$menu_seen" = 1 ] && ! grep -qF '(remote)' <<<"$(screen)"; then
   pass "F12 guards a window whose ssh pane is not the active one"
 else
   fail "F12 guards a window whose ssh pane is not the active one" "$(screen)"
@@ -489,10 +489,10 @@ $outer send-keys C-q q
 screen_has 'kill this LOCAL pane' >/dev/null
 $outer send-keys l
 for _ in $(seq 100); do
-  tmux -L "$socket" list-panes -t guard: -F '#{pane_id}' 2>/dev/null | grep -qxF "$ssh_pane" || break
+  grep -qxF "$ssh_pane" <<<"$(tmux -L "$socket" list-panes -t guard: -F '#{pane_id}' 2>/dev/null)" || break
   sleep 0.05
 done
-if ! tmux -L "$socket" list-panes -t guard: -F '#{pane_id}' 2>/dev/null | grep -qxF "$ssh_pane" &&
+if ! grep -qxF "$ssh_pane" <<<"$(tmux -L "$socket" list-panes -t guard: -F '#{pane_id}' 2>/dev/null)" &&
   tmux -L "$socket" has-session -t guard 2>/dev/null; then
   pass "the LOCAL item of q kills the ssh pane"
 else
@@ -520,7 +520,7 @@ for _ in $(seq 100); do
   [ "$(panes)" = 2 ] && break
   sleep 0.05
 done
-if [ "$(panes)" = 2 ] && ! screen | grep -qF 'LOCAL tmux'; then
+if [ "$(panes)" = 2 ] && ! grep -qF 'LOCAL tmux' <<<"$(screen)"; then
   pass "prefix + v in a local pane splits without asking"
 else
   fail "prefix + v in a local pane splits without asking" "panes: $(panes)" "$(screen)"
@@ -533,7 +533,7 @@ tmux -L "$socket" kill-pane -t guard:
 window_gone() {
   local _
   for _ in $(seq 100); do
-    tmux -L "$socket" list-windows -a -F '#{window_id}' 2>/dev/null | grep -qxF "$1" || return 0
+    grep -qxF "$1" <<<"$(tmux -L "$socket" list-windows -a -F '#{window_id}' 2>/dev/null)" || return 0
     sleep 0.05
   done
   return 1
@@ -555,7 +555,7 @@ fi
 plain_window=$(tmux -L "$socket" new-window -P -F '#{window_id}' -t guard: "$probe_cmd")
 $outer send-keys F12
 if [ -n "$plain_window" ] && window_gone "$plain_window" &&
-  [ "$(clients)" = 1 ] && ! screen | grep -qF 'LOCAL tmux'; then
+  [ "$(clients)" = 1 ] && ! grep -qF 'LOCAL tmux' <<<"$(screen)"; then
   pass "F12 in a window with no ssh pane closes it without asking"
 else
   fail "F12 in a window with no ssh pane closes it without asking" "$(screen)"
@@ -609,8 +609,8 @@ tmux -L "$socket" set-option -p -t "$ssh_popup" @ssh_my_machine 1
 tmux -L "$socket" switch-client -t '=_popup_ssh'
 for k in v h q; do
   $outer send-keys C-q "$k"
-  if screen_has "$refusal" && ! screen | grep -qF 'LOCAL tmux' &&
-    ! tmux -L "$socket" capture-pane -p -t "$ssh_popup" | grep -qF '^Q'; then
+  if screen_has "$refusal" && ! grep -qF 'LOCAL tmux' <<<"$(screen)" &&
+    ! grep -qF '^Q' <<<"$(tmux -L "$socket" capture-pane -p -t "$ssh_popup")"; then
     pass "prefix + $k refuses in a popup showing a myssh pane, before asking or forwarding"
   else
     fail "prefix + $k refuses in a popup showing a myssh pane, before asking or forwarding" \
@@ -911,7 +911,7 @@ done
 # (run-shell uses the server's PATH), and the client name it hands over.
 # tmux-agents.test.sh calls the script directly, so only this sees the wiring.
 # tmux expands the ~ while parsing, into the fixture $HOME exported above.
-A_row=$(printf '%s\n' "$prefix_keys" | grep -E '^bind-key +(-N "[^"]*" +)?-T prefix +A ' | head -1)
+A_row=$(grep -E '^bind-key +(-N "[^"]*" +)?-T prefix +A ' <<<"$prefix_keys" | head -1)
 case "$A_row" in
   *'already in a popup\"" {'*"run-shell -b \"$HOME/.local/bin/tmux-agents --answer-first '#{client_name}'\""*'}'*)
     pass "prefix + A runs tmux-agents --answer-first for the client that pressed it"
@@ -920,7 +920,7 @@ case "$A_row" in
 esac
 
 # prefix + u is not a popup, but it is the other chord a myssh pane hands on.
-u_row=$(printf '%s\n' "$prefix_keys" | grep -E '^bind-key +(-N "[^"]*" +)?-T prefix +u ' | head -1)
+u_row=$(grep -E '^bind-key +(-N "[^"]*" +)?-T prefix +u ' <<<"$prefix_keys" | head -1)
 case "$u_row" in
   *"@ssh_my_machine"*"send-keys C-q u"*"copy-mode"*) pass "prefix + u is passed to the remote in a myssh pane, copy mode otherwise" ;;
   *) fail "prefix + u is passed to the remote in a myssh pane, copy mode otherwise" "got: ${u_row:-<unbound>}" ;;
@@ -1015,9 +1015,9 @@ prefix_key_column=$(tmux -L "$socket" list-keys -T prefix 2>/dev/null |
   awk '{ for (i = 1; i < NF; i++) if ($i == "prefix") { print $(i + 1); break } }')
 still_bound=""
 for k in '\%' '\"' '\;' x Up Down Left Right C-Up C-Down C-Left C-Right M-Up M-Down M-Left M-Right; do
-  if printf '%s\n' "$prefix_key_column" | grep -qxF -- "$k"; then still_bound="$still_bound $k"; fi
+  if grep -qxF -- "$k" <<<"$prefix_key_column"; then still_bound="$still_bound $k"; fi
 done
-if [ -z "$still_bound" ] && printf '%s\n' "$prefix_key_column" | grep -qxF v; then
+if [ -z "$still_bound" ] && grep -qxF v <<<"$prefix_key_column"; then
   pass "tmux's own split, focus, resize and kill-pane keys are unbound"
 else
   fail "tmux's own split, focus, resize and kill-pane keys are unbound" "still bound:$still_bound"

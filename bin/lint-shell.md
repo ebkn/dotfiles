@@ -13,7 +13,19 @@ read files in zsh tests with `$(cat …)`.
   would silently reformat it as bash)
 - `--write` applies the formatting instead of reporting it
 
-Run it before pushing.
+Run it before pushing. `bin/git-hooks/pre-push` does, and stops a push this
+fails (`git push --no-verify` skips it). The setup scripts switch it on with
+`core.hooksPath=bin/git-hooks` (`use_repo_git_hooks` in `bin/init/common.sh`);
+a machine set up earlier needs `git config core.hooksPath bin/git-hooks` once.
+It is not a link made by `link_dotfiles()`: `relink.test.sh` runs that against
+the real checkout, and a link into `.git/hooks` would have it write there (and
+fail in the container, which mounts the checkout read-only). It runs the
+`bin/lint-shell` of the work tree being pushed from, which in a linked
+worktree is that worktree's own. `bin/git-hooks/pre-push.test.sh` pins both
+through a real `git push`. **It checks that work tree, not the commits being
+pushed**: an uncommitted fix passes it while the pushed commits fail CI, and so
+does pushing a branch that is not checked out. CI is still the verdict on the
+commits.
 
 ## shellcheck runs as parallel jobs
 

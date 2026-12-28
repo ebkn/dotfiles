@@ -76,6 +76,14 @@ Every difference from the runner is a failure the container invents
 (.claude/rules/testing.md), so each line reproduces one runner property -- except
 the architecture, the one difference chosen on purpose:
 
+**Open (2026-12): the base is still Ubuntu 24.04, and the runner is not.**
+`ubuntu-latest` moved to 26.04 around 2026-11, whose coreutils are uutils, so a
+failure that comes from them does not show here: `tmux-track-session`'s sanity
+link, named other than `sleep`, passed in this container and failed on every
+CI run. Until the base is bumped, a suite green here is not shown green on the
+runner. Remove this paragraph, and the notes pointing at it in
+`.claude/rules/testing.md` and the Dockerfile, when it is.
+
 - **tmux 3.7c, fzf 0.74.3 and pandoc 3.12, the workflow's versions.** The
   suites read rendered output, which moves between versions. tmux's checksum
   and the amd64 ones of fzf and pandoc are the workflow's; the arm64 ones are

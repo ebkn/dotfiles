@@ -255,3 +255,8 @@ by itself. Add a line when you add a suite.
   discovery fails by checking almost nothing and reporting ok; this is the only
   check that the gate is looking at the repo. Its checkers are stubbed, so it
   runs here rather than in the lint job.
+- **`git-hooks/pre-push.test.sh`** — the pre-push hook stops a push its
+  checkout's lint-shell fails and lets one through when it passes, and in a
+  linked worktree runs that worktree's lint-shell, all through a real
+  `git push` to a bare repo. A hook that stopped working fails nothing: the
+  push simply goes through, so this is the only thing that would notice.

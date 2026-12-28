@@ -40,7 +40,7 @@ Claude Code loads these from `.claude/rules/` when a matching file is touched. C
 ## Testing
 
 - `bin/test` runs every suite in parallel, and CI runs exactly that. Discovery is `git ls-files`, so `git add` a new suite first. See [bin/test.md](bin/test.md).
-- `bin/lint-shell` is the static gate; run it before pushing, after `git add`.
+- `bin/lint-shell` is the static gate; run it after `git add`. The pre-push hook (`bin/git-hooks/pre-push`, on through `core.hooksPath`; see [bin/lint-shell.md](bin/lint-shell.md)) runs it again and stops a push it fails.
 - **IMPORTANT: never run tmux suites or tmux experiments on the host.** Use `bin/test-in-docker`. `TMUX_TMPDIR` does not isolate inside a pane because tmux prefers the socket in `$TMUX`; a probe that forgot `unset TMUX` killed every local session. Ad hoc: the container, or an explicit `-L`/`-S` socket with `TMUX` unset.
 - Assert on the observable contract, not the exit status: nearly every failure mode here is silent.
 

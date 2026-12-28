@@ -148,8 +148,8 @@ scan_line() {
           SCAN_QSTATE=''
           _sl_i=$((_sl_i + 1))
           ;;
-        '$' | '`') return 1 ;;              # the shell would expand it; argv unknown
-        *)                                  # backslash
+        '$' | '`') return 1 ;; # the shell would expand it; argv unknown
+        *)                     # backslash
           ((_sl_i + 1 < _sl_n)) || return 1 # line continuation: not worth parsing
           scan_push_run "${_sl_line:_sl_i+1:1}"
           _sl_i=$((_sl_i + 2))

@@ -163,7 +163,7 @@ shift
 echo \$? >"$TEST_TMPDIR/st"
 EOF
 chmod +x "$TEST_TMPDIR/in-tty"
-if script -q /dev/null echo probe 2>/dev/null | grep -q probe; then
+if grep -q probe <<<"$(script -q /dev/null echo probe 2>/dev/null)"; then
   in_tty() { script -q /dev/null "$TEST_TMPDIR/in-tty" "$@" </dev/null >/dev/null 2>&1; }
 else
   in_tty() { script -qec "$TEST_TMPDIR/in-tty $*" /dev/null </dev/null >/dev/null 2>&1; }
@@ -382,5 +382,22 @@ assert_eq "  ... and its temporary directory is removed" "" "$(left_behind)"
 
 st=$(GCLOUD_SHA256_LINUX_X64='' installer "$FIX/gcloud.tar.gz" install_or_upgrade_gcloud)
 assert_eq "gcloud: with no pin it fails, downloading nothing" "1 " "$st $(cat "$LOG")"
+
+# --- the repo's own git hooks -----------------------------------------------
+# Every value, from the repo's own config only: --get would print the last of
+# several and pass, so a helper that added an entry per run would look idempotent.
+hooks_of() { git -C "$1" config --local --get-all core.hooksPath || echo unset; }
+# shellcheck disable=SC2329 # invoked by name through assert_status
+use_hooks() { GIT_CONFIG_GLOBAL=/dev/null bash -c '. "$1"; use_repo_git_hooks "$2"' _ "$COMMON" "$1"; }
+git init -q "$TEST_TMPDIR/with-hooks"
+mkdir -p "$TEST_TMPDIR/with-hooks/bin/git-hooks"
+git init -q "$TEST_TMPDIR/no-hooks"
+assert_status "git hooks: setting them succeeds" 0 use_hooks "$TEST_TMPDIR/with-hooks"
+assert_eq "  ... and points the repo at its tracked bin/git-hooks, relative to its work tree" \
+  bin/git-hooks "$(hooks_of "$TEST_TMPDIR/with-hooks")"
+assert_status "  ... and setting them again changes nothing" 0 use_hooks "$TEST_TMPDIR/with-hooks"
+assert_eq "  ... the path stays as it was" bin/git-hooks "$(hooks_of "$TEST_TMPDIR/with-hooks")"
+assert_status "git hooks: a repo with no bin/git-hooks succeeds" 0 use_hooks "$TEST_TMPDIR/no-hooks"
+assert_eq "  ... and is left with git's own hooks" unset "$(hooks_of "$TEST_TMPDIR/no-hooks")"
 
 test_summary

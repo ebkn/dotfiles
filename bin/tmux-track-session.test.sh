@@ -636,12 +636,19 @@ wait_mode() {
 # was written to escape: a second copy of this suite, or any unrelated process
 # whose argv happens to match, is otherwise indistinguishable from our own job.
 # A name carrying $$ cannot name anything outside this run.
-sanity_cmd="$DIR/sanity-sleep-$$"
+#
+# The $$ is on the directory and the link itself is named `sleep`. Ubuntu 26.04
+# ships uutils, one multi-call binary that picks its utility from argv[0] and
+# refuses any other name: a link called `sanity-sleep-$$` exited 1 at once, and
+# this case failed on every run once the runner image moved to 26.04.
+sanity_dir="$DIR/sanity-$$"
+mkdir "$sanity_dir"
+sanity_cmd="$sanity_dir/sleep"
 ln -s "$(command -v sleep)" "$sanity_cmd"
 tmux -L "$INNER" run-shell -b "exec '$sanity_cmd' 3117"
 sanity_pid=""
 for _ in $(seq 1 50); do
-  sanity_pid=$(pgrep -f "sanity-sleep-$$")
+  sanity_pid=$(pgrep -f "sanity-$$/sleep")
   [ -n "$sanity_pid" ] && break
   sleep 0.1
 done

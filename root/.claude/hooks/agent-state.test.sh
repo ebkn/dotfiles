@@ -901,7 +901,7 @@ section "every glyph is emoji-presentation on its own, never VS16"
 check_no_vs16() {
   local label=$1 g
   g=$(get_opt @claude_glyph)
-  if printf '%s' "$g" | LC_ALL=C grep -q $'\xef\xb8\x8f'; then
+  if LC_ALL=C grep -q $'\xef\xb8\x8f' <<<"$g"; then
     bad "$label glyph carries VS16 (U+FE0F)"
   else
     ok "$label glyph needs no VS16"
@@ -1480,7 +1480,7 @@ run clear
 run subagent-start "$(agent_json A Explore)"
 prompt_for A Explore Bash "before${US}after${RS}more"
 note=$(get_opt @claude_note)
-if printf '%s' "$note" | LC_ALL=C grep -q '[[:cntrl:]]'; then
+if LC_ALL=C grep -q '[[:cntrl:]]' <<<"$note"; then
   bad "a control character survived into @claude_note: [$note]"
 else
   ok "control characters are stripped from a note"
