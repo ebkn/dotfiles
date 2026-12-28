@@ -89,12 +89,15 @@ update-all() {
   brew upgrade
   brew upgrade --cask
   # Drop formulae that came in as a dependency and that nothing installed
-  # needs any more: `brew uninstall` leaves them, and they would be upgraded
-  # here for good, each one more package to trust. A formula used directly but
-  # first pulled in as a dependency goes too once its dependent does. A line
-  # in brewfiles/ keeps it only once `brew bundle install` has run with that
-  # line: bundle marks its formulae installed on request, and nothing here
-  # runs bundle. `brew tab --installed-on-request <formula>` marks one by hand.
+  # needs any more, now instead of at Homebrew's next cleanup of its own: an
+  # upgrade above can stop needing one. This adds little. `brew uninstall` and
+  # `brew cleanup` already autoremove unless HOMEBREW_NO_AUTOREMOVE is set
+  # (cmd/uninstall.rb, cleanup.rb), which nothing here sets. So it adds no
+  # risk either: a formula used directly but first pulled in as a dependency
+  # already goes with its dependent. A line in brewfiles/ keeps such a formula
+  # only once `brew bundle install` has run with that line: bundle marks its
+  # formulae installed on request, and nothing here runs bundle.
+  # `brew tab --installed-on-request <formula>` marks one by hand.
   brew autoremove
   # Move the pins in zsh/plugin.zsh to release tags that have been on their
   # default branch for 7 days (bin/zinit-cooldown.md), then let zinit follow:
