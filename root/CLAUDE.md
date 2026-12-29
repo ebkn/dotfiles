@@ -29,6 +29,7 @@ When the user states an opinion that a decision rests on, name the assumptions h
 
 - When changing behavior, update related documentation (README, CLAUDE.md, inline docs) in the same commit. Code and docs should stay in sync.
 - Write comments that explain **why**, not what. Leave reasoning, intent, and non-obvious constraints as comments. Omit comments that merely restate the code.
+- When the user gives the same correction or working rule a second time, write it into the project's docs (or the skill it concerns) then, before continuing. One that lives only in the conversation is lost at the next compaction.
 
 # Test Review
 
