@@ -488,6 +488,10 @@ The trigger lives in `root/CLAUDE.md` alone. The skill is bundled, so its
 description cannot carry the rule the way the owned review skills' do
 ([review-breakpoints.md](review-breakpoints.md): each layer fires on its own),
 and Codex, which has no such skill, does not get a bug review from this.
+Measured: with the file the review started in 3 of 3 runs, without it in 0 of
+3. The cases — starting, not starting, the order, and a planted bug fixed from
+a failing test — are in `root/.agents/bundled-skill-evals/code-review/`; see
+[bin/skill-eval.md](../bin/skill-eval.md#a-skill-this-repo-does-not-own).
 
 **Measured once, not known in general.** The reviewer's model and how many
 subagents a level starts are undocumented. One `medium` run over three commits

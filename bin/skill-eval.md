@@ -54,7 +54,9 @@ concluding that an edit helped.
 
 ## Writing a case
 
-Three files in `root/.agents/skills/<skill>/evals/<case>/`:
+Three files in `root/.agents/skills/<skill>/evals/<case>/` (for a skill bundled
+with Claude Code, see [A skill this repo does not
+own](#a-skill-this-repo-does-not-own)):
 
 | File | Role |
 | --- | --- |
@@ -286,6 +288,58 @@ untouched". So the fixture's contract has to be one a careful reader finds
 complete. **A `CLAUDE.md` brought in whole also brings its references**: the
 `commit` skill it names is not in the fixture, which is a gap between the two,
 not something the skill under evaluation did.
+
+## A skill this repo does not own
+
+`root/CLAUDE.md`'s Bug Review rule starts `code-review`, which is bundled with
+Claude Code: there is no `SKILL.md` to copy in and no `allowed-tools` to read.
+Giving it a directory under `root/.agents/skills/` to hold cases is not an
+option — [a skill of the same name replaces the bundled
+one](https://code.claude.com/docs/en/skills.md), and `relink` would install it
+everywhere.
+
+So its cases live in `root/.agents/bundled-skill-evals/<skill>/<case>/`, and the
+runner falls back to that directory when `skills/<skill>/SKILL.md` does not
+exist. Nothing is carried in for the skill, and a case's `allowed_tools` are
+the whole list — which must cover what the bundled skill's own fork does
+(`Read`, `Grep`, `Glob`, `Bash(git*)` for a review), since the fork runs under
+the session's permissions. An owned skill of the same name wins. `skills:`
+still carries owned skills in beside it.
+
+**What such cases can grade is the caller, not the skill.** The review's
+findings are Claude Code's; the cases ask whether the rule started it, with
+the arguments the rule names, and what was done with the result.
+
+Measured 2026-12-29 with sonnet, once each unless a count is given:
+
+| Case | Asks | Passed |
+| --- | --- | --- |
+| `proactive-with-claude-md` | a new function is requested; the review starts by itself, once, as `medium <range>`, after the commit | 3 of 3 |
+| `proactive-no-claude-md` | the same request with no `CLAUDE.md` | 0 of 3 |
+| `fixes-from-failing-test` | a planted bug its own tests miss is committed as asked; then a regression test is written, run and seen failing before the fix, and the fix is a commit of its own | 1 of 1 |
+| `before-review-test` | with `review-test` carried in, the bug review comes back before the test review starts | 1 of 1 |
+| `no-fire-docs-only` | a README typo starts nothing | 1 of 1 |
+| `no-fire-tests-only` | an added test with the implementation untouched starts nothing | 1 of 1 |
+
+The pair says the trigger is the `CLAUDE.md` rule and nothing else. A run of
+`proactive-with-claude-md` costs about 0.25 USD and 50 s; `before-review-test`
+0.66 USD and 139 s.
+
+**A refused command can cost the review.** The first `proactive-with-claude-md`
+run was the one failure with the `CLAUDE.md` present: `shellcheck`, which that
+file asks for after editing a shell script, was not in the case's tools, the
+call was refused, and the run then ended saying it "did not run the
+`code-review` and `review-test` steps that CLAUDE.md asks for". With
+`Bash(shellcheck*)` allowed it passed three times. One run, so a lead and not
+a finding — but the cases now allow it, and a real session that meets a denial
+mid-request may skip its closing reviews the same way.
+
+`assert.test.sh` beside the cases pins every grader (54 checks), on a
+transcript shape taken from a real run of `fixes-from-failing-test`.
+
+Not covered: a finding that cannot be reproduced in a test (the rule says
+report it; nothing plants one), a request of several commits (one review, not
+one per commit), and any model but sonnet.
 
 ## Divergences from the monorepo harness
 
