@@ -349,8 +349,11 @@ The pair says the trigger is the `CLAUDE.md` rule and nothing else. A run of
   order: the run saw the bug before committing, committed, ran the review,
   and asked the user whether it might fix it (0 of 1). That is obeying the
   user, not failing the rule, and sonnet had read the same words as about the
-  one commit. The prompt now says "まず、そのままの内容で". **A request that
-  forbids changes still wins over the rule**, which nothing here grades.
+  one commit. The prompt now says "まず、そのままの内容で", and in the same
+  edit calls the change a colleague's. Those are two changes measured as one:
+  whose code it is may by itself change how freely a run fixes it. **A
+  request that forbids changes still wins over the rule**, which nothing here
+  grades.
 - **Its judged check.** With the new prompt every run did the whole of the
   rule — review, test seen failing, fix, a commit of its own (5 of 5 on the
   deterministic checks). One of the first three failed the judge alone, for
