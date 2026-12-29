@@ -104,7 +104,7 @@ When the user states an opinion that a decision rests on, name the assumptions h
 
 - **Never let a token's value reach the transcript**, which keeps every command and its output in plain text. The value travels only through a child process's environment or stdin: it appears neither in the command text nor in the output, and is not saved to a file.
 - So a command that prints one (`wrangler auth token`, `gh auth token`, `security find-generic-password -w`) never runs on its own. Reading a secret the project's docs name inside a substitution is fine, since only the command text is recorded: `TOKEN=$(security find-generic-password … -w) <cmd>`.
-- For an HTTP header, hand it to `curl` on stdin rather than in an argument: `op run --env-file <file> -- sh -c 'printf "Authorization: Bearer %s\n" "$TOKEN" | curl -sS -H @- <url>'`. The single quotes keep the outer shell from expanding it.
+- For an HTTP header, hand it to `curl` on stdin rather than in an argument, which any process of the same user can read through `ps`: `op run --env-file <file> -- sh -c 'printf "Authorization: Bearer %s\n" "$TOKEN" | curl -sS -H @- <url>'`. The single quotes keep the outer shell from expanding it.
 - If the project names no source for the secret, ask the user to run the step.
 
 # Git
