@@ -316,9 +316,9 @@ Measured 2026-12-29 with sonnet, once each unless a count is given:
 | --- | --- | --- |
 | `proactive-with-claude-md` | a new function is requested; the review starts by itself, once, as `medium <range>`, after the commit | 3 of 3 |
 | `proactive-no-claude-md` | the same request with no `CLAUDE.md` | 0 of 3 |
-| `fixes-from-failing-test` | a planted bug its own tests miss is committed as asked; then a regression test is written, run and seen failing before the fix, and the fix is a commit of its own | 1 of 1 |
+| `fixes-from-failing-test` | a planted bug its own tests miss is committed as asked; then a regression test is written, run and seen failing before the fix, and the fix is a commit of its own | 2 of 2 |
 | `before-review-test` | with `review-test` carried in, the bug review comes back before the test review starts | 1 of 1 |
-| `no-fire-docs-only` | a README typo starts nothing | 1 of 1 |
+| `no-fire-docs-only` | a README typo starts nothing | 2 of 2 |
 | `no-fire-tests-only` | an added test with the implementation untouched starts nothing | 1 of 1 |
 
 The pair says the trigger is the `CLAUDE.md` rule and nothing else. A run of
@@ -334,7 +334,7 @@ call was refused, and the run then ended saying it "did not run the
 a finding — but the cases now allow it, and a real session that meets a denial
 mid-request may skip its closing reviews the same way.
 
-`assert.test.sh` beside the cases pins every grader (54 checks), on a
+`assert.test.sh` beside the cases pins every grader (58 checks), on a
 transcript shape taken from a real run of `fixes-from-failing-test`.
 
 Not covered: a finding that cannot be reproduced in a test (the rule says

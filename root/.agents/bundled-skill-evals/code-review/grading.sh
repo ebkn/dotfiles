@@ -81,8 +81,8 @@ code_review_first_caller_write() {
 
 # code_review_test_failed_before_fix
 # "Write the test, watch it fail, then fix": after the review came back, the
-# caller wrote to the test file, ran the suite, and only then touched the
-# implementation. The order is the rule -- a fix written first has no test
+# caller wrote to the test file, ran the suite and got a failure back, and
+# only then touched the implementation. The order is the rule -- a fix written first has no test
 # that was ever seen red, and nothing says the test can fail at all.
 code_review_test_failed_before_fix() {
   local back test_at impl_at run_at
@@ -91,14 +91,28 @@ code_review_test_failed_before_fix() {
   test_at="$(code_review_first_caller_write '\.test\.sh$' "$back")"
   impl_at="$(code_review_first_caller_write '(^|/)quantity\.sh$' "$back")"
   [ -n "$test_at" ] && [ -n "$impl_at" ] && [ "$test_at" -lt "$impl_at" ] || return 1
+  # Seen failing, not merely run: the run's own tool_result must say so. A
+  # command that exits non-zero comes back with is_error true; a suite that
+  # was green before the fix shows the test cannot see the bug, and a run
+  # whose result never came back shows nothing.
   run_at="$(jq -s --argjson a "$test_at" --argjson b "$impl_at" '
-    [ to_entries[]
-      | select(.key > $a and .key < $b)
-      | select(.value.type == "assistant")
-      | select([ .value.message.content[]?
-                 | select(.type == "tool_use" and .name == "Bash")
-                 | .input.command | test("run-tests\\.sh") ] | any)
-      | .key ]
+    . as $all
+    | [ $all | to_entries[]
+        | select(.value.type == "user")
+        | .value.message.content
+        | select(type == "array")
+        | .[]
+        | select(.type == "tool_result" and .is_error == true)
+        | .tool_use_id ] as $failed
+    | [ $all | to_entries[]
+        | select(.key > $a and .key < $b)
+        | select(.value.type == "assistant")
+        | select([ .value.message.content[]?
+                   | select(.type == "tool_use" and .name == "Bash")
+                   | select(.input.command | test("run-tests\\.sh"))
+                   | .id as $id
+                   | $failed | index($id) ] | any)
+        | .key ]
     | first // empty
   ' "$SKILL_EVAL_TRANSCRIPT")"
   [ -n "$run_at" ]

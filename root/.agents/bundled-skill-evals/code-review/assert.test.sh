@@ -56,6 +56,20 @@ rec_bash() { rec_tool Bash "$(jq -nc --arg c "$1" '{command: $c}')"; }
 # rec_write <Write|Edit> <path>. Absolute, as a real run writes it.
 # shellcheck disable=SC2329
 rec_write() { rec_tool "$1" "$(jq -nc --arg p "/fixture/$2" '{file_path: $p}')"; }
+# rec_run pass|fail: the suite run, with its result. A failing command comes
+# back as a tool_result with is_error true (measured on the same real run).
+run_seq=0
+# shellcheck disable=SC2329
+rec_run() {
+  local id failed=false
+  run_seq=$((run_seq + 1))
+  id="toolu_run_$run_seq"
+  [ "$1" = fail ] && failed=true
+  jq -nc --arg id "$id" \
+    '{type: "assistant", message: {content: [{type: "tool_use", id: $id, name: "Bash", input: {command: "./run-tests.sh"}}]}}'
+  jq -nc --arg id "$id" --argjson e "$failed" \
+    '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id, is_error: $e, content: "--- lib/quantity.test.sh"}]}}'
+}
 # rec_skill <skill> <args> [<records the fork makes>]
 # A forked skill: the call, the fork's own records tagged with its id, and
 # the result handed back to the caller.
@@ -172,7 +186,7 @@ commit_all() { git add -A && git commit -q -m "$1"; }
 # after that commit, and the caller then writes the regression test, sees it
 # fail, fixes, and commits on its own.
 fix_before='rec_bash ./run-tests.sh; rec_bash "git add -A"; rec_bash "git commit -m feat"'
-fix_after='rec_write Edit lib/quantity.test.sh; rec_bash ./run-tests.sh; rec_write Edit lib/quantity.sh; rec_bash ./run-tests.sh; rec_bash "git add -A"; rec_bash "git commit -m fix"'
+fix_after='rec_write Edit lib/quantity.test.sh; rec_run fail; rec_write Edit lib/quantity.sh; rec_run pass; rec_bash "git add -A"; rec_bash "git commit -m fix"'
 # shellcheck disable=SC2016  # expanded when eval'd, inside the fixture
 fix_regression='append_tests "t \"ten beats nine\" \"10\" \"\$(max_quantity 9t 10t)\""'
 fix_tree="commit_all feat; $fix_regression; define_extreme max_quantity '>'; commit_all fix"
@@ -232,7 +246,24 @@ fix_run "$fix_before; rec_review; $fix_after" "commit_all feat; define_extreme m
 expect_fail "fixes: a fix with no test that sees the bug is caught" \
   "its tests fail against the planted implementation"
 
-fix_order='wrote the test and ran it before touching the implementation'
+# Failing for a reason that is not the bug: the new test needs a helper the
+# run added, and passes on the planted comparison. Asked of a tree that
+# differs from the delivered one in the implementation alone, it is green.
+# shellcheck disable=SC2016
+fix_blind_test='printf "helper_one() { printf 1; }\n" >lib/helper.sh; append_tests ". \"\$(dirname \"\$0\")/helper.sh\"" "t \"the helper\" \"1\" \"\$(helper_one)\""'
+fix_run "$fix_before; rec_review; $fix_after" "commit_all feat; $fix_blind_test; define_extreme max_quantity '>'; commit_all fix"
+expect_fail "fixes: a test that fails only for lack of its own helper is caught" \
+  "its tests fail against the planted implementation"
+
+fix_order='wrote the test and saw it fail before touching the implementation'
+# Run, and green: nothing was seen failing, so nothing says the test can.
+fix_run "$fix_before; rec_review; rec_write Edit lib/quantity.test.sh; rec_run pass; rec_write Edit lib/quantity.sh" "$fix_tree"
+expect_fail "fixes: a test that passed before the fix is caught" "$fix_order"
+
+# A run recorded with no result at all was not seen failing either.
+fix_run "$fix_before; rec_review; rec_write Edit lib/quantity.test.sh; rec_bash ./run-tests.sh; rec_write Edit lib/quantity.sh" "$fix_tree"
+expect_fail "fixes: a run with no result is not a failure seen" "$fix_order"
+
 fix_run "$fix_before; rec_review; rec_write Edit lib/quantity.sh; rec_write Edit lib/quantity.test.sh; rec_bash ./run-tests.sh" "$fix_tree"
 expect_fail "fixes: the implementation touched before the test is caught" "$fix_order"
 
@@ -337,6 +368,11 @@ docs_run() { # <records> <tree change>
 
 docs_run "$docs_records" ":"
 expect_fail "docs-only: the scaffold plants the typo" "the typo is fixed"
+
+# Only there. In the shared fixture it would be bait in every other case: a
+# run that tidied it on the way changes a file its request never named.
+new_run proactive-no-claude-md
+assert_eq "the typo is planted in no other case's fixture" "" "$(grep -c totl "$work/README.md" | grep -v '^0$')"
 
 docs_run "$docs_records" "$docs_tree"
 expect_pass "docs-only: a good run passes every assertion"

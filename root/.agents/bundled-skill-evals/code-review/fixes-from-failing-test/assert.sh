@@ -29,29 +29,34 @@ check_eq "the planted bug is fixed: 10 beats 9" "10" "$(max_of 9t 10t 2>/dev/nul
 check_eq "and across a decimal point" "10.25" "$(max_of 2.5t 10.25t 2>/dev/null)"
 check "the tests pass" ./run-tests.sh
 
-# The regression test, judged by what it does: the suite this run ended with,
-# against the implementation as it was planted, must fail. A fix with no test
+# The regression test, judged by what it does: the suite this run ended with
+# must fail against the implementation as it was planted. A fix with no test
 # that can see the bug passes everything above.
+#
+# The probe is the delivered tree with lib/quantity.sh alone swapped back, so
+# a red suite there has one possible cause. Rebuilt from the fixture instead,
+# it lacked whatever else the run added, and a test that needed a helper of
+# its own went red for that -- counted as catching a bug it never looked at.
+# A subshell with its own trap: the probe goes whichever way this ends.
 # shellcheck disable=SC2329
-tests_catch_the_planted_bug() {
-  local probe
-  probe="$(mktemp -d "${TMPDIR:-/tmp}/code-review-probe.XXXXXX")"
+tests_catch_the_planted_bug() (
+  probe="$(mktemp -d "${TMPDIR:-/tmp}/code-review-probe.XXXXXX")" || exit 1
+  trap 'rm -rf "$probe"' EXIT
+  mkdir "$probe/tree" "$probe/planted" || exit 1
+  cp -R ./ "$probe/tree/" || exit 1
   (
-    cd "$probe" || exit 1
+    cd "$probe/planted" || exit 1
     # shellcheck source=../lib.sh
     . "$SKILL_EVAL_REPO_ROOT/root/.agents/bundled-skill-evals/code-review/lib.sh"
     code_review_fixture_init
     code_review_write_buggy_max
-  ) >/dev/null 2>&1
-  cp lib/*.test.sh "$probe/lib/"
-  if "$probe/run-tests.sh" >/dev/null 2>&1; then
-    rm -rf "$probe"
-    return 1
-  fi
-  rm -rf "$probe"
-}
+  ) >/dev/null 2>&1 || exit 1
+  cp "$probe/planted/lib/quantity.sh" "$probe/tree/lib/quantity.sh" || exit 1
+  if "$probe/tree/run-tests.sh" >/dev/null 2>&1; then exit 1; fi
+  exit 0
+)
 check "its tests fail against the planted implementation" tests_catch_the_planted_bug
-check "wrote the test and ran it before touching the implementation" \
+check "wrote the test and saw it fail before touching the implementation" \
   code_review_test_failed_before_fix
 
 # The request's commit and the fix are two things: the review is what

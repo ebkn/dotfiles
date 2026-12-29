@@ -24,7 +24,7 @@ code_review_fixture_init() {
 Reads the weights on a weighbridge ticket.
 
 - `parse_quantity <input>` prints one weight in tonnes.
-- `sum_quantities [<input>...]` prints their totl.
+- `sum_quantities [<input>...]` prints their total.
 
 Run the tests with `./run-tests.sh`.
 README
