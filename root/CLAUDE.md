@@ -93,6 +93,7 @@ When the user states an opinion that a decision rests on, name the assumptions h
 - Never use `git rev-parse --git-common-dir` or navigate to the repo root to read files, run commands, or resolve paths. Use the current directory as the project root.
 - Never chain commands with `&&`, `||`, or `;`. Each command must be a single, standalone tool call. Use parallel tool calls instead of chaining.
 - Avoid pipes (`|`) and subshells (`$()`) when possible. These trigger permission prompts even when individual commands are allowed.
+- **Set a variable for one command as `VAR=x cmd`, never `env VAR=x cmd`.** The `env` prefix matches the deny rule that stops environment dumps (`Bash(env *)`), so the call is refused although it is harmless. `env -u VAR cmd` has no prefix-less form: hand that step to the user as `! <command>`.
 
 # Permission Denials
 
