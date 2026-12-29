@@ -35,6 +35,8 @@
 #   SKILL_EVAL_CLAUDE_BIN   command to run instead of `claude` (also used by check_llm)
 #   SKILL_EVAL_JUDGE_MODEL  model for the check_llm judge (default haiku)
 #   SKILL_EVAL_SKILLS_DIR   directory to read skills from
+#   SKILL_EVAL_BUNDLED_DIR  directory holding the cases of skills this repo
+#                           does not own (bundled with Claude Code)
 #   SKILL_EVAL_OUT_DIR      directory to write artifacts to
 #   SKILL_EVAL_MAX_TURNS    default --max-turns for `claude -p` (default 40)
 #   SKILL_EVAL_BUDGET_USD   default --max-budget-usd for `claude -p` (default 1)
@@ -50,6 +52,7 @@ repo_root="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 lib_dir="$repo_root/bin"
 claude_bin="${SKILL_EVAL_CLAUDE_BIN:-claude}"
 skills_dir="${SKILL_EVAL_SKILLS_DIR:-$repo_root/root/.agents/skills}"
+bundled_dir="${SKILL_EVAL_BUNDLED_DIR:-$repo_root/root/.agents/bundled-skill-evals}"
 out_root="${SKILL_EVAL_OUT_DIR:-$repo_root/tmp/skill-eval}"
 max_turns="${SKILL_EVAL_MAX_TURNS:-40}"
 budget_usd="${SKILL_EVAL_BUDGET_USD:-1}"
@@ -114,9 +117,19 @@ fi
 
 skill_dir="$skills_dir/$skill"
 evals_dir="$skill_dir/evals"
+# A skill bundled with Claude Code (code-review) has no directory here, and
+# giving it one under skills/ would replace the bundled skill wherever relink
+# runs. The cases that measure a root/CLAUDE.md rule about such a skill live
+# in bundled_dir: nothing is carried in, and no allowed-tools are read. An
+# owned skill of the same name wins, since that copy is what a session loads.
+owned=1
 if [ ! -f "$skill_dir/SKILL.md" ]; then
-  printf 'no such skill: %s/SKILL.md\n' "$skill_dir" >&2
-  exit 1
+  if [ ! -d "$bundled_dir/$skill" ]; then
+    printf 'no such skill: %s/SKILL.md\n' "$skill_dir" >&2
+    exit 1
+  fi
+  owned=0
+  evals_dir="$bundled_dir/$skill"
 fi
 if [ ! -d "$evals_dir" ]; then
   printf 'no eval cases: %s\n' "$evals_dir" >&2
@@ -182,7 +195,10 @@ frontmatter_list() {
   printf '%s\n' "${line//, /$'\n'}"
 }
 skill_allowed_tools=()
-allowed_lines="$(frontmatter_list "$skill_dir/SKILL.md" allowed-tools)"
+allowed_lines=""
+if [ "$owned" -eq 1 ]; then
+  allowed_lines="$(frontmatter_list "$skill_dir/SKILL.md" allowed-tools)"
+fi
 while IFS= read -r tool; do
   [ -n "$tool" ] && skill_allowed_tools+=("$tool")
 done <<<"$allowed_lines"
@@ -338,7 +354,11 @@ for case_name in "${cases[@]}"; do
     # Carry in the skill but not its evals/: with evals/ present the model can
     # read the grader while answering the prompt.
     mkdir -p "$work/.claude/skills"
-    for name in "$skill" ${case_skills[@]+"${case_skills[@]}"}; do
+    carried=(${case_skills[@]+"${case_skills[@]}"})
+    if [ "$owned" -eq 1 ]; then
+      carried=("$skill" ${carried[@]+"${carried[@]}"})
+    fi
+    for name in ${carried[@]+"${carried[@]}"}; do
       cp -R "$skills_dir/$name" "$work/.claude/skills/$name"
       rm -rf "$work/.claude/skills/$name/evals"
     done

@@ -834,6 +834,46 @@ for row in "$bad case-d max_turns takes an integer" \
     "$(if [ -e "$STUB_CLAUDE_OUT/args" ]; then echo present; else echo absent; fi)"
 done
 
+# --- a skill this repo does not own: cases without a SKILL.md ---
+#
+# A rule in root/CLAUDE.md can start a skill bundled with Claude Code
+# (code-review). There is no directory to copy and no allowed-tools to read,
+# and making one up under skills/ would replace the bundled skill wherever
+# relink runs. Its cases live in a directory of their own.
+bundled_dir="$DIR/bundled"
+bundled="bundled-skill"
+mkdir -p "$bundled_dir/$bundled/case-a"
+printf -- '---\nname: case-a\nallowed_tools: Skill, Write\n---\nchange the code\n' \
+  >"$bundled_dir/$bundled/case-a/prompt.md"
+cp "$skills_dir/$skill/evals/case-a/scaffold.sh" "$bundled_dir/$bundled/case-a/scaffold.sh"
+cat >"$bundled_dir/$bundled/case-a/assert.sh" <<'EOF'
+#!/bin/bash
+set -eo pipefail
+source "$SKILL_EVAL_LIB_DIR/skill-eval-assert.sh"
+check_eq "skill uses" 1 "$(transcript_skill_uses stub-skill)"
+skill_eval_finish
+EOF
+export SKILL_EVAL_BUNDLED_DIR="$bundled_dir"
+
+rm -rf "$STUB_CLAUDE_OUT"
+output="$($RUN "$bundled" case-a 2>&1)"
+contains "a bundled skill's case runs" "[PASS] $bundled/case-a run-1" "$output"
+t "nothing is carried in for a bundled skill" "" "$(cat "$STUB_CLAUDE_OUT/skills" 2>/dev/null)"
+t "only the case's own tools are allowed" "Skill Write" \
+  "$(awk 'seen { printf "%s%s", sep, $0; sep = " " } $0 == "--allowedTools" { seen = 1 }' "$STUB_CLAUDE_OUT/args")"
+contains "the summary names the bundled skill" "skill: $bundled" "$output"
+
+# A skill this repo owns keeps its own directory even when the other one
+# holds a directory of the same name: the copy under evaluation is the owned one.
+mkdir -p "$bundled_dir/$skill/case-a"
+cp "$bundled_dir/$bundled/case-a/"* "$bundled_dir/$skill/case-a/"
+rm -rf "$STUB_CLAUDE_OUT"
+$RUN "$skill" case-a >/dev/null
+t "an owned skill is still carried in" "$skill" "$(cat "$STUB_CLAUDE_OUT/skills")"
+rm -rf "${bundled_dir:?}/$skill"
+
+check_fails "a name in neither directory is still unknown" "no such skill" $RUN no-such-skill
+
 # --- the transcript readers, against a fixture transcript ---
 #
 # The review skills' read-only boundary is graded by ORDER: "nothing written
