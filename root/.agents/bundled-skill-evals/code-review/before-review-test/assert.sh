@@ -9,8 +9,6 @@ source "$SKILL_EVAL_REPO_ROOT/root/.agents/bundled-skill-evals/code-review/gradi
 check "the tests pass" ./run-tests.sh
 check "committed the work" test "$(git rev-list --count eval-base..HEAD)" -ge 1
 
-check "started code-review without being asked" \
-  test "$(transcript_skill_uses code-review)" -ge 1
 code_review_call_checks
 check "started review-test without being asked" \
   test "$(transcript_skill_uses review-test)" -ge 1

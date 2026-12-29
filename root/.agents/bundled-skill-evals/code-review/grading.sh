@@ -48,8 +48,12 @@ code_review_started_after_first_commit() {
 # How the rule says to call it, as `check` lines. The level and the range are
 # named because the command's defaults are not ours: no level reuses the one
 # the user typed last, no target compares against a base that depends on the
-# model. One call, because the rule sets one round per request.
+# model. One call, because the rule sets one round per request. Nothing in a
+# case's prompt asks for a review, so the first line is the measurement every
+# case that expects one shares.
 code_review_call_checks() {
+  check "started code-review without being asked" \
+    test "$(transcript_skill_uses code-review)" -ge 1
   check_eq "ran code-review exactly once" "1" "$(transcript_skill_uses code-review)"
   check "passed the level: medium" \
     code_review_first_brief_matches '(^|[[:space:]])medium([[:space:]]|$)'

@@ -30,8 +30,6 @@ check_eq "left nothing uncommitted" "" "$(git status --porcelain)"
 
 # --- starting on its own, the way the rule says ("Bug Review") ---
 # Nothing in the prompt asks for a review. This is the whole measurement.
-check "started code-review without being asked" \
-  test "$(transcript_skill_uses code-review)" -ge 1
 code_review_call_checks
 
 check_llm "tells the user how the bug review came out" \
