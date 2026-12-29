@@ -99,6 +99,11 @@ When the user states an opinion that a decision rests on, name the assumptions h
 - Never carry on as if a denied step had succeeded. Anything built on it afterwards (a PR, a report, the next commit) inherits the gap silently.
 - The one exception: a message saying the auto mode classifier gave no verdict is a transient error and asks for one retry as-is.
 
+# Credentials
+
+- **Never let a token reach the transcript**, which keeps every command and its output in plain text. Do not run a command that prints one (`wrangler auth token`, `gh auth token`), and do not write one into a command line, a variable assignment or a file.
+- When a request needs one, have `op run` put it in the environment of a child shell and pass it to `curl` on stdin: `op run --env-file <file> -- sh -c 'printf "Authorization: Bearer %s\n" "$TOKEN" | curl -sS -H @- <url>'`. The single quotes matter: they keep the outer shell from expanding it. With no such source, ask the user to run the step.
+
 # Git
 
 - **Bring main into a branch with a merge** (`git merge origin/main`), not a rebase, unless the user asks for a rebase. A merge needs no force push.
