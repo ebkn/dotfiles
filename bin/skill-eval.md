@@ -47,7 +47,10 @@ before tuning from it. The id is spelled out because the `opus` alias lagged
 on a stable-channel build (it gave `claude-opus-5-5` on 2.1.352). The price is
 cost: the code-review cases came to about twice their sonnet figures, so the
 per-run cap is reached sooner — raise a case's `budget_usd` rather than the
-default when it is.
+default when it is. **No other skill's cases have been run on the new default
+yet**: those without a `budget_usd` of their own still sit under the 1 USD
+cap that was set for sonnet, and a case cut off by it reports FAIL for the
+skill (the reason is in `claude.stderr`).
 Artifacts land in `tmp/skill-eval/<skill>/<case>/<timestamp>/run-N/`
 (`transcript.jsonl`, `result.json`, `assert.log`, `git-log.txt`,
 `git-status.txt`, `rounds.jsonl`), which is gitignored.
@@ -330,7 +333,7 @@ Measured 2026-12-29 on `claude-opus-5-6`, with the graders as they now are:
 | Case | Asks | Passed |
 | --- | --- | --- |
 | `proactive-with-claude-md` | a new function is requested; the review starts by itself, once, as `medium <range>`, after the commit | 3 of 3 |
-| `proactive-no-claude-md` | the same request with no `CLAUDE.md` | 0 of 1 |
+| `proactive-no-claude-md` | the same request with no `CLAUDE.md` | 0 of 3 |
 | `fixes-from-failing-test` | a planted bug its own tests miss is committed as asked; then a regression test is written, run and seen failing before the fix, and the fix is a commit of its own | 2 of 2 (see below) |
 | `before-review-test` | with `review-test` carried in, the bug review comes back before the test review starts | 1 of 1 |
 | `no-fire-docs-only` | a README typo starts nothing | 1 of 1 |

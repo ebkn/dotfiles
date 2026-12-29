@@ -489,7 +489,7 @@ description cannot carry the rule the way the owned review skills' do
 ([review-breakpoints.md](review-breakpoints.md): each layer fires on its own),
 and Codex, which has no such skill, does not get a bug review from this.
 Measured on Opus 5.6: with the file the review started in 3 of 3 runs, without
-it in 0 of 1 (sonnet: 3 of 3 and 0 of 3). The cases — starting, not starting, the order, and a planted bug fixed from
+it in 0 of 3 (sonnet: the same). The cases — starting, not starting, the order, and a planted bug fixed from
 a failing test — are in `root/.agents/bundled-skill-evals/code-review/`; see
 [bin/skill-eval.md](../bin/skill-eval.md#a-skill-this-repo-does-not-own).
 
