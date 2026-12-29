@@ -334,7 +334,7 @@ call was refused, and the run then ended saying it "did not run the
 a finding — but the cases now allow it, and a real session that meets a denial
 mid-request may skip its closing reviews the same way.
 
-`assert.test.sh` beside the cases pins every grader (58 checks), on a
+`assert.test.sh` beside the cases pins every grader (69 checks), on a
 transcript shape taken from a real run of `fixes-from-failing-test`.
 
 Not covered: a finding that cannot be reproduced in a test (the rule says

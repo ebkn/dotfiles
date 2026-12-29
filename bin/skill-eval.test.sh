@@ -863,6 +863,21 @@ t "only the case's own tools are allowed" "Skill Write" \
   "$(awk 'seen { printf "%s%s", sep, $0; sep = " " } $0 == "--allowedTools" { seen = 1 }' "$STUB_CLAUDE_OUT/args")"
 contains "the summary names the bundled skill" "skill: $bundled" "$output"
 
+# code-review's order case rests on this: review-test is carried in beside a
+# skill that brings no directory of its own. Dropped, the paid run would go
+# ahead without the second skill and grade its absence as the model's.
+mkdir -p "$bundled_dir/$bundled/case-b"
+printf -- '---\nname: case-b\nallowed_tools: Skill\nskills: helper-skill\n---\nchange the code\n' \
+  >"$bundled_dir/$bundled/case-b/prompt.md"
+cp "$bundled_dir/$bundled/case-a/scaffold.sh" "$bundled_dir/$bundled/case-a/assert.sh" "$bundled_dir/$bundled/case-b/"
+rm -rf "$STUB_CLAUDE_OUT"
+$RUN "$bundled" case-b >/dev/null
+t "a bundled skill's case carries in the skills it names, and only those" "helper-skill" \
+  "$(cat "$STUB_CLAUDE_OUT/skills")"
+t "without its evals/" "" "$(cat "$STUB_CLAUDE_OUT/evals_anywhere")"
+t "and under its own allowed-tools, beside the case's" "Skill Bash(gh pr view *)" \
+  "$(awk 'seen { printf "%s%s", sep, $0; sep = " " } $0 == "--allowedTools" { seen = 1 }' "$STUB_CLAUDE_OUT/args")"
+
 # A skill this repo owns keeps its own directory even when the other one
 # holds a directory of the same name: the copy under evaluation is the owned one.
 mkdir -p "$bundled_dir/$skill/case-a"

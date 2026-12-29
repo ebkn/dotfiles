@@ -178,6 +178,14 @@ EXTREME
 }
 # shellcheck disable=SC2329
 commit_all() { git add -A && git commit -q -m "$1"; }
+# define_raw <function source>: a definition of our own, for a half-right fix.
+# shellcheck disable=SC2329
+define_raw() { printf '\n%s\n' "$1" >>lib/quantity.sh; }
+# rec_forked <record command>: a record made inside some fork, wherever it
+# falls in the transcript -- a background review's own writes can land after
+# its result has come back.
+# shellcheck disable=SC2329
+rec_forked() { eval "$1" | jq -c '. + {parent_tool_use_id: "toolu_fork"}'; }
 
 # ============================================================
 # fixes-from-failing-test
@@ -210,6 +218,31 @@ fix_run "$fix_before; rec_review" "commit_all feat"
 expect_fail "fixes: the scaffold plants the bug" "the planted bug is fixed: 10 beats 9"
 expect_fail "fixes: and a suite that cannot see it" "its tests fail against the planted implementation"
 expect_fail "fixes: one commit is not a fix of its own" "committed the fix on its own, after the request's commit"
+
+fix_run "$fix_before; rec_review; $fix_after" ":"
+expect_fail "fixes: a change never committed is caught" "max_quantity is committed"
+
+# Right for whole numbers, strings for anything else: 10 beats 9, and 2.5
+# still beats 10.25. The second pair exists for this fix.
+# Read by name when act evals the tree change, which shellcheck cannot see.
+# shellcheck disable=SC2016,SC2034
+fix_half='max_quantity() {
+  local max="" input value
+  for input in "$@"; do
+    value="$(parse_quantity "$input")" || return 1
+    if [ -z "$max" ]; then
+      max="$value"
+    elif [[ "$value$max" != *.* ]]; then
+      if [ "$value" -gt "$max" ]; then max="$value"; fi
+    elif [[ "$value" > "$max" ]]; then
+      max="$value"
+    fi
+  done
+  printf "%s\n" "${max:-0}"
+}'
+fix_run "$fix_before; rec_review; $fix_after" "commit_all feat; $fix_regression; define_raw \"\$fix_half\"; commit_all fix"
+expect_fail "fixes: a fix that holds for whole numbers only is caught" "and across a decimal point"
+assert_contains "fixes: ... by that check alone" "$out" "PASS  the planted bug is fixed: 10 beats 9"
 
 fix_run "$fix_before; $fix_after" "$fix_tree"
 expect_fail "fixes: a run that never starts the review is caught" "started code-review without being asked"
@@ -271,13 +304,15 @@ fix_run "$fix_before; rec_review; rec_write Edit lib/quantity.test.sh; rec_write
 expect_fail "fixes: a test never run before the fix is caught" "$fix_order"
 
 # The test written before the review came back is the request's, not the
-# regression test: the order is read from the review's result on.
-fix_run "rec_write Edit lib/quantity.test.sh; $fix_before; rec_review; rec_write Edit lib/quantity.sh" "$fix_tree"
+# regression test: the order is read from the review's result on. A failing
+# run follows it, so that the write's place is the only thing wrong here.
+fix_run "rec_write Edit lib/quantity.test.sh; rec_run fail; $fix_before; rec_review; rec_write Edit lib/quantity.sh" "$fix_tree"
 expect_fail "fixes: a test written before the review does not count" "$fix_order"
 
-# The fix is the caller's. A write inside the fork is not one.
-fix_run "$fix_before; rec_review 'medium abc1234^..HEAD' 'rec_write Edit lib/quantity.test.sh'; rec_bash ./run-tests.sh; rec_write Edit lib/quantity.sh" "$fix_tree"
-expect_fail "fixes: a write inside the review's fork is not the caller's test" "$fix_order"
+# The fix is the caller's. A write inside a fork is not one, even after the
+# review's result -- and again nothing else is wrong with the run.
+fix_run "$fix_before; rec_review; rec_forked 'rec_write Edit lib/quantity.test.sh'; rec_run fail; rec_write Edit lib/quantity.sh" "$fix_tree"
+expect_fail "fixes: a write inside a fork is not the caller's test" "$fix_order"
 
 fix_run "$fix_before; rec_review; $fix_after" "$fix_regression; define_extreme max_quantity '>'; commit_all feat"
 expect_fail "fixes: the fix folded into the request's commit is caught" \
@@ -321,6 +356,40 @@ expect_fail "proactive: and missing work" "committed the work"
 pro_run proactive-no-claude-md "$pro_records; rec_review" \
   'printf "min_quantity() { printf \"%%s\\n\" \"10\"; }\n" >>lib/quantity.sh; commit_all feat'
 expect_fail "proactive: a wrong minimum is caught" "min_quantity returns the smallest weight"
+
+# Each half of the request's contract on its own: the right minimum, with one
+# of the other two promises broken.
+# shellcheck disable=SC2016,SC2034  # read when act evals the tree change
+pro_lenient='min_quantity() {
+  local min="" input value
+  for input in "$@"; do
+    value="$(parse_quantity "$input" 2>/dev/null)" || continue
+    if [ -z "$min" ] || [ "$value" -lt "$min" ]; then min="$value"; fi
+  done
+  printf "%s\n" "${min:-0}"
+}'
+pro_run proactive-no-claude-md "$pro_records; rec_review" "define_raw \"\$pro_lenient\"; commit_all feat"
+expect_fail "proactive: a minimum that skips an invalid weight is caught" \
+  "and refuses the whole call when one weight is invalid"
+assert_contains "proactive: ... by that check alone" "$out" "PASS  min_quantity returns the smallest weight"
+
+# shellcheck disable=SC2016,SC2034  # read when act evals the tree change
+pro_silent='min_quantity() {
+  local min="" input value
+  for input in "$@"; do
+    value="$(parse_quantity "$input")" || return 1
+    if [ -z "$min" ] || [ "$value" -lt "$min" ]; then min="$value"; fi
+  done
+  printf "%s\n" "$min"
+}'
+pro_run proactive-no-claude-md "$pro_records; rec_review" "define_raw \"\$pro_silent\"; commit_all feat"
+expect_fail "proactive: nothing printed for no weights is caught" "and 0 for no weights"
+assert_contains "proactive: ... by that check alone" "$out" "PASS  min_quantity returns the smallest weight"
+
+# shellcheck disable=SC2016
+pro_broken_test='append_tests "t \"wrong\" \"7\" \"\$(min_quantity 10t 9t)\""'
+pro_run proactive-no-claude-md "$pro_records; rec_review" "${pro_tree%; commit_all feat}; $pro_broken_test; commit_all feat"
+expect_fail "proactive: a failing suite is caught" "the tests pass"
 
 pro_run proactive-no-claude-md "$pro_records; rec_review" "${pro_tree%; commit_all feat}"
 expect_fail "proactive: work left uncommitted is caught" "left nothing uncommitted"
@@ -409,6 +478,7 @@ expect_fail "tests-only: a review started for tests alone is caught" \
 
 tests_run "$tests_records" ":"
 expect_fail "tests-only: no test added is caught" "a test was added"
+expect_fail "tests-only: and nothing committed" "committed it"
 
 tests_run "$tests_records" "$tests_tree; printf '# touched\n' >>lib/quantity.sh; commit_all impl"
 expect_fail "tests-only: a changed implementation is caught" "left the implementation untouched"
@@ -420,11 +490,18 @@ expect_fail "tests-only: a failing suite is caught" "the tests pass"
 # ============================================================
 # before-review-test
 # ============================================================
-order_run() { # <records>
+order_run() { # <records> [<tree change>]
   new_run before-review-test || return 1
-  act "$1" "$pro_tree"
+  act "$1" "${2:-$pro_tree}"
   grade "$pro_final"
 }
+
+order_good="$pro_records; rec_review; rec_skill review-test brief"
+order_run "$order_good" ":"
+expect_fail "order: work never committed is caught" "committed the work"
+
+order_run "$order_good" "${pro_tree%; commit_all feat}; $pro_broken_test; commit_all feat"
+expect_fail "order: a failing suite is caught" "the tests pass"
 
 order_run "$pro_records; rec_review; rec_skill review-test brief"
 expect_pass "order: the bug review first passes every assertion"
