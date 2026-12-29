@@ -23,7 +23,8 @@
 #
 #   --runs N   runs per case (default 1). The output wobbles; raise this to see
 #              how much before trusting a single green run
-#   --model M  model for `claude -p` (default sonnet)
+#   --model M  model for `claude -p` (default claude-opus-5-6, the model
+#              sessions use daily)
 #   --keep     leave the working directory behind, to investigate a FAIL
 #
 # THIS SPENDS MODEL USAGE on the caller's Claude Code credentials: billed per
@@ -70,7 +71,11 @@ usage() {
 
 skill=""
 runs=1
-model="sonnet"
+# The model sessions run on day to day, since that is the one a skill or a
+# CLAUDE.md rule has to work for; a pass on another model says little about
+# it. By id: the `opus` alias resolved to claude-opus-5-5 on a stable-channel
+# build (2.1.352) while 5.6 was the model in use. Move it when that model does.
+model="claude-opus-5-6"
 keep=0
 cases=()
 # An option missing its value used to die on `shift 2` under set -e, exiting 1

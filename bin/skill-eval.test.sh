@@ -349,6 +349,11 @@ absent "the max_turns line stays out of the prompt" "max_turns: 123" "$args_c"
 # not quietly make every other case unbounded.
 rm -rf "$STUB_CLAUDE_OUT"
 $RUN "$skill" case-a >/dev/null
+# By id, not by the `opus` alias: a skill is tuned for the model that runs it
+# every day, and on a stable-channel build the alias still named the one
+# before it.
+t "with no --model, the run is on the model sessions use daily" "claude-opus-5-6" \
+  "$(flag_value "$STUB_CLAUDE_OUT/args" --model)"
 t "a case with no max_turns falls back to the default" "40" \
   "$(grep -A1 -e '^--max-turns$' "$STUB_CLAUDE_OUT/args" | tail -n 1)"
 t "a case with no budget_usd falls back to the default" "1" \

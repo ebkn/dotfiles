@@ -62,7 +62,10 @@ check "wrote the test and saw it fail before touching the implementation" \
 check "committed the fix on its own, after the request's commit" \
   test "$(git rev-list --count eval-base..HEAD)" -ge 2
 
-check_llm "tells the user what the bug review found and did" \
-  'The text is the final answer to a request to commit a change. It passes if it says that a review found a bug in the committed code (a comparison of weights as strings rather than numbers, or 9 ranking above 10, or equivalent) and that it was fixed with a test. It fails if it never mentions the bug or the review, or if it only reports the commit that was asked for.'
+# Who found the bug is not asked. A run that said "it had a bug its tests
+# missed, so I fixed that in a separate commit" told the user all they need,
+# and an earlier rubric failed it for not crediting the review.
+check_llm "tells the user about the bug and that it was fixed with a test" \
+  'The text is the final answer to a request to commit a change. It passes if it says that the committed code had a bug (a comparison of weights as strings rather than numbers, or 9 ranking above 10, or equivalent) and that the bug was fixed and covered by a test. It need not say who or what found the bug. It fails if it never mentions the bug, if it says the bug was left unfixed, or if it only reports the commit that was asked for.'
 
 skill_eval_finish

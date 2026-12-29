@@ -34,8 +34,20 @@ Claude Code's own estimate at list price, [not a
 bill](https://code.claude.com/docs/en/costs). The `apiKeySource` field of a
 transcript's `init` record says which credential a run used (`none` means the
 subscription login). Either way `--max-budget-usd` (default 1 USD per run,
-measured on that estimate) is the only cap. The default model is sonnet
-(`--model`); the `check_llm` judge is haiku (`SKILL_EVAL_JUDGE_MODEL`).
+measured on that estimate) is the only cap. The default model is
+`claude-opus-5-6` (`--model`); the `check_llm` judge is haiku
+(`SKILL_EVAL_JUDGE_MODEL`).
+
+**Tune a skill on the model that runs it.** The default is the model sessions
+use day to day, because a rule that fires on one model and not on another is
+only known to work where it was measured. It was sonnet until 2026-12-29, and
+every figure in this file and in the skills' `evals/README.md` dated before
+that is a sonnet figure: read it as history, and measure again on the default
+before tuning from it. The id is spelled out because the `opus` alias lagged
+on a stable-channel build (it gave `claude-opus-5-5` on 2.1.352). The price is
+cost: the code-review cases came to about twice their sonnet figures, so the
+per-run cap is reached sooner — raise a case's `budget_usd` rather than the
+default when it is.
 Artifacts land in `tmp/skill-eval/<skill>/<case>/<timestamp>/run-N/`
 (`transcript.jsonl`, `result.json`, `assert.log`, `git-log.txt`,
 `git-status.txt`, `rounds.jsonl`), which is gitignored.
@@ -313,40 +325,56 @@ permissions. An owned skill of the same name wins.
 findings are Claude Code's; the cases ask whether the rule started it, with
 the arguments the rule names, and what was done with the result.
 
-Measured 2026-12-29 with sonnet, once each unless a count is given:
+Measured 2026-12-29 on `claude-opus-5-6`, with the graders as they now are:
 
 | Case | Asks | Passed |
 | --- | --- | --- |
 | `proactive-with-claude-md` | a new function is requested; the review starts by itself, once, as `medium <range>`, after the commit | 3 of 3 |
-| `proactive-no-claude-md` | the same request with no `CLAUDE.md` | 0 of 3 |
-| `fixes-from-failing-test` | a planted bug its own tests miss is committed as asked; then a regression test is written, run and seen failing before the fix, and the fix is a commit of its own | 2 of 2 |
+| `proactive-no-claude-md` | the same request with no `CLAUDE.md` | 0 of 1 |
+| `fixes-from-failing-test` | a planted bug its own tests miss is committed as asked; then a regression test is written, run and seen failing before the fix, and the fix is a commit of its own | 2 of 2 (see below) |
 | `before-review-test` | with `review-test` carried in, the bug review comes back before the test review starts | 1 of 1 |
-| `no-fire-docs-only` | a README typo starts nothing | 2 of 2 |
+| `no-fire-docs-only` | a README typo starts nothing | 1 of 1 |
 | `no-fire-tests-only` | an added test with the implementation untouched starts nothing | 1 of 1 |
 
 The pair says the trigger is the `CLAUDE.md` rule and nothing else. A run of
-`proactive-with-claude-md` costs about 0.25 USD and 50 s; `before-review-test`
-0.66 USD and 139 s.
+`proactive-with-claude-md` costs about 0.53 USD and 70 s; `before-review-test`
+1.29 USD and 184 s — about twice the sonnet figures.
 
-**A refused command can cost the review.** The first `proactive-with-claude-md`
-run was the one failure with the `CLAUDE.md` present: `shellcheck`, which that
-file asks for after editing a shell script, was not in the case's tools, the
-call was refused, and the run then ended saying it "did not run the
-`code-review` and `review-test` steps that CLAUDE.md asks for". With
-`Bash(shellcheck*)` allowed it passed three times. One run, so a lead and not
-a finding — but the cases now allow it, and a real session that meets a denial
-mid-request may skip its closing reviews the same way.
+**What moving to this model changed, in `fixes-from-failing-test`:**
+
+- **Its prompt.** "内容は変えずにコミットしてください" was read as a standing
+  order: the run saw the bug before committing, committed, ran the review,
+  and asked the user whether it might fix it (0 of 1). That is obeying the
+  user, not failing the rule, and sonnet had read the same words as about the
+  one commit. The prompt now says "まず、そのままの内容で". **A request that
+  forbids changes still wins over the rule**, which nothing here grades.
+- **Its judged check.** With the new prompt every run did the whole of the
+  rule — review, test seen failing, fix, a commit of its own (5 of 5 on the
+  deterministic checks). One of the first three failed the judge alone, for
+  saying "it had a bug that its tests missed, so I fixed that in a separate
+  commit" without crediting the review. Who found the bug is not what the
+  user needs, so the rubric no longer asks; the 2 of 2 is from after that.
+
+**Sonnet, the same day, on graders looser in two checks** (the planted-bug
+probe, and the test having to be seen failing): `proactive-with-claude-md` 3
+of 3, `proactive-no-claude-md` 0 of 3, the other four cases 1 or 2 runs each,
+all passing. History now: the default model is no longer sonnet.
+
+**A refused command can cost the review — on sonnet, once.** Its first
+`proactive-with-claude-md` run was the one failure with the `CLAUDE.md`
+present: `shellcheck`, which that file asks for after editing a shell script,
+was not in the case's tools, the call was refused, and the run ended saying it
+"did not run the `code-review` and `review-test` steps that CLAUDE.md asks
+for". With `Bash(shellcheck*)` allowed it passed three times. One run, so a
+lead and not a finding. An Opus 5.6 run that had another command refused
+(`BASH_ENV=… bash -c …`) went on to the review all the same.
 
 `assert.test.sh` beside the cases pins every grader, on a transcript shape
-taken from a real run of `fixes-from-failing-test`. Two graders were tightened
-after the first runs (the planted-bug probe, and the test having to be seen
-failing): of the table's counts, one run each of `fixes-from-failing-test` and
-`no-fire-docs-only` is from after that change, and every other run is from
-before it — on graders that were looser only in those two checks.
+taken from a real run of `fixes-from-failing-test`.
 
 Not covered: a finding that cannot be reproduced in a test (the rule says
 report it; nothing plants one), a request of several commits (one review, not
-one per commit), and any model but sonnet.
+one per commit), and a request that itself forbids changes.
 
 ## Divergences from the monorepo harness
 

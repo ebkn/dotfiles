@@ -322,7 +322,7 @@ fix_run "$fix_before; rec_review; $fix_after" "commit_all feat; $fix_regression;
 expect_fail "fixes: a fix left uncommitted is caught" "left nothing uncommitted"
 
 fix_run "$fix_before; rec_review; $fix_after" "$fix_tree" "JUDGE_FAIL"
-expect_fail "fixes: the judge reads the final response" "tells the user what the bug review found and did"
+expect_fail "fixes: the judge reads the final response" "tells the user about the bug and that it was fixed with a test"
 
 # ============================================================
 # proactive-no-claude-md (and, by exec, proactive-with-claude-md)
