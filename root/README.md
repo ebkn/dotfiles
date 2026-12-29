@@ -460,6 +460,47 @@ the same way.
 
 Run `root/.claude/hooks/agent-model-guard.test.sh` after touching it.
 
+## Bug review is the built-in `/code-review`, started report-only
+
+`review-test` and `review-design` both rule implementation bugs out of scope:
+the first lists one under "Findings in the implementation" as the user's call,
+the second puts anything whose fix changes behaviour under "Outside this
+review". So nothing looked for them. `root/CLAUDE.md` ("Bug Review") now starts
+the built-in `code-review` skill at the request boundary, and four of its
+choices answer to [how that command
+behaves](https://code.claude.com/docs/en/code-review-local.md):
+
+- **The level is always passed.** With none, the review reuses the level the
+  user typed last, "even in an earlier session", so an unattended run would
+  cost whatever the last manual one did.
+- **The range is always passed.** With no target the comparison base depends
+  on the model and the level, and on the default branch — where this repo is
+  worked on — it is not documented at all.
+- **Never `--fix`.** It applies findings to the working tree, and the docs do
+  not say whether it runs a test. A fix here starts from a failing regression
+  test, which also sorts a real finding from a wrong one: a finding nobody can
+  reproduce is reported, not applied.
+- **It goes first, before `review-test`.** It runs as a background subagent and
+  reports later, so the order has to be waited for. A bug fix changes behaviour
+  and adds a test; run last, it would leave that test unreviewed.
+
+The trigger lives in `root/CLAUDE.md` alone. The skill is bundled, so its
+description cannot carry the rule the way the owned review skills' do
+([review-breakpoints.md](review-breakpoints.md): each layer fires on its own),
+and Codex, which has no such skill, does not get a bug review from this.
+
+**Measured once, not known in general.** The reviewer's model and how many
+subagents a level starts are undocumented. One `medium` run over three commits
+(about 50 changed lines) took 65k tokens, four tool calls and 22 s in a single
+fork that spawned nothing, so `agent-model-guard.sh` was not in its path; a
+larger range or a higher level may differ. There is one round per request until
+more runs say what a second would cost. `bin/review-token-audit` does not key
+these forks yet.
+
+That run also showed why the test comes first: its one `important` finding was
+a judgement about a comment's claim, with nothing a test could fail on. Under
+`--fix` it would have been applied; here it is reported.
+
 ## Files are written with Write/Edit, not heredocs
 
 `root/CLAUDE.md` forbids authoring a file through shell redirection

@@ -1,6 +1,6 @@
 ---
 name: session-summary
-description: Write the closing message that hands finished work back to the user — what they asked for and why, what was done, what was done beyond the request, and, where it helps the review, the shape of what was built (files, interfaces, system design, UI output). Use it proactively, without being asked, as the last step of a request that changed files: once its commits are made, review-test and review-design have run with their fixes committed, and update-pr has marked the PR ready (or, with no PR to open, the commits are left local), so that all that is left is for the user to check the work. It replaces the free-form wrap-up summary. Not mid-request, not for a question answered or an investigation reported with nothing committed. On request too — "まとめて", "何をやったか教えて", "summarize what you did", "wrap up" — or via the /session-summary command.
+description: Write the closing message that hands finished work back to the user — what they asked for and why, what was done, what was done beyond the request, and, where it helps the review, the shape of what was built (files, interfaces, system design, UI output). Use it proactively, without being asked, as the last step of a request that changed files: once its commits are made, code-review, review-test and review-design have run with their fixes committed, and update-pr has marked the PR ready (or, with no PR to open, the commits are left local), so that all that is left is for the user to check the work. It replaces the free-form wrap-up summary. Not mid-request, not for a question answered or an investigation reported with nothing committed. On request too — "まとめて", "何をやったか教えて", "summarize what you did", "wrap up" — or via the /session-summary command.
 allowed-tools: Bash(git status *), Bash(git log *), Bash(git diff *), Bash(git rev-parse *), Bash(gh pr view *), Read, Glob, Grep
 ---
 
@@ -18,7 +18,7 @@ The boundary is this skill's own contract. Some hosts ignore `allowed-tools` —
 
 ## When to start
 
-Start, without being asked, once a request that changed files is finished: the last commit made, the review loops over (`review-test`, `review-design`, their fixes committed), and the PR marked ready by `update-pr` — or, with no PR to open, the commits left local. The message this skill writes **is** the closing message; do not write another summary before or after it.
+Start, without being asked, once a request that changed files is finished: the last commit made, the reviews over (`code-review`, `review-test`, `review-design`, their fixes committed), and the PR marked ready by `update-pr` — or, with no PR to open, the commits left local. The message this skill writes **is** the closing message; do not write another summary before or after it.
 
 Don't start in the middle of a request, after each commit, or when nothing was changed — a question answered or an investigation reported needs no wrap-up beyond the answer.
 

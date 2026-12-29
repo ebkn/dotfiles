@@ -31,6 +31,14 @@ When the user states an opinion that a decision rests on, name the assumptions h
 - Write comments that explain **why**, not what. Leave reasoning, intent, and non-obvious constraints as comments. Omit comments that merely restate the code.
 - When the user gives the same correction or working rule a second time, write it into the project's docs (or the skill it concerns) then, before continuing. One that lives only in the conversation is lost at the next compaction.
 
+# Bug Review
+
+- Start the built-in `code-review` skill at the boundary of the user's request, without waiting to be asked: once the request's commits are in, tests passing, and it changed non-test code or configuration. `review-test` and `review-design` do not look for bugs in the implementation — each only passes on one it happens to notice. One review per request, not per commit; not for a request whose range is tests, docs or formatting alone, and not when the user says review is unnecessary.
+- Pass the level and the range yourself, every time: `medium <first commit of the request>^..HEAD`. With no level it reuses whichever one the user typed last, and with no target what it compares against depends on the model. Never `max` or `ultra`, and never `--fix`, which applies findings with no test behind them.
+- It runs as a background subagent in a fresh context and its findings arrive later. Wait for them before starting `review-test`: a bug fix changes behaviour and adds a test, and both later reviews have to see the result.
+- Fix a finding from a failing regression test: write the test, watch it fail, then fix. A finding you cannot reproduce in a test is not fixed — say why you judge it wrong, or hand it to the user as open. So is one whose fix needs a decision about what the behaviour should be. An open `Important` finding you believe is real blocks `gh pr ready`, as an open P1 does.
+- Commit each fix with its test, on its own, after the request's commits. There is no second round: the regression tests hold the fixes, and `review-test` reads those tests next.
+
 # Test Review
 
 - Use the `review-test` skill at the boundary of the user's request, without waiting to be asked: once the request's commits are in, tests passing, and it added or changed test files. Its intermediate commits are not breakpoints — one review per request, not per commit or batch of test edits; mid-request it does not start, whatever a commit did to the tests.
@@ -43,7 +51,7 @@ When the user states an opinion that a decision rests on, name the assumptions h
 
 - Use the `review-design` skill at the boundary of the user's request, without waiting to be asked: once the request's commits are in with tests passing, before reporting it back. Also before a PR is marked ready while part of the branch is unreviewed. Its intermediate commits are not breakpoints — mid-request, fire only when the commits since the last review added or changed an interface or contract; anything else (wording, reformatting, small non-interface fixes) rides to the boundary.
 - It runs in a forked, fresh context, so it knows only what you pass as its arguments: what the request set out to do and why, the next planned change if one is known, the range or the last `Reviewed:` line, and the language to answer in. The next change matters most — without it the reviewer cannot weigh change cost. State intent, not a defence of the code.
-- The order at a breakpoint is commit → `review-test` → its fixes as commits of their own → `review-design` → its fixes as commits of their own. A doc `review-design` brings back in line is a separate commit too, although the unit should have updated it itself: the review caught it, and that stays visible.
+- The order at a breakpoint is commit → `code-review` → its fixes as commits of their own → `review-test` → its fixes as commits of their own → `review-design` → its fixes as commits of their own. Behaviour settles first, then the tests that specify it, then the structure, which may no longer change either. A doc `review-design` brings back in line is a separate commit too, although the unit should have updated it itself: the review caught it, and that stays visible.
 - Fix the P1 and P2 findings whose reach is local without asking. A fix that reaches outside the range — another caller, a published contract, a structure the commit set out to build — is proposed and waits for an answer. Re-run until a round reports no P1 and no P2 — **at most two re-rounds**. At the cap: an open locally-reaching P2 is fixed without a further round and disclosed as unreviewed; a crossing one follows the reach rule and waits; an open P1 is not auto-fixed — it goes to the user and blocks `gh pr ready`. P3 is reported, never auto-fixed.
 
 # Design Doc Review
@@ -63,12 +71,12 @@ When the user states an opinion that a decision rests on, name the assumptions h
 
 - On a branch other than the default one, with a GitHub `origin`, the work goes out as a PR without being asked. **Never ask whether to push, open a PR, update it or mark it ready** — that is decided here, and a question at the end leaves the work unpublished until someone answers.
 - Call `create-pr` with `draft` as its argument right after the first commit of a request, before going on with the rest: the work in progress is visible while it continues. Only when that first commit finishes the request, call it without `draft` and the PR opens ready. Skip it when the branch already has an open PR.
-- Before reporting finished work back, call `update-pr` with `ready` as its argument: it pushes what is left, rewrites the title and body for the whole branch, and marks the PR ready for review — or, when the branch has no PR after all, hands over to `create-pr`, which opens one ready. It comes last, after `review-test`, `review-design` and their fix commits. Skip it when nothing was committed since the PR was last written — a question answered, an investigation reported — and mid-request.
+- Before reporting finished work back, call `update-pr` with `ready` as its argument: it pushes what is left, rewrites the title and body for the whole branch, and marks the PR ready for review — or, when the branch has no PR after all, hands over to `create-pr`, which opens one ready. It comes last, after `code-review`, `review-test`, `review-design` and their fix commits. Skip it when nothing was committed since the PR was last written — a question answered, an investigation reported — and mid-request.
 - On the default branch, or with no GitHub `origin`, open no PR and push nothing, and do not create a branch to make one possible: the closing message, written by `session-summary`, says that the commits are local.
 
 # Reporting Back
 
-- Once a request that changed files is finished — commits made, `review-test` and `review-design` loops over, and `update-pr ready` done or, with no PR to open, the commits left local — call the `session-summary` skill and let it write the closing message, without waiting to be asked. However small the change, do not write a wrap-up of your own instead of it or beside it.
+- Once a request that changed files is finished — commits made, `code-review`, `review-test` and `review-design` over with their fixes committed, and `update-pr ready` done or, with no PR to open, the commits left local — call the `session-summary` skill and let it write the closing message, without waiting to be asked. However small the change, do not write a wrap-up of your own instead of it or beside it.
 - Skip it mid-request and when nothing was committed — a question answered, an investigation reported.
 
 # Temporary Files
