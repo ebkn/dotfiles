@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# skill-eval — run the eval cases of a skill owned by this repo.
+# skill-eval — run the eval cases of a skill.
 #
-# A case lives in root/.agents/skills/<skill>/evals/<case>/ as three files
-# (prompt.md / scaffold.sh / assert.sh). This builds a throwaway fixture, runs
-# `claude -p` against it with the skill's own allowed-tools, and grades the
-# result with the case's assert.sh.
+# A case is three files (prompt.md / scaffold.sh / assert.sh). For a skill
+# this repo owns it lives in root/.agents/skills/<skill>/evals/<case>/; this
+# builds a throwaway fixture, runs `claude -p` against it with the skill's own
+# allowed-tools, and grades the result with the case's assert.sh.
+#
+# For a skill bundled with Claude Code (code-review), which a root/CLAUDE.md
+# rule starts, the case lives in root/.agents/bundled-skill-evals/<skill>/<case>/.
+# Nothing of that skill is carried into the fixture and there is no SKILL.md
+# to read allowed-tools from: the case's own, plus those of any skill its
+# `skills:` carries in, are the whole list.
 #
 # The point is to answer "did that SKILL.md edit make the behaviour better or
 # worse", which is otherwise unanswerable: a skill's behaviour is not visible in
@@ -120,8 +126,9 @@ evals_dir="$skill_dir/evals"
 # A skill bundled with Claude Code (code-review) has no directory here, and
 # giving it one under skills/ would replace the bundled skill wherever relink
 # runs. The cases that measure a root/CLAUDE.md rule about such a skill live
-# in bundled_dir: nothing is carried in, and no allowed-tools are read. An
-# owned skill of the same name wins, since that copy is what a session loads.
+# in bundled_dir: nothing of the skill under evaluation is carried in, and it
+# has no allowed-tools to read (a skill named in `skills:` still brings both).
+# An owned skill of the same name wins, since that copy is what a session loads.
 owned=1
 if [ ! -f "$skill_dir/SKILL.md" ]; then
   if [ ! -d "$bundled_dir/$skill" ]; then

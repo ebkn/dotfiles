@@ -10,6 +10,12 @@
 # with nothing stubbed. The cost is that there is no coverage tool, so Phase 4
 # of the skill has nothing to collect here -- see bin/skill-eval.md.
 #
+# Not review-test's alone: root/.agents/bundled-skill-evals/code-review/lib.sh
+# takes this module, runner and thorough test whole as the starting state of
+# its own cases, where a planted bug must be one only a reader finds. A change
+# here changes what those cases measure too, and the counts in
+# bin/skill-eval.md with it.
+#
 # Sourced, so it declares no `set -e` / `set -o`.
 #
 # shellcheck shell=bash

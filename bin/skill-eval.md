@@ -2,7 +2,10 @@
 
 `bin/skill-eval` runs the eval cases of a skill this repo owns: it builds a
 throwaway fixture, runs `claude -p` against it under the skill's own
-`allowed-tools`, and grades the result with the case's `assert.sh`.
+`allowed-tools`, and grades the result with the case's `assert.sh`. It also
+runs cases for a skill bundled with Claude Code that a `root/CLAUDE.md` rule
+starts, which has no directory or `allowed-tools` here — see [A skill this
+repo does not own](#a-skill-this-repo-does-not-own).
 
 It exists because **a skill's behaviour is invisible in its diff.** Editing
 `SKILL.md` changes what a model does, not what a program does, so "did that
@@ -300,11 +303,11 @@ everywhere.
 
 So its cases live in `root/.agents/bundled-skill-evals/<skill>/<case>/`, and the
 runner falls back to that directory when `skills/<skill>/SKILL.md` does not
-exist. Nothing is carried in for the skill, and a case's `allowed_tools` are
-the whole list — which must cover what the bundled skill's own fork does
-(`Read`, `Grep`, `Glob`, `Bash(git*)` for a review), since the fork runs under
-the session's permissions. An owned skill of the same name wins. `skills:`
-still carries owned skills in beside it.
+exist. Nothing of that skill is carried in. A case's `allowed_tools`, plus
+those of any skill its `skills:` carries in, are the whole list — which must
+cover what the bundled skill's own fork does (`Read`, `Grep`, `Glob`,
+`Bash(git*)` for a review), since the fork runs under the session's
+permissions. An owned skill of the same name wins.
 
 **What such cases can grade is the caller, not the skill.** The review's
 findings are Claude Code's; the cases ask whether the rule started it, with
@@ -334,8 +337,12 @@ call was refused, and the run then ended saying it "did not run the
 a finding — but the cases now allow it, and a real session that meets a denial
 mid-request may skip its closing reviews the same way.
 
-`assert.test.sh` beside the cases pins every grader (69 checks), on a
-transcript shape taken from a real run of `fixes-from-failing-test`.
+`assert.test.sh` beside the cases pins every grader, on a transcript shape
+taken from a real run of `fixes-from-failing-test`. Two graders were tightened
+after the first runs (the planted-bug probe, and the test having to be seen
+failing): of the table's counts, one run each of `fixes-from-failing-test` and
+`no-fire-docs-only` is from after that change, and every other run is from
+before it — on graders that were looser only in those two checks.
 
 Not covered: a finding that cannot be reproduced in a test (the rule says
 report it; nothing plants one), a request of several commits (one review, not
