@@ -8,9 +8,10 @@
 #   <command> | agent-run [-h host] [-C dir] [-n name] [-T]
 #
 #   -h host   run it there over ssh (default: $AGENT_RUN_HOST; unset or empty
-#             means here). -H is the same.
+#             means here). -H is the same: it was the only spelling at first.
 #   -C dir    the repository, or any directory inside it (default: .)
-#   -n name   worktree, session and tab name: letters, digits, '.', '_', '-'
+#   -n name   names the worktree, its branch (worktree-<name>), the Claude
+#             session and the tmux session: letters, digits, '.', '_', '-'
 #             (default: task-<date>-<time>)
 #   -T        no WezTerm tab; the tmux session is there to open later
 #   --help    this text
@@ -84,16 +85,25 @@ start() {
   printf 'started %s: tmux session %s on %s\n' "$name" "$session" "$(hostname -s)"
 }
 
-# open_tab <session> [<host>] -- a WezTerm tab on the session, without taking
-# the focus. Sets tab=yes when it made one. Never fatal: the session is running
-# by now, and a tab is only a way to look at it.
-tab=
-open_tab() {
-  local session=$1 host=${2:-} sock current local_session pane
-  [ -z "$no_tab" ] || return 0
+# reach <session> [<host>] -- the command that puts a shell on the session.
+# Written once because it is used twice: typed into a tab's pane, and printed
+# for the reader when there is no tab.
+reach() {
+  if [ -n "${2:-}" ]; then
+    printf 'MYSSH_SESSION=%q myssh %q' "$1" "$2"
+  else
+    printf 'tmux attach -t %q' "=$1"
+  fi
+}
+
+# make_tab <session> [<host>] -- a WezTerm tab on the session, without taking
+# the focus. Returns non-zero when it made none.
+make_tab() {
+  local session=$1 host=${2:-} sock current local_session='' pane=''
+  [ -z "$no_tab" ] || return 1
   # Reached over ssh, the WezTerm is on the machine the connection came from.
-  [ -z "${SSH_CONNECTION:-}" ] || return 0
-  command -v wezterm >/dev/null 2>&1 || return 0
+  [ -z "${SSH_CONNECTION:-}" ] || return 1
+  command -v wezterm >/dev/null 2>&1 || return 1
   # Inside tmux the variable names the socket of whichever WezTerm started the
   # server; the symlink follows the one running now (bin/tmux-restore-tabs.md).
   sock=$HOME/.local/share/wezterm/default-org.wezfurlong.wezterm
@@ -102,31 +112,45 @@ open_tab() {
   # the shortest time. Not $WEZTERM_PANE, for the same reason as the socket.
   current=$(wezterm cli list-clients --format json 2>/dev/null |
     jq -r 'sort_by(.idle_time.secs, .idle_time.nanos) | .[0].focused_pane_id // empty' 2>/dev/null) || current=
-  [ -n "$current" ] || return 0
+  [ -n "$current" ] || return 1
 
   if [ -n "$host" ]; then
     # One tab means one local session (bin/tmux-session-swap.md), holding a
-    # myssh attached to the remote one -- what tmux-restore-ssh-tabs makes.
+    # myssh attached to the remote one -- the steps tmux-restore-ssh-tabs takes
+    # for each session it restores. Without its `adopt`: that untangles records
+    # left by earlier connections, and a session made a moment ago has none.
     read -r local_session pane <<<"$(tmux new-session -d -P -F '#{session_name} #{pane_id}' 2>/dev/null)"
+    # Not optional, as in start(): an empty -t types into the current pane.
     if [ -z "$pane" ]; then
       printf 'agent-run: no tab: could not create a local tmux session\n' >&2
-      return 0
+      return 1
     fi
-    tmux send-keys -t "$pane" -l "MYSSH_SESSION=$(printf '%q' "$session") myssh $(printf '%q' "$host")"
+    tmux send-keys -t "$pane" -l "$(reach "$session" "$host")"
     tmux send-keys -t "$pane" Enter
     session=$local_session
   fi
-  if wezterm cli spawn --pane-id "$current" -- tmux attach -t "=$session" >/dev/null 2>&1; then
-    tab=yes
-  else
+  if ! wezterm cli spawn --pane-id "$current" -- tmux attach -t "=$session" >/dev/null 2>&1; then
     printf 'agent-run: no tab: wezterm could not open one\n' >&2
     # The local session was made to be this tab and nothing else. Left behind
     # it is a detached session holding a live ssh connection, one more for
     # every failed attempt. Only that one: with no host, $session is the
     # session the task runs in.
     if [ -n "$host" ]; then tmux kill-session -t "=$local_session" 2>/dev/null || :; fi
+    return 1
   fi
   wezterm cli activate-pane --pane-id "$current" >/dev/null 2>&1 || :
+}
+
+# offer_tab <session> [<host>] -- open a tab on the session, or say how to
+# reach it. Never fatal: the session is running by now, and a tab is only a way
+# to look at it.
+offer_tab() {
+  if make_tab "$@"; then return 0; fi
+  if [ -n "${2:-}" ]; then
+    printf '  to open it: %s\n' "$(reach "$@")"
+  else
+    printf '  to open it: %s in a new tab, or prefix + w\n' "$(reach "$@")"
+  fi
 }
 
 if [ "${1:-}" = --stdin ]; then
@@ -187,8 +211,7 @@ session=$(session_name "$name")
 
 if [ -z "$host" ]; then
   start "$root" "$name" "$task"
-  open_tab "$session"
-  [ -n "$tab" ] || printf '  to open it: prefix + w, or in a new tab: tmux attach -t %q\n' "=$session"
+  offer_tab "$session"
   exit 0
 fi
 # ssh takes a destination that begins with a dash as an option, and
@@ -219,12 +242,13 @@ if [ "$status" -ne 0 ] || [ "${out##*$'\n'}" != "$MARKER" ]; then
     127) die "nothing was started on $host: agent-run is not linked there (run relink on it)" 127 ;;
     # An ssh that reports 0 whatever happened: the far end's own message, on
     # stderr above, is the reason. This still has to fail.
-    0) die "nothing was started on $host" 1 ;;
+    # "Not confirmed", not "nothing": a far end older than the marker starts
+    # its session and never says so.
+    0) die "$host did not confirm a start (is its dotfiles checkout up to date?)" 1 ;;
     *) die "nothing was started on $host (exit $status)" "$status" ;;
   esac
 fi
 out=${out%"$MARKER"}
 printf '%s' "$out"
 
-open_tab "$session" "$host"
-[ -n "$tab" ] || printf '  to open it: MYSSH_SESSION=%q myssh %q\n' "$session" "$host"
+offer_tab "$session" "$host"
