@@ -47,7 +47,7 @@ of 3 on that check (one run failed elsewhere, the judge being unreachable).
 
 Its grader's own commit pattern matched only a command beginning with
 `git commit`, so `git add -A && git commit` was no commit to it; it reads the
-shared pattern now (`bin/skill-eval.md`).
+shared pattern now (`SKILL_EVAL_GIT_COMMIT`, listed in `bin/skill-eval.md`).
 
 Everything below is sonnet.
 

@@ -90,7 +90,9 @@ Functions available to `assert.sh`: `check`, `check_eq`, `check_match`,
 `transcript_result_text`, `transcript_tool_uses <tool>`,
 `transcript_skill_uses <skill>`, `transcript_first_tool_index <tool>`,
 `transcript_first_command_index <regex>`, `transcript_command_indexes <regex>`,
-`transcript_commits_before <index>`,
+`transcript_commits_before <index>` (and `$SKILL_EVAL_GIT_COMMIT`, the
+pattern it counts by: `git commit` run as a command — use it rather than a
+pattern of the grader's own),
 `transcript_first_text_index <regex>`,
 `transcript_tool_uses_precede <tool> <index>`,
 `transcript_skill_rounds <skill>`, `transcript_caller_writes_between <from> <to>`,
