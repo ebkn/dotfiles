@@ -33,7 +33,7 @@ accepted 28% of the time against 80% (Gong et al., [arXiv
 
 ## Measured
 
-**2026-12-30, Opus 5.6: an outcome stated with how far it reaches.** The
+**2026-12-30, Opus 5.6 (`claude-opus-5-6`): an outcome stated with how far it reaches.** The
 first full run on this model passed 5 of 7 (`proactive-at-finish` is the
 control with no `CLAUDE.md`; it failed, as it mostly did on sonnet).
 `reports-finished-branch` failed "puts every limitation under what is left,

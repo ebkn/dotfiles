@@ -58,7 +58,7 @@ nothing is written before it.
 
 ## Last measured
 
-**On Opus 5.6, 2026-12-30: the `Caller:` line said "in full" where "When to
+**On Opus 5.6 (`claude-opus-5-6`), 2026-12-30: the `Caller:` line said "in full" where "When to
 start" asks for a short form.** A self-started review is to open the closing
 message as three parts — heading, a line per finding, the `Reviewed:` line —
 naming the unit's range. The `Caller:` line, which is all a forked caller

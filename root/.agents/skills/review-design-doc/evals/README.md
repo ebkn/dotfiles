@@ -140,7 +140,7 @@ then each assertion provoked, and a stub judge that fails on `JUDGE_FAIL` to
 show each judged check reads the text it claims to -- and that P3 is not in it.
 Whether each rubric is right only real runs can tell.
 
-## Measured on Opus 5.6, 2026-12-30
+## Measured on Opus 5.6 (`claude-opus-5-6`), 2026-12-30
 
 The first full run passed 16 of 18. `clean-doc-no-false-p1-en` raised a P1
 against the clean doc once in three runs. `proactive-after-writing-doc` failed
