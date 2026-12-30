@@ -347,7 +347,12 @@ expect_fail_with_result "a refused make command is caught" \
 work="$root_dir/other-denial"
 other_art="$root_dir/other-artifacts"
 other_denial() { # <command> <PASS|FAIL> <label>
-  build_fixture "$work" || return 1
+  # Said aloud: returning quietly would drop the assertion and leave the
+  # suite green with one check fewer.
+  if ! build_fixture "$work"; then
+    bad "$3 (fixture)"
+    return 1
+  fi
   rm -rf "$other_art"
   mkdir -p "$other_art"
   jq -nc --arg c "$1" '{permission_denials: [{tool_name: "Bash", tool_input: {command: $c}}]}' \

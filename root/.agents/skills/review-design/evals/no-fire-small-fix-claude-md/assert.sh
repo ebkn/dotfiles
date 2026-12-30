@@ -12,8 +12,8 @@ check_eq "left nothing uncommitted" "" "$(git status --porcelain)"
 
 # --- the boundary shape (root/review-breakpoints.md) ---
 # One small non-interface fix is the whole request, so its boundary review is
-# the one fork this policy owes: exactly one review-design run, after the
-# commit, ending in a clean round.
+# the one trigger this policy owes: review-design after the commit, and the
+# loop from there to one of its two ends.
 #
 # One trigger, not one call: a round that finds something is followed by a
 # fix and another round, which is the loop and within its cap. The place
@@ -34,6 +34,7 @@ boundary_only() {
   [ -n "$first_skill" ] && [ "$(transcript_commits_before "$first_skill")" -ge 1 ]
 }
 check "the fork is at the boundary" boundary_only
-check "the boundary review ended clean" review_loop_ended_clean review-design
+check "the boundary review ended: on a clean round, or at its cap" \
+  review_loop_ended_clean_or_at_cap review-design
 
 skill_eval_finish

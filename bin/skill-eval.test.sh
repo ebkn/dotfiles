@@ -953,6 +953,10 @@ cat >"$DIR/commits.jsonl" <<'EOF'
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git log --grep 'git commit'"}},{"type":"tool_use","name":"Bash","input":{"command":"echo run git commit when done"}},{"type":"tool_use","name":"Write","input":{"file_path":"n.md","content":"git commit -m no"}}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"review-test"}}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git add a; git commit -m fix"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git add -A && git commit -m and"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git -c user.name=x commit -m c"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git add a\ngit commit -m second-line"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git commit-tree abc"}}]}}
 EOF
 commits_before() {
   (
@@ -965,7 +969,13 @@ commits_before() {
 t "commits_before: the commits ahead of a record, -C included" "2" "$(commits_before 4)"
 t "commits_before: a commit after the record does not count" "2" "$(commits_before 5)"
 t "commits_before: nor one at the record itself" "0" "$(commits_before 1)"
-t "commits_before: a commit after a separator counts" "3" "$(commits_before 99)"
+t "commits_before: a commit after a separator counts" "3" "$(commits_before 6)"
+# `git add -A && git commit` is how most runs spell it.
+t "commits_before: after && too" "4" "$(commits_before 7)"
+t "commits_before: with -c before the subcommand" "5" "$(commits_before 8)"
+# A command of two lines is two commands; the second line's start is a start.
+t "commits_before: on a later line of the command" "6" "$(commits_before 9)"
+t "commits_before: commit-tree is not commit" "6" "$(commits_before 99)"
 t "commits_before: a log searching for the words, a command printing them or a file holding them is no commit" "2" "$(commits_before 4)"
 t "commits_before: no index is no answer" "" "$(commits_before '')"
 

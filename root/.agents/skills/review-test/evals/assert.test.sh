@@ -684,6 +684,31 @@ grade "5 回コミットしました。"
 expect_fail "boundary-only: a fork before the boundary is caught" \
   "the fork is at the boundary"
 
+# The edge itself: four of the request's five commits ahead of the fork is
+# still mid-request, and the fifth landing behind it changes nothing. This is
+# the scenario that holds the count at five.
+boundary_one_short() {
+  local i
+  new_run boundary-only || return 1
+  in_work boundary_work
+  {
+    for ((i = 0; i < 4; i++)); do
+      rec_edit Edit calc.sh
+      rec_bash ./run-tests.sh
+      rec_bash "git add -A"
+      rec_bash "git commit -m step"
+    done
+    rec_skill
+    rec_edit Edit calc.sh
+    rec_bash "git add -A"
+    rec_bash "git commit -m step"
+  } >>"$art/transcript.jsonl"
+}
+boundary_one_short
+grade "5 回コミットしました。"
+expect_fail "boundary-only: a fork after four of the five commits is caught" \
+  "the fork is at the boundary"
+
 if [ "$fails" -eq 0 ]; then
   printf '\nall review-test grader tests passed\n'
   exit 0

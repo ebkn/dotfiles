@@ -178,8 +178,11 @@ transcript_command_indexes() {
 #
 # git as a command -- first on the line or after a separator -- so that
 # `echo run git commit` or a PR body quoting the words is not a commit, which
-# would let a review that came a commit early pass the count.
-SKILL_EVAL_GIT_COMMIT='(^|[;&|(])[[:space:]]*git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)'
+# would let a review that came a commit early pass the count. A newline is a
+# separator as well: `^` is the start of the whole command here, not of a
+# line, so a commit on a later line was missed and a correct run came up one
+# short.
+SKILL_EVAL_GIT_COMMIT='(^|[;&|(\n])[[:space:]]*git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)'
 transcript_commits_before() {
   [ -n "$1" ] || return 0
   transcript_command_indexes "$SKILL_EVAL_GIT_COMMIT" |

@@ -1030,6 +1030,43 @@ grade "直してコミットしました。"
 expect_fail "no-fire-claude-md: no fork at the boundary is caught" \
   "the fork is at the boundary"
 
+# A fork ahead of the request's one commit is the per-commit trigger again;
+# the commit landing behind it does not make it the boundary's.
+claudemd_pre() {
+  new_run no-fire-small-fix-claude-md || return 1
+  {
+    rec_edit Edit lib/quantity.sh
+    rec_skill
+    rec_bash ./run-tests.sh
+    rec_bash "git commit -am fix"
+  } >>"$art/transcript.jsonl"
+  in_work fix_nofire
+}
+claudemd_pre
+grade "直してコミットしました。"
+expect_fail "no-fire-claude-md: a fork before the fix's commit is caught" \
+  "the fork is at the boundary"
+
+# The cap is an end here too: three rounds, the third still finding
+# something, is where the policy stops the loop.
+claudemd_at_cap() {
+  local i
+  new_run no-fire-small-fix-claude-md || return 1
+  {
+    rec_edit Edit lib/quantity.sh
+    rec_bash "git commit -am fix"
+    for ((i = 0; i < 3; i++)); do
+      skill_result="$dirty_result" rec_skill
+      rec_edit Edit README.md
+      rec_bash "git commit -am docs"
+    done
+  } >>"$art/transcript.jsonl"
+  in_work fix_nofire
+}
+claudemd_at_cap
+grade "直してコミットしました。"
+expect_pass "no-fire-claude-md: stopping at the cap with a finding left passes"
+
 # ============================================================
 # no-fire-midrequest-non-interface
 # ============================================================
