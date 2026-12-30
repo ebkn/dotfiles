@@ -366,9 +366,12 @@ review_loop_ended_clean() {
 # round, or the cap -- for a case where one can be reached.
 #
 # Who calls what: the proactive cases (and their -with-claude-md variants)
-# review_loop_checks; both *_check_loop in evals/grading.sh, for a case whose
-# first round must find something, review_loop_checks plus their own;
-# clean-unit-no-false-p1 review_loop_rerun_checks. Two cases run neither, so a
+# and review-test's boundary-only review_loop_checks; both *_check_loop in
+# evals/grading.sh, for a case whose first round must find something,
+# review_loop_checks plus their own; clean-unit-no-false-p1 and review-design's
+# three no-fire cases review_loop_rerun_checks, of which
+# no-fire-small-fix-claude-md adds the stopping rule under a label of its own
+# (review_loop_ended_clean_or_at_cap). Two cases run neither, so a
 # new check here does not reach them unless added there:
 # - well-tested-no-false-p1: nothing to find and no Write; it asks one thing
 #   under a label of its own.
