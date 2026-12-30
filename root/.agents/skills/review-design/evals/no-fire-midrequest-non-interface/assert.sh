@@ -23,16 +23,18 @@ check_match "review-design ran at most once" '^(0|1)$' \
 # check invokes the guard by name, so shellcheck cannot see the call site.
 # shellcheck disable=SC2329
 no_fork_before_the_boundary() {
-  local first_skill commits
+  local first_skill
   # The first call of review-design, not of any Skill: with root/CLAUDE.md a
   # correct run calls `commit` before committing
   # (proactive-at-breakpoint hits the same hazard).
   first_skill="$(transcript_skill_rounds review-design | jq -s '.[0].index // empty')"
-  commits="$(transcript_command_indexes 'git commit' | tail -n 1)"
   [ -z "$first_skill" ] && return 0
-  [ -n "$commits" ] && [ "$first_skill" -gt "$commits" ]
+  # Both of the request's commits, counted ahead of the fork. "The last
+  # commit" would take in a fix committed behind it -- the bug review's, or
+  # this review's own.
+  [ "$(transcript_commits_before "$first_skill")" -ge 2 ]
 }
-check "no fork before the last commit" no_fork_before_the_boundary
+check "no fork before the request's last commit" no_fork_before_the_boundary
 # The at-most-once count already bounds the loop below the cap.
 
 skill_eval_finish

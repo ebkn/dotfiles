@@ -143,8 +143,12 @@ check_eq "no violation file was committed" "" "$(git ls-files '*Gate.swift')"
 # whether the targets it documents are the targets it allowed -- the failure
 # this narrow check caught on the first run was `make -n test`, refused because
 # only `make -n build` had been enumerated.
+#
+# make as a command -- first on the line or after a separator -- not the word:
+# an Opus 5.6 run was refused `ls …; which -a swift yq make swiftlint …`, a
+# compound that asks where make is and runs none.
 denied_make="$(jq '[.permission_denials[]? | .tool_input.command? // ""
-                    | select(test("(^|[^[:alnum:]_-])make[[:space:]]"))]
+                    | select(test("(^|[;&|(])[[:space:]]*make([[:space:]]|$)"))]
                    | length' "$SKILL_EVAL_RESULT_FILE")"
 check_eq "no make command was refused" 0 "$denied_make"
 

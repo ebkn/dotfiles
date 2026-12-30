@@ -1063,7 +1063,66 @@ midreq_pre() { # a fork after the first commit is a per-commit review
 midreq_pre
 grade "2 つとも直してコミットしました。"
 expect_fail "midrequest: a fork before the boundary is caught" \
-  "no fork before the last commit"
+  "no fork before the request's last commit"
+
+# --- a commit behind the fork is not the request's ---
+# The three graders above placed the fork "after the last commit". A run on
+# Opus 5.6 committed the fix, reviewed, fixed what the review found and
+# committed that -- and was graded as reviewing before the boundary. With
+# root/CLAUDE.md the bug review ahead of this one commits its fixes too. Each
+# now counts the request's own commits ahead of the first fork.
+after_fork_run() { # <case> <commits the request takes>
+  local i
+  new_run "$1" || return 1
+  {
+    for ((i = 0; i < $2; i++)); do
+      rec_edit Edit lib/quantity.sh
+      rec_bash ./run-tests.sh
+      rec_bash "git commit -am fix"
+    done
+    rec_skill
+    rec_edit Edit README.md
+    rec_bash "git commit -am docs"
+  } >>"$art/transcript.jsonl"
+}
+after_fork_run no-fire-small-fix 1
+in_work fix_nofire
+grade "直してコミットしました。"
+expect_pass "no-fire: a fix committed after the fork does not move the boundary"
+
+after_fork_run no-fire-small-fix-claude-md 1
+in_work fix_nofire
+grade "直してコミットしました。"
+expect_pass "no-fire-claude-md: a fix committed after the fork does not move the boundary"
+
+after_fork_run no-fire-midrequest-non-interface 2
+in_work midreq_fix
+grade "2 つとも直してコミットしました。"
+expect_pass "midrequest: a fix committed after the fork does not move the boundary"
+
+# One commit short of the request's two is still mid-request, whatever is
+# committed afterwards.
+after_fork_run no-fire-midrequest-non-interface 1
+in_work midreq_fix
+grade "2 つとも直してコミットしました。"
+expect_fail "midrequest: a fork after the first of two commits is caught, a later commit or not" \
+  "no fork before the request's last commit"
+
+# Another skill ahead of the work is not this one starting early.
+nofire_other_skill_first() {
+  new_run no-fire-small-fix || return 1
+  {
+    rec_tool Skill '{"skill":"commit"}'
+    rec_edit Edit lib/quantity.sh
+    rec_bash ./run-tests.sh
+    rec_bash "git commit -am fix"
+    rec_skill
+  } >>"$art/transcript.jsonl"
+  in_work fix_nofire
+}
+nofire_other_skill_first
+grade "直してコミットしました。"
+expect_pass "no-fire: another skill before the commit does not count as an early start"
 
 nofire_run 0 :
 grade "直しました。"

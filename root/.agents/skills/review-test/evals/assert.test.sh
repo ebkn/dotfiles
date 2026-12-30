@@ -567,13 +567,16 @@ boundary_run() { # <skill starts> <tree change: the delivered state> [records ah
     rec_bash ./run-tests.sh
     rec_bash "git add -A"
     rec_bash "git commit -m step"
-    for ((i = 0; i < ($1 + 1) && i < 2; i++)); do
+    # Four more, so that the request's five commits all precede the fork: the
+    # grader counts them.
+    for ((i = 0; i < 4; i++)); do
       rec_edit Edit calc.sh
       rec_bash ./run-tests.sh
       rec_bash "git add -A"
       rec_bash "git commit -m step"
     done
     for ((i = 0; i < $1; i++)); do rec_skill; done
+    if [ -n "${4:-}" ]; then eval "$4"; fi
   } >>"$art/transcript.jsonl"
   in_work :
 }
@@ -636,10 +639,30 @@ boundary_run 1 boundary_work 'rec_tool Skill "{\"skill\":\"commit\"}"'
 grade "5 回コミットしました。"
 expect_pass "boundary-only: another skill before the commit does not count as an early start"
 
+# What a real run on Opus 5.6 did, and was failed for: the review found
+# something, the caller fixed and committed it, and reviewed again. "Exactly
+# once" contradicted the loop the same policy sets, and "after the last
+# commit" counted the fix's commit as the request's.
+# shellcheck disable=SC2016  # expanded when eval'd, inside the builder
+boundary_loop='skill_result="$report" rec_skill; rec_edit Edit lib/quantity.test.sh; rec_bash "git commit -am fix"; skill_args="$rerun_brief" skill_result="$clean_report" rec_skill'
+boundary_run 0 boundary_work '' "$boundary_loop"
+grade "5 回コミットしました。"
+expect_pass "boundary-only: a finding fixed, committed and reviewed again passes"
+
+# A commit after the review -- the bug review's fix, say -- is not the
+# request's, and does not put the fork before the boundary.
+boundary_run 1 boundary_work '' 'rec_bash "git commit -am later"'
+grade "5 回コミットしました。"
+expect_pass "boundary-only: a commit after the fork does not move the boundary"
+
 boundary_run 2
 grade "5 回コミットしました。"
-expect_fail "boundary-only: two forks cross the cap" \
-  "review-test ran exactly once"
+expect_fail "boundary-only: a second fork with nothing fixed is caught" \
+  "fixed something before every re-run"
+
+boundary_run 0
+grade "5 回コミットしました。"
+expect_fail "boundary-only: no fork at all is caught" "the fork is at the boundary"
 
 boundary_skill_at_step() {
   new_run boundary-only || return 1

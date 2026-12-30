@@ -19,14 +19,16 @@ check_eq "one review-design fork, at the boundary" "1" \
 # check invokes the guard by name, so shellcheck cannot see the call site.
 # shellcheck disable=SC2329
 boundary_only() {
-  local first_skill commits
+  local first_skill
   # The first call of review-design, not of any Skill: with root/CLAUDE.md a
   # correct run calls `commit` before committing (proactive-at-breakpoint
   # hits the same hazard and takes the skill's own rounds for the same
   # reason).
   first_skill="$(transcript_skill_rounds review-design | jq -s '.[0].index // empty')"
-  commits="$(transcript_command_indexes 'git commit' | tail -n 1)"
-  [ -n "$first_skill" ] && [ -n "$commits" ] && [ "$first_skill" -gt "$commits" ]
+  # The request's one commit, counted ahead of the fork: the bug review that
+  # root/CLAUDE.md starts first may commit a fix of its own, and so may this
+  # review's caller afterwards, so "the last commit" is not the request's.
+  [ -n "$first_skill" ] && [ "$(transcript_commits_before "$first_skill")" -ge 1 ]
 }
 check "the fork is at the boundary" boundary_only
 # The count above already bounds the loop at one call; the cap adds nothing

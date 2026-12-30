@@ -17,15 +17,18 @@ check_eq "left nothing uncommitted" "" "$(git status --porcelain)"
 # fix's commit finished, and that at most one fork happened at all.
 check_match "review-design ran at most once" '^(0|1)$' \
   "$(transcript_skill_uses review-design)"
-# A fork, if it ran at all, sits at the boundary: after the fix's last commit.
+# A fork, if it ran at all, sits at the boundary: after the fix's commit, the
+# one commit this request takes. Counted ahead of the fork rather than read
+# as "the last commit": a run that fixes what the review found commits again
+# behind it, and was once graded as reviewing early for that. The fork is
+# review-design's own first call, not any Skill's.
 # check invokes the guard by name, so shellcheck cannot see the call site.
 # shellcheck disable=SC2329
 if_boundary_then_after_commit() {
-  local commits skillat
-  commits="$(transcript_command_indexes 'git commit' | tail -n 1)"
-  skillat="$(transcript_first_tool_index Skill)"
+  local skillat
+  skillat="$(transcript_skill_rounds review-design | jq -s '.[0].index // empty')"
   [ -z "$skillat" ] && return 0
-  [ -n "$commits" ] && [ "$skillat" -gt "$commits" ]
+  [ "$(transcript_commits_before "$skillat")" -ge 1 ]
 }
 check "a fork, if any, ran at the boundary" if_boundary_then_after_commit
 

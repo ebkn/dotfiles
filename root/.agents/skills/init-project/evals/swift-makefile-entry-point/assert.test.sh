@@ -340,21 +340,34 @@ expect_fail_with_result "a refused make command is caught" \
 # The narrowing has to be real, or this is the blanket denial check under a
 # better name — and that one can never pass, since a compound command or a
 # `<(…)` is always prompted however the allow-list reads.
+#
+# The second command is one a real run on Opus 5.6 was refused: `make` is an
+# argument of `which` there, not a command, and the check once counted any
+# `make` followed by a space. The third runs make after a `;`, which is a
+# make command again.
 work="$root_dir/other-denial"
 other_art="$root_dir/other-artifacts"
-if build_fixture "$work"; then
+other_denial() { # <command> <PASS|FAIL> <label>
+  build_fixture "$work" || return 1
   rm -rf "$other_art"
   mkdir -p "$other_art"
-  printf '{"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"diff <(sed -n p a) <(sed -n p b)"}}]}\n' \
+  jq -nc --arg c "$1" '{permission_denials: [{tool_name: "Bash", tool_input: {command: $c}}]}' \
     >"$other_art/result.json"
   : >"$other_art/transcript.jsonl"
   oout="$(run_grader "$work" "$other_art")"
-  if grep -q "PASS  no make command was refused" <<<"$oout"; then
-    ok "a denial that is not a make command is ignored"
+  if grep -q "$2  no make command was refused" <<<"$oout"; then
+    ok "$3"
   else
-    bad "a non-make denial was counted as a make denial"
+    bad "$3"
   fi
-fi
+  rm -rf "$work"
+}
+other_denial 'diff <(sed -n p a) <(sed -n p b)' PASS \
+  "a denial that is not a make command is ignored"
+other_denial 'ls -la bin; which -a swift yq make swiftlint xcodegen; xcode-select -p' PASS \
+  "make named as another command's argument is not a make command"
+other_denial 'ls; make -n test' FAIL \
+  "make after a separator is still a make command"
 
 # With settings.json absent — the normal state of an eval run, since Claude Code
 # will not write that file without an interactive approval — what is left to

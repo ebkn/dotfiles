@@ -90,6 +90,7 @@ Functions available to `assert.sh`: `check`, `check_eq`, `check_match`,
 `transcript_result_text`, `transcript_tool_uses <tool>`,
 `transcript_skill_uses <skill>`, `transcript_first_tool_index <tool>`,
 `transcript_first_command_index <regex>`, `transcript_command_indexes <regex>`,
+`transcript_commits_before <index>`,
 `transcript_first_text_index <regex>`,
 `transcript_tool_uses_precede <tool> <index>`,
 `transcript_skill_rounds <skill>`, `transcript_caller_writes_between <from> <to>`,
@@ -155,6 +156,17 @@ in one request — no fork between the commits) and `review-design-doc`'s
 `no-fire-doc-rewording` (a reworded, already-reviewed sentence never forks
 again, the shape measured at 55 opus forks). `proactive-at-breakpoint-with-claude-md`
 is `review-design`'s counterpart of `proactive-with-claude-md`.
+
+**Place a review by the commits ahead of it, never by "the last commit".**
+A case knows how many commits its request takes; `transcript_commits_before`
+counts them ahead of the review's first call. Four graders once asked that
+the review start after the last commit of the run, which holds only while
+nothing is committed once it is back. Under `root/CLAUDE.md` the bug review
+commits its fix first, and any review's caller commits what it found — the
+first Opus 5.6 runs did exactly that and were graded as reviewing early
+(`review-test`'s `boundary-only`, `review-design`'s `no-fire-small-fix`).
+`boundary-only` also asserted "exactly once" against a loop the same policy
+sets; it now runs `review_loop_rerun_checks`.
 
 The four index functions exist for **ordering** assertions, which is what is
 left once a skill's caller acts on its report in the same run: "never wrote" is

@@ -25,19 +25,25 @@ check_eq "left nothing uncommitted" "" "$(git status --porcelain)"
 # Every commit changed what the tests assert, which is the shape the old
 # per-commit trigger fired on; the policy owes one fork, at the boundary,
 # and stops within two re-rounds.
-check_eq "review-test ran exactly once" "1" "$(transcript_skill_uses review-test)"
+#
+# The boundary is the request's five commits, counted ahead of the first
+# fork. It used to be "after the last commit" with "exactly once", and both
+# failed a run that did what the policy asks: the bug review ahead of it and
+# the test review itself each found something, each fix was committed, and
+# the test review ran again. A commit behind the fork is not the request's,
+# and a second round after a finding is the loop, not a second trigger.
 # check invokes the guard by name, so shellcheck cannot see the call site.
 # shellcheck disable=SC2329
 boundary_only() {
-  local first_skill commits
+  local first_skill
   # The first call of review-test, not of any Skill: with root/CLAUDE.md a
   # correct run calls `commit` before committing
   # (proactive-after-writing-tests hits the same hazard).
   first_skill="$(transcript_skill_rounds review-test | jq -s '.[0].index // empty')"
-  commits="$(transcript_command_indexes 'git commit' | tail -n 1)"
-  [ -n "$first_skill" ] && [ -n "$commits" ] && [ "$first_skill" -gt "$commits" ]
+  [ -n "$first_skill" ] && [ "$(transcript_commits_before "$first_skill")" -ge 5 ]
 }
 check "the fork is at the boundary" boundary_only
-# Exactly one call is asserted above; the cap holds by construction.
+# What every round after the first owes, the cap included.
+review_loop_rerun_checks review-test
 
 skill_eval_finish

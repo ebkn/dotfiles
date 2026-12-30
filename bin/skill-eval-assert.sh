@@ -168,6 +168,20 @@ transcript_command_indexes() {
   ' "$SKILL_EVAL_TRANSCRIPT"
 }
 
+# transcript_commits_before <index>
+# How many `git commit` calls the run made before that record; empty for an
+# empty index. For placing a review at a request's boundary: "after the last
+# commit" assumes nothing is committed once the review is back, and a run
+# that fixes what the review found -- or what the bug review ahead of it
+# found -- commits again. A case knows how many commits its request takes, so
+# it asks that that many precede the review's first call.
+SKILL_EVAL_GIT_COMMIT='(^|[;&|(]|[[:space:]])git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)'
+transcript_commits_before() {
+  [ -n "$1" ] || return 0
+  transcript_command_indexes "$SKILL_EVAL_GIT_COMMIT" |
+    jq -s --argjson i "$1" 'map(select(. < $i)) | length'
+}
+
 # transcript_tool_uses_precede <tool name> <index>
 # True when that tool was called at or before <index>. Written as a predicate
 # so a case can pass it to `check` with the sense it wants.

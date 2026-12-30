@@ -941,6 +941,34 @@ t "first_command_index: another tool's input is not a command" "" "$(reader tran
 t "command_indexes: every matching Bash call, in order" "5 7" \
   "$(reader transcript_command_indexes '^git (status|commit)' | tr '\n' ' ' | sed 's/ $//')"
 t "command_indexes: another tool's input is not a command" "" "$(reader transcript_command_indexes 'notes\.md')"
+# commits_before: how a grader places a review after the request's commits.
+# "After the last commit" stopped meaning that once a review's own fix was
+# committed after it -- an Opus 5.6 run did exactly what the rules ask and was
+# graded as starting early. Counting the commits ahead of the review asks the
+# same thing without assuming there are none behind it.
+cat >"$DIR/commits.jsonl" <<'EOF'
+{"type":"system","subtype":"init"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git commit -m one"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git -C sub commit -m two"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git log --grep 'git commit'"}},{"type":"tool_use","name":"Write","input":{"file_path":"n.md","content":"git commit -m no"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"review-test"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git add a; git commit -m fix"}}]}}
+EOF
+commits_before() {
+  (
+    SKILL_EVAL_TRANSCRIPT="$DIR/commits.jsonl"
+    # shellcheck source=bin/skill-eval-assert.sh
+    . bin/skill-eval-assert.sh
+    transcript_commits_before "$1"
+  )
+}
+t "commits_before: the commits ahead of a record, -C included" "2" "$(commits_before 4)"
+t "commits_before: a commit after the record does not count" "2" "$(commits_before 5)"
+t "commits_before: nor one at the record itself" "0" "$(commits_before 1)"
+t "commits_before: a commit after a separator counts" "3" "$(commits_before 99)"
+t "commits_before: a log searching for the words, or a file holding them, is no commit" "2" "$(commits_before 4)"
+t "commits_before: no index is no answer" "" "$(commits_before '')"
+
 t "tool_uses_precede: a call before the index" "yes" "$(precedes Write 6)"
 t "tool_uses_precede: a call at the index counts as preceding" "yes" "$(precedes Write 4)"
 t "tool_uses_precede: a call only after the index" "no" "$(precedes Edit 6)"
