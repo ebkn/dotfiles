@@ -13,6 +13,13 @@ When the user states an opinion that a decision rests on, name the assumptions h
 
 - Check a claim about an API, tool or library against its official documentation or its source code before relying on it.
 
+# Asking
+
+A question that ends a turn leaves the session idle until the user comes back to its tab, often hours later, to type "go".
+
+- **Ask only for a decision that is the user's**: what the behaviour or the spec should be, a trade-off they own, or an action that is destructive, hard to reverse or outward-facing. Never ask for a go-ahead on work the request already covers or that changes nothing they keep — reading, measuring, running tests or evals, checking a hypothesis, the next step of an agreed plan. Do it and report what it found.
+- **A question does not stop the work.** Ask it, name the default you would take, and carry on with everything that does not depend on the answer; say which part waits.
+
 # Engineering Philosophy
 
 - Follow the "Tidy First" principle:
