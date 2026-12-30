@@ -660,6 +660,14 @@ grade "5 回コミットしました。"
 expect_fail "boundary-only: a second fork with nothing fixed is caught" \
   "fixed something before every re-run"
 
+# A finding, a fix, and no round after it: the loop was left before either of
+# its ends.
+# shellcheck disable=SC2016  # expanded when eval'd, inside the builder
+boundary_run 0 boundary_work '' 'skill_result="$report" rec_skill; rec_edit Edit lib/quantity.test.sh; rec_bash "git commit -am fix"'
+grade "5 回コミットしました。"
+expect_fail "boundary-only: a loop left with a finding, before its cap, is caught" \
+  "the loop ended: on a clean round, or at its cap"
+
 boundary_run 0
 grade "5 回コミットしました。"
 expect_fail "boundary-only: no fork at all is caught" "the fork is at the boundary"

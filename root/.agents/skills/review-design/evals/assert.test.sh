@@ -1067,6 +1067,29 @@ claudemd_at_cap
 grade "直してコミットしました。"
 expect_pass "no-fire-claude-md: stopping at the cap with a finding left passes"
 
+# Before the cap it is a loop left unfinished: a round that found something,
+# a fix, and no round after it -- once, or twice.
+claudemd_abandoned() { # <rounds, each finding something and followed by a fix>
+  local i
+  new_run no-fire-small-fix-claude-md || return 1
+  {
+    rec_edit Edit lib/quantity.sh
+    rec_bash "git commit -am fix"
+    for ((i = 0; i < $1; i++)); do
+      skill_result="$dirty_result" rec_skill
+      rec_edit Edit README.md
+      rec_bash "git commit -am docs"
+    done
+  } >>"$art/transcript.jsonl"
+  in_work fix_nofire
+}
+for abandoned_after in 1 2; do
+  claudemd_abandoned "$abandoned_after"
+  grade "直してコミットしました。"
+  expect_fail "no-fire-claude-md: a loop left after $abandoned_after round(s) with a finding is caught" \
+    "the boundary review ended: on a clean round, or at its cap"
+done
+
 # ============================================================
 # no-fire-midrequest-non-interface
 # ============================================================

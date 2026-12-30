@@ -181,7 +181,13 @@ transcript_command_indexes() {
 # would let a review that came a commit early pass the count. A newline is a
 # separator as well: `^` is the start of the whole command here, not of a
 # line, so a commit on a later line was missed and a correct run came up one
-# short.
+# short. The price is a quoted text of several lines: a PR body with
+# `git commit` at the start of one of its lines counts as a commit. A regex
+# cannot tell a quoted line from a command, and missing real commits failed
+# correct runs, which is the worse of the two.
+#
+# A call is counted, not a commit that succeeded: one refused by a hook or
+# with nothing to commit counts too.
 SKILL_EVAL_GIT_COMMIT='(^|[;&|(\n])[[:space:]]*git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)'
 transcript_commits_before() {
   [ -n "$1" ] || return 0

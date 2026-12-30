@@ -43,7 +43,9 @@ boundary_only() {
   [ -n "$first_skill" ] && [ "$(transcript_commits_before "$first_skill")" -ge 5 ]
 }
 check "the fork is at the boundary" boundary_only
-# What every round after the first owes, the cap included.
-review_loop_rerun_checks review-test
+# What every round after the first owes, the cap included, and that the loop
+# reached one of its two ends: a run handed findings that fixed them and
+# stopped there has not finished the review it started.
+review_loop_checks review-test
 
 skill_eval_finish
