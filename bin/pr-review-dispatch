@@ -134,9 +134,6 @@ for job in "$STATE_DIR"/jobs/*.json; do
   #
   # The directory is tested again each time, and its return drops the marker:
   # the job is back in play, and a second disappearance is said a second time.
-  # The path is read on its own with -r, not as a field of the line above -- a
-  # backslash in it would come back escaped and name a directory that never
-  # exists.
   gone_mark="${job%.json}.gone"
   if [ -f "$gone_mark" ]; then
     [ -d "$(jq -r '.worktree // ""' "$job" 2>/dev/null)" ] || continue
