@@ -832,7 +832,22 @@ has "a worktree that came back is reported again" "$out" "hold  acme/widget#42: 
 out=$(run)
 has "and its going away again is said again" "$out" "worktree $TMP/gone-worktree is gone"
 out=$(run)
-eq "once" "" "$out"
+eq "and the second disappearance is said once, too" "" "$out"
+
+# "Once" is per job. One job going quiet must not quiet another -- neither one
+# in the same run, nor one whose worktree disappears later.
+reset
+make_job "$TMP/gone-a" 42
+make_job "$TMP/gone-b" 43
+out=$(run)
+has "two gone jobs in one run: the first is reported" "$out" "hold  acme/widget#42: worktree $TMP/gone-a is gone"
+has "and so is the second" "$out" "hold  acme/widget#43: worktree $TMP/gone-b is gone"
+make_job "$TMP/gone-c" 44
+out=$(run)
+has "a job that goes later is reported while the others stay quiet" "$out" \
+  "hold  acme/widget#44: worktree $TMP/gone-c is gone"
+lacks "the first is not repeated" "$out" "acme/widget#42"
+lacks "nor the second" "$out" "acme/widget#43"
 
 # A path is data, not a field in a separator-delimited line: a backslash in it
 # must not make the remembered job unreachable when its directory returns.
