@@ -380,10 +380,16 @@ review_loop_ended_clean() {
 # Review-loop_capped <skill name> [max=3] -- the loop is capped at two
 # re-rounds: at most three calls of the skill, whatever round 2 still found.
 # The decision is root/review-breakpoints.md; at the cap the caller stops.
+#
+# Three rounds: the first and two re-rounds (root/review-breakpoints.md).
+# Written once, because "past the cap" and "ended at the cap" are judged by
+# two functions, and a cap moved in one of them alone would make a run pass
+# both or fail both with neither check saying why.
+SKILL_EVAL_REVIEW_ROUNDS_MAX=3
 review_loop_rounds_capped() {
   local n
   n="$(jq -s 'length' <<<"$(transcript_skill_rounds "$1")")"
-  [ "$n" -le "${2:-3}" ]
+  [ "$n" -le "${2:-$SKILL_EVAL_REVIEW_ROUNDS_MAX}" ]
 }
 
 review_loop_rerun_checks() {
@@ -395,7 +401,7 @@ review_loop_rerun_checks() {
     review_loop_rounds_capped "$1"
 }
 
-# review_loop_ended_clean_or_at_cap <skill name> [max=3]
+# review_loop_ended_clean_or_at_cap <skill name>
 # The two ends the policy sets: a round with no P1 and no P2, or the cap --
 # three rounds, the third one's result back, whatever it still found. At the
 # cap the caller stops by rule (an open P2 fixed unreviewed and disclosed, an
@@ -404,7 +410,7 @@ review_loop_rerun_checks() {
 review_loop_ended_clean_or_at_cap() {
   review_loop_ended_clean "$1" && return 0
   transcript_skill_rounds "$1" |
-    jq -se --argjson max "${2:-3}" 'length >= $max and last.result_index != null' >/dev/null
+    jq -se --argjson max "$SKILL_EVAL_REVIEW_ROUNDS_MAX" 'length >= $max and last.result_index != null' >/dev/null
 }
 
 review_loop_checks() {
