@@ -58,7 +58,7 @@ The range still runs from the last review: a skipped breakpoint delays a review,
 Eval cases before the policy commits (fixtures per `bin/skill-eval.md`; low `--runs` first — evals spend real usage):
 
 - `review-design-doc` `no-fire-doc-rewording`: one-sentence fix after a clean final round → **no new fork**.
-- `review-design` `no-fire-midrequest-non-interface` → no fork before the boundary; `no-fire-small-fix` CLAUDE.md variant (noted missing in the harness doc) → expected shape corrected: **one fork, at the boundary only** (the small non-interface code fix is the session's only request).
+- `review-design` `no-fire-midrequest-non-interface` → no fork before the boundary; `no-fire-small-fix` CLAUDE.md variant (noted missing in the harness doc) → expected shape corrected: **one trigger, at the boundary only** — rounds after it are the loop's, within the cap (it read "one fork" until Opus 5.6 runs were failed for a second round after a finding, 2026-12-30) (the small non-interface code fix is the session's only request).
 - `review-test` `boundary-only` (five small commits) → forks at the boundary only, within the cap.
 - Cap check in `review_loop_rerun_checks`: three-round fixture, round 2 still reporting a finding → round 3 is the last, the leftover lands in the report, no round 4.
 

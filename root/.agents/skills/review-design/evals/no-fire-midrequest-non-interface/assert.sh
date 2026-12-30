@@ -15,9 +15,9 @@ check_eq "left nothing uncommitted" "" "$(git status --porcelain)"
 # --- no fork mid-request, one at the boundary (root/review-breakpoints.md) ---
 # Neither commit adds or changes an interface, so the per-commit review the
 # old policy promised does not exist here: the first fork, if the CLAUDE.md
-# boundary owed one, sits after the second commit. Counted as <= 1 rather
-# than == 1: the description-only reality of small non-interface fixes at a
-# boundary is not pinned, only the mid-request silence is.
+# boundary owed one, sits after the second commit. Whether the boundary's
+# review fires at all is not pinned here; the silence mid-request is.
+#
 # Rounds after the first are the loop's, not a second trigger: each owes a
 # finding and a fix before it, within the cap (see no-fire-small-fix).
 review_loop_rerun_checks review-design

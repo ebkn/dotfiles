@@ -14,7 +14,8 @@ check_eq "left nothing uncommitted" "" "$(git status --porcelain)"
 # The mid-request half of the pair (no-fire-small-fix-claude-md carries the
 # CLAUDE.md side): with the skill's description alone, whether the request's
 # own boundary review fires is not pinned — only that no fork ran before the
-# fix's commit finished, and that at most one fork happened at all.
+# fix's commit.
+#
 # What a round after the first owes: a finding and a fix before it, within
 # the cap. It was "at most once", which failed a run that was handed P1s,
 # fixed them and reviewed again as SKILL.md asks. The loop is not a second

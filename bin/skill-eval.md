@@ -107,9 +107,9 @@ followed a fix or was the same review started twice, so
 `transcript_skill_rounds` takes each call apart: its brief, the report it handed
 back (the forked `tool_result`, which the caller may never have written out),
 how many P1/P2 items that report lists, and how many tool calls the fork made.
-The three `review_loop_*` predicates are built on it — no re-run after a clean
-round, a caller write before every re-run, and a clean last round — and
-`bin/skill-eval.test.sh` pins each against a two-round fixture transcript.
+The `review_loop_*` predicates are built on it — no re-run after a clean
+round, a caller write before every re-run, and an end on a clean round or at
+the cap — and `bin/skill-eval.test.sh` pins each against a fixture transcript.
 A case calls them bundled as `check` lines, not one by one:
 `review_loop_rerun_checks` and `review_loop_checks`, whose comment says what
 each asks and which case calls which. A check on the re-runs — a ceiling, say
@@ -136,7 +136,9 @@ only — a P2 may be raised and fixed there, but whether the loop ended clean is
 not asked. `well-tested-no-false-p1`, with nothing to find, asks only that the
 review was not started again, and runs neither. The loop needs a second forked review, so the cases that
 require one raise `max_turns` / `budget_usd` in their frontmatter, each with a
-comment saying why. **None of this has been measured on real runs yet.**
+comment saying why. The first real runs to exercise all of it were on Opus
+5.6 (2026-12-29 and 30); what they changed in the graders is in the next
+three paragraphs, and each skill's `evals/README.md` holds its counts.
 
 **Starting too often has cases of its own.** `review-test`'s
 `no-fire-test-typo` (a committed change to a test file that changes nothing it
@@ -146,11 +148,13 @@ anything. `review-design`'s `no-fire-small-fix` runs without it, which is
 meaningful only because `review-design` starts on its description alone (9/9,
 measured before `context: fork`, in its `evals/README.md`). Since the
 breakpoints policy (`root/review-breakpoints.md`) the boundary fires once per
-request, so `no-fire-small-fix` now asks for *at most one* fork and that it
-sits after the fix's commit — a fork before it is the old per-commit
-behaviour — and I added the two half-pins the earlier measurement lacked:
-`no-fire-small-fix-claude-md` for `review-design`, where exactly one boundary
-fork is the contract, and `boundary-only` for `review-test`. The others ask
+request, so `no-fire-small-fix` asks that a fork, if there is one, sits
+after the fix's commit — a fork before it is the old per-commit behaviour —
+and that any round after it is the loop's: a finding and a fix before it,
+within the cap. It is one trigger, not one call. Two half-pins the earlier
+measurement lacked sit beside it: `no-fire-small-fix-claude-md` for
+`review-design`, where the boundary's trigger must fire and its loop reach an
+end, and `boundary-only` for `review-test`. The others ask
 for silence inside the request:
 `review-design`'s `no-fire-midrequest-non-interface` (two non-interface fixes
 in one request — no fork between the commits) and `review-design-doc`'s
@@ -167,7 +171,7 @@ commits its fix first, and any review's caller commits what it found — the
 first Opus 5.6 runs did exactly that and were graded as reviewing early
 (`review-test`'s `boundary-only`, `review-design`'s `no-fire-small-fix`).
 `boundary-only` also asserted "exactly once" against a loop the same policy
-sets; it now runs `review_loop_rerun_checks`.
+sets; it now runs `review_loop_checks`.
 
 **The cap is an end, and what happens at it is not graded.**
 `review_loop_checks` passes a loop that stopped at three rounds with a finding
