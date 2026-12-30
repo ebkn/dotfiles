@@ -1,71 +1,100 @@
 # agent-run
 
-Hand a task to a background Claude Code session that works in a worktree of its
-own, on this machine or on the one that is always on.
+Hand a task to a Claude Code session that starts in a tmux session and a
+worktree of its own, on this machine or on the one that is always on, with a
+WezTerm tab on it when there is a WezTerm to put one in.
 
 ```sh
 agent-run fix the flaky login test          # here, or on $AGENT_RUN_HOST
-agent-run -H mac-mini -n login-flake …      # there, under a name of your choosing
+agent-run -h mac-mini -n login-flake …      # there, under a name of your choosing
 pbpaste | agent-run                         # a long task, from stdin
+agent-run -T …                              # no tab; open the session later
 ```
 
-It prints what `claude --bg` prints: the short id that `claude attach`, `logs`,
-`stop` and `rm` take. For a remote start it adds the one command that opens the
-session from here.
+It prints what it started and, when it opened no tab, the one command that opens
+the session.
 
 ## Why it exists
 
-A task used to need a terminal tab: ssh in, make a worktree, start `claude`,
-type. The tab then holds the session, and closing the laptop is safe only
-because the remote tmux keeps it. This is the same start as one command from
-any shell, with nothing left attached. It is the local stand-in for
-`claude --cloud`, which was turned down: a cloud session reads none of the
-user-level `CLAUDE.md`, skills, hooks or `autoMode` rules that this repository
-exists to provide, and cannot run `gh pr`.
+A task used to need a terminal tab first: ssh in, make a worktree, start
+`claude`, type. This is the same start as one command from any shell. It is the
+local stand-in for `claude --cloud`, which was turned down: a cloud session
+reads none of the user-level `CLAUDE.md`, skills, hooks or `autoMode` rules that
+this repository exists to provide, and cannot run `gh pr`.
 
 Everything the session does afterwards — commits, the draft PR, the reviews —
 comes from the global instructions, as it would in a tab. This command only
 starts it.
 
-## What was checked against a real `claude` (2.1.352, macOS)
+## What it starts is an ordinary session, on purpose
 
-Each of these decided a line of the script, and none is in the test suite, which
-stubs `claude`:
+On the machine that runs the task:
 
-- **`claude --bg` starts from a plain `ssh host 'zsh -lc …'`.** It authenticates,
-  runs in the user settings' `auto` mode, and the user-level `SessionStart` and
-  `UserPromptSubmit` hooks fire. Remote Control connects, so the session can be
-  watched and answered from a phone.
-- **`--worktree <name>` puts the worktree at `<checkout>/.claude/worktrees/<name>`
-  on a new branch `worktree-<name>`.** With `worktree.baseRef: "fresh"` in the
-  user settings, that branch starts from **origin's default branch, not the
-  checkout's HEAD**: commits not yet pushed are not in it. A task that depends on
-  unpushed work needs the push first.
-- **`--` before the task is accepted**, so a task beginning with a dash is not
-  read as an option.
-- **`claude stop <id>` then `claude rm <id>` removes the worktree and its
-  branch.** `rm` straight after `stop` can still find the process alive and keep
-  the worktree, saying so; a second `rm` a few seconds later removes it.
-- **`claude agents --json` reports the session's `cwd` as the worktree**, not
-  the main checkout it was started from, which is the directory the PR pipeline
-  matches a session to a branch by.
-- **`claude attach` takes the name** as well as the short id (`claude --help`:
-  "Part of the session name works too"), which is why the hint printed after a
-  remote start needs no id parsed out of `claude --bg`'s output.
-- **The session's registry entry has `kind: "bg"` and a `messagingSocketPath`.**
-  `pr-review-dispatch` counts only `interactive` sessions as live, so a session
-  started here is **not told** about a conflict, a red check or review feedback
-  on its PR. That exclusion is a recorded decision, not a gap: it keeps review
-  feedback away from an unattended agent
-  ([pr-review-unattended-design.md](pr-review-unattended-design.md), non-goals;
-  pinned in `pr-review-dispatch.test.sh`). Delivering to these sessions means
-  overturning it, and telling a session started here apart from one the
-  dispatcher resumed with `--bg`, which registers as `bg` too. Nothing here
-  leaves a mark to tell them apart by yet.
+1. a detached tmux session named after the task;
+2. in its shell, typed: `cd <checkout> && claude --worktree <name> --name <name>
+   -- "$(cat <task file>)"`.
 
-Not checked: starting from launchd's environment, and whether `git push` and
-`gh pr create` pass `auto` in a background session without a prompt nobody is
-there to answer. A session blocked on one waits; `claude agents` shows it.
+So the session is **interactive, in a tmux pane**, like one started by hand, and
+everything already built around such sessions applies to it with no change:
+
+- the agent state hook publishes `@claude_state` and its glyph on the pane, so
+  the sidebar and the tab name show it ([agent-state.md](../root/.claude/hooks/agent-state.md));
+- `pr-review-dispatch` counts it as live (`kind: "interactive"`) and delivers
+  conflicts, red checks and review feedback to it;
+- it can be reached the way any session is: its tab, `prefix + w`, or
+  `MYSSH_SESSION=<name> myssh <host>` from another machine.
+
+**The first version used `claude --bg`, and that is why it was replaced.** A
+background session has no pane, so the hook has nowhere to publish and the
+sidebar never lists it; and it registers as `kind: "bg"`, which the dispatcher
+leaves out by a recorded decision
+([pr-review-unattended-design.md](pr-review-unattended-design.md), non-goals).
+Fitting it in would have meant a second way to do each of those things. What a
+background session gave in exchange was `claude rm` removing the worktree, which
+`/exit` offers as well.
+
+The line is typed, not passed as the pane's command, so the tab is an ordinary
+shell once `claude` exits and the line is in its history — the choice
+`tmux-restore-ssh-tabs` made, for the same reason. The task is **not** part of
+the typed line: it is free text of any length, with quotes and `$` in it, so it
+is written to `${XDG_STATE_HOME:-~/.local/state}/agent-run/<name>.task` and the
+line reads it. Those files are never removed; each is a few hundred bytes and
+the only record of what was asked.
+
+## The tab
+
+One WezTerm tab means one tmux session ([tmux-session-swap.md](tmux-session-swap.md)),
+so the tab is a client attached to that session:
+
+- **started here**: `wezterm cli spawn -- tmux attach -t =<session>`;
+- **started on another machine**: a local tmux session of its own with
+  `MYSSH_SESSION=<session> myssh <host>` typed into it, and the tab attached to
+  that — exactly what [tmux-restore-ssh-tabs](tmux-restore-ssh-tabs.md) makes
+  for a session it restores.
+
+It opens in the window of the pane the command was typed into, and focus goes
+back to that pane (found through `wezterm cli list-clients`, never
+`$WEZTERM_PANE`; [tmux-restore-tabs.md](tmux-restore-tabs.md) has why).
+
+No tab is opened, and that is not an error, when `-T` is given, when the command
+was reached over ssh (the WezTerm is on the machine the connection came from),
+when `wezterm` is not installed, or when no WezTerm is running — a phone, a
+LaunchAgent. The session runs all the same, and the command to open it is
+printed instead. A tab WezTerm refuses is reported and treated the same way: by
+then the session is running, and a tab is only a way to look at it.
+
+## Names
+
+One name is used three times: the worktree (`.claude/worktrees/<name>`, on
+branch `worktree-<name>`), the Claude session, and the tmux session. So it is
+limited to letters, digits, `.`, `_` and `-`, must not start with `.` or `-`,
+and must be a branch name git accepts (`a..b`, `x.lock` and a trailing dot are
+not). **In the tmux session's name a `.` becomes `_`**: tmux reads a dot in a
+target as the window.pane separator, so a session named `v1.2` can be created
+and then not addressed. A name a tmux session already has is refused.
+
+The default is `task-<date>-<time>`. Not a slug of the task: a task written in
+Japanese has nothing to make one from.
 
 ## Why the worktree is Claude Code's and not `gw`'s
 
@@ -87,8 +116,8 @@ worktree inside the main checkout is an untracked directory to git. The
 conflict and CI prompts that `pr-review-dispatch` sends tell a session to stop
 when `git status --short` is not empty, and its merged report counts what that
 command lists as work that would be lost. Unignored, every live worktree would
-make a session in the main checkout refuse to merge and report itself unsafe
-to end.
+make a session in the main checkout refuse to merge or commit and report itself
+unsafe to end.
 
 ## The other machine
 
@@ -97,39 +126,83 @@ three things on stdin: the repository's path relative to `$HOME`, the name, and
 the task.
 
 - **A constant command line** because anything else has to survive two shells
-  (the remote login shell, then `zsh -lc`), and a task is free text with quotes
-  and `$` in it. Nothing variable is ever parsed.
+  (the remote login shell, then `zsh -lc`), and a task is free text. Nothing
+  variable is ever parsed.
 - **The path relative to `$HOME`** because that is what the machines share:
   `ghq` puts a repository at the same place under each home, and this
   repository is `~/dotfiles` on both. A repository outside `$HOME` is refused
   instead of guessed at.
-- **A login zsh** because that is where `PATH` gains Homebrew, which the
-  session's hooks call (`jq`).
+- **A login zsh** because that is where `PATH` gains Homebrew and `~/.local/bin`.
 - **By name, not by path**, so the far end runs its own copy of this script. A
   machine where `relink` has not run since this was added answers 127, and the
-  error says so.
+  error says so. A far end that has the script but no `claude` says that
+  instead: both would otherwise be a 127.
+- **The far end's last line is `agent-run/ok`, and without it nothing is
+  reported as started.** ssh's exit status is not enough: Tailscale SSH reports
+  0 for every remote command
+  ([tmux-restore-ssh-tabs.md](tmux-restore-ssh-tabs.md#why-sshs-exit-status-is-not-enough)).
+- **A host beginning with a dash is refused.** ssh would read it as an option,
+  and `-oProxyCommand=…` is an option that runs a command on this machine.
 
-The host comes from `-H` or `AGENT_RUN_HOST`. It is not written in this
-repository: which machine is always on is a fact about one person's desk. Set
-it in the shell's local configuration on the machines that should send their
-work away, and leave it unset on the one that receives it.
+The host comes from `-h` (or `-H`) or `AGENT_RUN_HOST`; an empty `-h` means
+here. It is not written in this repository: which machine is always on is a
+fact about one person's desk. Set it in the shell's local configuration on the
+machines that should send their work away, and leave it unset on the one that
+receives it.
 
-## Names
+## What was checked against a real `claude`, tmux and WezTerm
 
-The default is `task-<date>-<time>`. Not a slug of the task: a task written in
-Japanese has nothing to make one from. `-n` is for a
-branch name worth reading, and is limited to letters, digits, `.`, `_` and `-`
-because it becomes a directory and a branch.
+Claude Code 2.1.352, macOS. Each of these decided a line of the script, and
+none is in the test suite, which stubs all four programs:
+
+- **A `claude` typed into a detached tmux session's shell runs as it would in a
+  tab**: `kind: "interactive"`, the user settings' `auto` mode, Remote Control
+  connected, and the hooks set `@claude_state`, `@claude_session_id` and the
+  label on the pane. Its `cwd` in `claude agents --json` is the worktree.
+- **The whole command, run on this machine**: the session appeared, WezTerm
+  opened a tab on it (`session_attached` 1), focus stayed where it was, and the
+  session answered the task read from the file.
+- **`--worktree <name>` puts the worktree at `<checkout>/.claude/worktrees/<name>`
+  on a new branch `worktree-<name>`.** With `worktree.baseRef: "fresh"` in the
+  user settings, that branch starts from **origin's default branch, not the
+  checkout's HEAD**: commits not yet pushed are not in it.
+- **`--` before the task is accepted**, so a task beginning with a dash is not
+  read as an option.
+- **`/exit` asks whether to keep or remove the worktree**, and removing it
+  removes the branch too.
+- **`claude` starts from a plain `ssh host 'zsh -lc …'`** and authenticates
+  there (measured with `--bg`, before the change above).
+
+Not checked: the remote start end to end (it needs this script on both
+machines), starting from launchd's environment, and whether `git push` and
+`gh pr create` pass `auto` without a prompt nobody is there to answer. A session
+waiting on one shows 🛑 in the sidebar.
 
 ## Testing
 
-`bin/agent-run.test.sh` stubs `claude` and `ssh`. It checks the directory and
-the exact arguments a session is started with, from the main checkout, a linked
-worktree and stdin; the refusals (empty task, unusable name, no repository, a
-repository outside `$HOME`), each before anything starts; and that a failure of
-`claude` or `ssh` is the command's own.
+`bin/agent-run.test.sh` stubs `tmux`, `wezterm`, `ssh` and `claude`. Two things
+keep the stubs from proving nothing:
 
-The remote half is tested against itself: the bytes the `ssh` stub received are
-fed to `agent-run --stdin`, which must start the session the near end described,
-quotes, `$HOME` and newlines intact. A written-down copy of the format in the
-test would pass while the two ends drifted apart.
+- **The typed line is run, not compared.** The suite takes what was sent to the
+  pane and runs it in a shell of the kind a pane has, with the `claude` stub
+  recording its arguments and directory. A task with quotes, `$HOME`, backticks
+  and a newline must arrive as one untouched argument, from a repository whose
+  path holds a space.
+- **The remote half is tested against itself**: the bytes the `ssh` stub
+  received are fed to `agent-run --stdin`, which must start the session the
+  near end described, under the tmux name the near end aims its tab at.
+
+**That shell must not find the real `claude`.** zsh reads `~/.zshenv` even for
+`-c`, and this repository's puts `~/.local/bin` first on `PATH`; an earlier
+version of the suite ran the real one on the fixture tasks seven times, in the
+fixture repository. It now runs with no startup files, the fixture's `$HOME`,
+and a check inside that shell that refuses the line when `claude` is not the
+stub.
+
+Beyond that it checks the refusals, each before any session exists or anything
+is sent (empty task, unusable name, unknown option, no repository, a name a
+tmux session already has, no `claude`, a host beginning with a dash, a
+repository outside `$HOME`); that a session tmux did not make gets nothing
+typed; when a tab is and is not opened, and that a refused one is not a
+failure; that a far end which never printed the marker is a failure whatever
+ssh exits with; and that a far end given a truncated stdin starts nothing.

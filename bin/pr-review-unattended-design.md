@@ -139,9 +139,9 @@ the design; see [Spike](#spike-before-building).
   counts as running.
 - `--continue --bg` always starts a copy.
 - A background session's registry entry has `kind: "bg"` and carries
-  `messagingSocketPath` (measured on 2.1.352, started over ssh; see
-  [agent-run.md](agent-run.md)). The dispatcher counts only
-  `kind == "interactive"` as live, so it does not deliver to one today.
+  `messagingSocketPath` (measured on 2.1.352 with `claude --bg` started over
+  ssh, while [agent-run](agent-run.md) still used it). The dispatcher counts
+  only `kind == "interactive"` as live, so it does not deliver to one today.
 - Whether a long, cold conversation shows its "Resume this conversation?"
   dialog under `--bg` is *unverified*.
 
