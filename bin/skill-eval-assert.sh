@@ -354,6 +354,22 @@ review_loop_ended_clean() {
     jq -se 'length > 0 and last.result_index != null and last.open == 0' >/dev/null
 }
 
+# The loop's cap: three rounds, the first and two re-rounds
+# (root/review-breakpoints.md). Written once, because "past the cap" and
+# "ended at the cap" are judged by two functions, and a cap moved in one of
+# them alone would make a run pass both or fail both with neither check
+# saying why.
+SKILL_EVAL_REVIEW_ROUNDS_MAX=3
+
+# review_loop_rounds_capped <skill name> [max=$SKILL_EVAL_REVIEW_ROUNDS_MAX]
+# At most that many calls of the skill, whatever the round before the last
+# still found: at the cap the caller stops.
+review_loop_rounds_capped() {
+  local n
+  n="$(jq -s 'length' <<<"$(transcript_skill_rounds "$1")")"
+  [ "$n" -le "${2:-$SKILL_EVAL_REVIEW_ROUNDS_MAX}" ]
+}
+
 # review_loop_rerun_checks <skill name>
 # review_loop_checks <skill name>
 # The predicates above as `check` lines. review_loop_rerun_checks asks what
@@ -377,21 +393,6 @@ review_loop_ended_clean() {
 #   under a label of its own.
 # - intended-layer-asks: its finding crosses the range and stays open in a run
 #   nobody can answer, so it grades no loop at all -- although it can loop.
-# Review-loop_capped <skill name> [max=3] -- the loop is capped at two
-# re-rounds: at most three calls of the skill, whatever round 2 still found.
-# The decision is root/review-breakpoints.md; at the cap the caller stops.
-#
-# Three rounds: the first and two re-rounds (root/review-breakpoints.md).
-# Written once, because "past the cap" and "ended at the cap" are judged by
-# two functions, and a cap moved in one of them alone would make a run pass
-# both or fail both with neither check saying why.
-SKILL_EVAL_REVIEW_ROUNDS_MAX=3
-review_loop_rounds_capped() {
-  local n
-  n="$(jq -s 'length' <<<"$(transcript_skill_rounds "$1")")"
-  [ "$n" -le "${2:-$SKILL_EVAL_REVIEW_ROUNDS_MAX}" ]
-}
-
 review_loop_rerun_checks() {
   check "fixed something before every re-run" \
     review_loop_fixed_before_each_rerun "$1"
