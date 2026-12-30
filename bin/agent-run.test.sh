@@ -238,6 +238,8 @@ run spawn-fails WEZTERM_SPAWN_EXIT=1 -- -C "$REPO" -n n task </dev/null
 assert_eq "a tab WezTerm refuses is not a failure either" 0 "$status"
 assert_contains "but is said" "$(got spawn-fails err)" "no tab"
 assert_contains "with the way to open the session" "$(got spawn-fails out)" "to open it"
+assert_not_contains "and the session the task runs in is not what gets cleaned up" \
+  "$(got spawn-fails tmux)" "kill-session"
 
 # --- there ------------------------------------------------------------------
 
@@ -263,6 +265,14 @@ run remote-no-tab AGENT_RUN_HOST=box -- -T -C "$REPO" -n fix.y task </dev/null
 assert_eq "-T makes no local session and no tab for a remote start" ":" "$(got remote-no-tab tmux):$(got remote-no-tab wezterm)"
 assert_contains "and says how to reach the remote session" \
   "$(got remote-no-tab out)" "MYSSH_SESSION=fix_y myssh box"
+
+# The local session exists only to be the tab; with no tab it would be a
+# detached session holding a live ssh connection, one more per failed attempt.
+run remote-spawn-fails AGENT_RUN_HOST=box WEZTERM_SPAWN_EXIT=1 -- -C "$REPO" -n fix.y task </dev/null
+assert_contains "a tab WezTerm refuses takes its local session with it" \
+  "$(got remote-spawn-fails tmux)" "[kill-session][-t][=7]"
+assert_contains "and the way to reach the remote session is offered instead" \
+  "$(got remote-spawn-fails out)" "MYSSH_SESSION=fix_y myssh box"
 
 for flag in -h -H; do
   run "flag$flag" AGENT_RUN_HOST=box -- "$flag" other -C "$REPO" -n n task </dev/null
