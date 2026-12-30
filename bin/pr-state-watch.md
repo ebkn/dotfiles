@@ -36,7 +36,8 @@ event to be received, so there is nothing to make conditional. Folding it into
 `pr-review-watch` would have put an unconditional request on every tick of a path
 whose whole design is that a quiet tick costs nothing.
 
-It is also why the two have different intervals: 60s there, 300s here.
+Both run every 60s all the same. This one's passes are never free, so its
+interval rests on what a pass was measured to spend (below), not on a `304`.
 
 ## The cost is controlled by shape, not by frequency
 
@@ -50,10 +51,19 @@ alternative — walk `ghq list` (77 repos on this machine) and ask each — is 7
 requests for the same answer, and still misses a checkout outside ghq.
 
 The search API has its own much tighter limit (**30 requests/minute**, separate
-from the 5000/hr core budget), which is the other reason for the 5-minute
-interval. `bin/pr-state-watch.test.sh` pins the request shape for exactly this
-reason: a regression to per-PR requests would pass every behavioural assertion
-while quietly multiplying the cost.
+from the 5000/hr core budget). A pass spends two of those and about one GraphQL
+point (measured: 14 points over an hour of 12 passes), so the 60-second interval
+uses under a tenth of either budget. `bin/pr-state-watch.test.sh` pins the
+request shape for exactly this reason: a regression to per-PR requests would pass
+every behavioural assertion while quietly multiplying the cost, and at this
+interval it would also run into the search limit.
+
+The interval was 300s until the wait became the cost. `UNKNOWN` (below) needs a
+second pass, so the worst case from "main moved" to "the session is told" was two
+intervals, ten minutes. Over two weeks of sessions the human typed "fix conflict"
+by hand before the job arrived; in one case the same instruction then landed 19
+minutes later. At 60s the worst case is about two and a half minutes, the
+dispatcher's 30s included.
 
 ## `UNKNOWN` is a third answer, and getting that wrong is silent both ways
 
@@ -79,7 +89,7 @@ The review path keys on item ids: every comment is an event with an identity, an
 
 **A conflict has no id.** It is a state that persists across every poll until
 somebody fixes it, so a per-item set cannot represent it and re-announcing it
-every five minutes is how a notifier gets muted.
+on every pass is how a notifier gets muted.
 
 The job therefore stores `conflictHead`, the head oid the conflict was seen at:
 
@@ -113,7 +123,7 @@ long ago. The jq branches on `__typename`, and the fixtures carry both arms.
 **Checks still running are a third answer**, exactly as `UNKNOWN` is for
 mergeability. Announcing on the first red while others are still running means
 announcing again for each one that lands after it, so a pass with anything
-in-flight counts itself as waiting and asks again in five minutes.
+in-flight counts itself as waiting and asks again on the next pass.
 
 **`CANCELLED` is not a failure.** Concurrency groups cancel the previous run on
 every push, so counting it would queue a job for the act of pushing twice.
@@ -300,7 +310,7 @@ duplicated here.
 
 ## launchd
 
-`launchd/com.ebkn.pr-state-watch.plist`, at 300s. The plist carries the same
+`launchd/com.ebkn.pr-state-watch.plist`, at 60s. The plist carries the same
 two traps the review one does — `PATH` spelled out because a launchd agent
 inherits none of the login shell's environment, and `sh -c` never `sh -lc`
 because a login shell's path_helper rebuilds `PATH` and drops

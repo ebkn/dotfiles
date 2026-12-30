@@ -115,9 +115,9 @@ session_for_worktree() {
 # `ghq list` (77 repos here) and asking each one -- is 77 requests for the same
 # answer, and still misses a checkout outside ghq.
 #
-# The search API has its own, much tighter rate limit (30 requests/minute), which
-# is the other reason this runs on a 5-minute interval rather than the review
-# path's 60 seconds.
+# The search API has its own, much tighter rate limit (30 requests/minute). A
+# pass spends two of those (this search and the merged one below), which is what
+# lets it run every 60 seconds; a per-repo or per-PR search would not fit.
 if [ -n "$manual_pr" ]; then
   case "$manual_pr" in
     */*'#'[0-9]*) : ;;

@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Runs bin/pr-state-watch every 5 minutes.
+  Runs bin/pr-state-watch every minute.
 
-  300s, not the review watcher's 60s, and the difference is the whole reason
-  these are two agents. A conflict raises NO notification, so this poll cannot
-  be conditional the way the notifications one is: every pass spends a real
-  request whether or not anything changed. It also opens with `gh search prs`,
-  whose rate limit is 30 requests/MINUTE -- a separate, much tighter budget than
-  the 5000/hr core one. Five minutes is slow enough to be free in practice and
-  fast enough that a conflict is noticed within one working pause.
+  60s, like the review watcher, but for a different reason: that poll is free
+  while idle because it is conditional, and this one is not. A conflict raises
+  NO notification, so every pass spends real requests whether or not anything
+  changed. What it spends was measured rather than assumed: two `gh search prs`
+  calls against that API's 30 requests/MINUTE limit, and about one GraphQL point
+  against 5000/hr, so a minute's interval uses under a tenth of either. A pass
+  takes about 13s here, well inside the interval.
+
+  It was 300s until the wait itself became the cost. An UNKNOWN mergeability
+  needs a second pass, so the worst case from "main moved" to "the session is
+  told" was two intervals: ten minutes, by which time the human had seen the
+  conflict on GitHub and typed the instruction by hand.
 
   The two traps below are the same ones com.ebkn.pr-review-watch.plist carries,
   and both are silent when wrong.
@@ -54,7 +59,7 @@
     </dict>
 
     <key>StartInterval</key>
-    <integer>300</integer>
+    <integer>60</integer>
 
     <!-- Not RunAtLoad: the first run after a login would race the network
          coming up, and one missed pass costs nothing. -->

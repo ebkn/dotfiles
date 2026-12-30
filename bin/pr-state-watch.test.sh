@@ -205,7 +205,7 @@ eq 'the filename does not collide with a review job on the same PR' 'yes' \
 echo "-- the same conflict is not re-queued on every pass --"
 # The core difference from the review path: a conflict is a STATE, not an event.
 # It has no id and it persists, so a `seen` set cannot key it and re-announcing
-# it every 5 minutes is how a notifier gets muted.
+# it on every pass is how a notifier gets muted.
 before=$(job .updatedAt)
 out=$(run)
 eq 'a second pass queues nothing' '' "$(printf '%s' "$out" | grep '^queue' || true)"
@@ -711,7 +711,7 @@ eq 'the moved session is resolved' 'moved-sess' "$(mjob .sessionId)"
 echo "-- a merge is announced once, delivered or not --"
 # A merge happens once, so unlike a conflict there is no head to re-key on: the
 # job existing IS the record. The search keeps returning the PR for the whole
-# lookback, so anything weaker re-announces it every five minutes.
+# lookback, so anything weaker re-announces it on every pass.
 arrange_merged state-m2
 run >/dev/null
 eq 'the first pass queues it' '1' "$(mjob '.pending|length')"
