@@ -198,8 +198,8 @@ link_dotfiles() {
   link_with_backup "${DOTFILES_DIR}/launchd/com.ebkn.pr-review-dispatch.plist" \
     "${HOME}/Library/LaunchAgents/com.ebkn.pr-review-dispatch.plist"
   # A third agent rather than a second job inside the watcher: this one polls
-  # unconditionally and on a 5-minute interval, where the watcher's whole design
-  # is that a quiet 60-second tick costs nothing. See bin/pr-state-watch.md.
+  # unconditionally, where the watcher's whole design is that a quiet tick
+  # costs nothing. See bin/pr-state-watch.md.
   link_with_backup "${DOTFILES_DIR}/launchd/com.ebkn.pr-state-watch.plist" \
     "${HOME}/Library/LaunchAgents/com.ebkn.pr-state-watch.plist"
   # Unrelated to the three above: this one corrects the agent-state glyph on a
