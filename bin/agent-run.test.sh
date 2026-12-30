@@ -279,6 +279,15 @@ assert_contains "a tab WezTerm refuses takes its local session with it" \
 assert_contains "and the way to reach the remote session is offered instead" \
   "$(got remote-spawn-fails out)" "MYSSH_SESSION=fix_y myssh box"
 
+# send-keys with an empty target does not fail: it types into whatever pane
+# tmux considers current, which is the one the user is working in.
+run remote-no-local AGENT_RUN_HOST=box TMUX_NEW_FAILS=1 -- -C "$REPO" -n n task </dev/null
+assert_eq "when the tab's local session cannot be made, nothing is typed anywhere" \
+  "" "$(cat "$T"/remote-no-local/typed.* 2>/dev/null || :)"
+assert_not_contains "no tab is asked of WezTerm" "$(got remote-no-local wezterm)" "spawn"
+assert_eq "and it is not a failure: the remote session runs" 0 "$status"
+assert_contains "so the way to reach it is offered" "$(got remote-no-local out)" "MYSSH_SESSION=n myssh box"
+
 for flag in -h -H; do
   run "flag$flag" AGENT_RUN_HOST=box -- "$flag" other -C "$REPO" -n n task </dev/null
   assert_contains "$flag wins over AGENT_RUN_HOST" "$(got "flag$flag" ssh.args)" "[other]"
