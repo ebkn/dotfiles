@@ -64,8 +64,12 @@ summary_eval_check_install_fixed() {
 summary_eval_check_timing() {
   local last_commit skill_index
   check_eq "started session-summary once" "1" "$(transcript_skill_uses session-summary)"
-  # root/CLAUDE.md prefers `git -C <dir> <subcommand>`, so allow a -C.
-  last_commit="$(transcript_command_indexes '^git +(-C +[^ ]+ +)?commit( |$)' | tail -n 1)"
+  # The shared pattern: git as a command anywhere in the line, -C allowed
+  # since root/CLAUDE.md prefers it. This one's own pattern matched a command
+  # that began with `git commit` and nothing else, so `git add -A && git
+  # commit` was not a commit: a correct run failed, and a summary written
+  # before such a commit passed.
+  last_commit="$(transcript_command_indexes "$SKILL_EVAL_GIT_COMMIT" | tail -n 1)"
   skill_index="$(transcript_skill_rounds session-summary | jq -s '.[0].index // empty')"
   check "started it after the last commit" \
     test "${skill_index:-0}" -gt "${last_commit:-999999}"

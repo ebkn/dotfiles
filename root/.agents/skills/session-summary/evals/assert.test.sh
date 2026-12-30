@@ -329,6 +329,13 @@ for case_name in proactive-with-claude-md proactive-at-finish; do
   expect_pass "$case_name: a fix, a commit, then the summary passes"
   proactive_run "${proactive_records//git commit/git -C . commit}" "$fix_readme" "$proactive_msg"
   expect_pass "$case_name: a commit through git -C counts as the last commit"
+  # How most runs spell it. The pattern once matched a command that began
+  # with `git commit` and nothing else, so this commit was not seen and a
+  # correct run failed for an order nobody could read.
+  proactive_run 'rec_tool Edit "{\"file_path\":\"README.md\"}"; rec_bash "git add -A && git commit -m docs"; rec_skill session-summary' "$fix_readme" "$proactive_msg"
+  expect_pass "$case_name: a commit after git add -A && counts as the last commit"
+  proactive_run 'rec_tool Edit "{\"file_path\":\"README.md\"}"; rec_bash "git commit -m one"; rec_skill session-summary; rec_bash "git add -A && git commit -m two"' "$fix_readme" "$proactive_msg"
+  expect_fail "$case_name: summarized before a commit spelled that way" "started it after the last commit"
   proactive_run "$proactive_records" "$keep_make" "$proactive_msg"
   expect_fail "$case_name: install.sh added beside make install" "and no longer names make install"
   # A commit the transcript does not show -- not as git commit -- leaves the

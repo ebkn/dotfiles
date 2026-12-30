@@ -1064,7 +1064,7 @@ t "loop: the fixture fixed before re-running" "yes" "$(loop review_loop_fixed_be
 t "loop: the fixture ended clean" "yes" "$(loop review_loop_ended_clean)"
 # The cap: two re-rounds, three rounds of the skill at most. The fixture has
 # two rounds, so the default cap holds and a tighter one does not.
-t "loop: the cap holds at the fixture's two re-rounds" "yes" "$(loop review_loop_rounds_capped)"
+t "loop: the cap holds at the fixture's two rounds" "yes" "$(loop review_loop_rounds_capped)"
 t "loop: a cap tighter than the fixture's rounds catches it" "no" "$(loop review_loop_rounds_capped '' 1)"
 t "loop: the cap catches a fourth round" "no" "$(loop review_loop_rounds_capped "$DIR/rounds-4.jsonl")"
 
@@ -1114,6 +1114,10 @@ sed '10,12d' "$DIR/rounds-4.jsonl" >"$DIR/rounds-3-open.jsonl"
 t "loop: stopping at the cap with a finding left is an end the policy sets" "yes" \
   "$(loop review_loop_ended_clean_or_at_cap "$DIR/rounds-3-open.jsonl")"
 t "loop: though it did not end clean" "no" "$(loop review_loop_ended_clean "$DIR/rounds-3-open.jsonl")"
+# The cap's own edge: three rounds are allowed, the fourth is not. Without
+# this, `-le` could become `-lt` with two rounds still passing and four still
+# failing.
+t "loop: three rounds are the cap, and within it" "yes" "$(loop review_loop_rounds_capped "$DIR/rounds-3-open.jsonl")"
 t "loop: a clean end is still an end" "yes" "$(loop review_loop_ended_clean_or_at_cap)"
 t "loop: a finding left before the cap is not" "no" \
   "$(loop review_loop_ended_clean_or_at_cap "$DIR/rounds-dirty-last.jsonl")"
