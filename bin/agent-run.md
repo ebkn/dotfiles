@@ -192,6 +192,9 @@ none is in the test suite, which stubs all four programs:
   read as an option.
 - **`/exit` asks whether to keep or remove the worktree**, and removing it
   removes the branch too.
+- **`claude` starts from a plain `ssh host 'zsh -lc …'`** and authenticates
+  there. Only that form was tried; whether a non-login shell would do is not
+  known.
 - **The whole command, run from one machine against another** over Tailscale
   SSH: the remote tmux session appeared, the local tab reached it through
   `myssh` (`session_attached` 1 on the far side), and the remote session was
