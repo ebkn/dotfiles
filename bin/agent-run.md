@@ -87,7 +87,10 @@ back to that pane (found through `wezterm cli list-clients`, never
 No tab is opened, and that is not an error, when `-T` is given, when the command
 was reached over ssh (the WezTerm is on the machine the connection came from),
 when `wezterm` is not on `PATH`, or when no WezTerm is running. The session
-runs all the same, and the command to open it is printed instead. Two failures
+runs all the same, and the command to open it is printed instead. That command
+is written to be pasted into zsh: the target in `tmux attach -t '=<session>'`
+is quoted because zsh reads a bare `=name` as the path of a command called
+`name` and fails on it. Two failures
 are reported and treated the same way, since by then the session is running and
 a tab is only a way to look at it: a tab WezTerm refuses, and, for a remote
 start, a local session tmux could not make. In the first of those the local
@@ -199,8 +202,6 @@ none is in the test suite, which stubs all four programs:
   SSH: the remote tmux session appeared, the local tab reached it through
   `myssh` (`session_attached` 1 on the far side), and the remote session was
   `interactive`, with `@claude_state` on its pane and the worktree as its cwd.
-- **The printed `tmux attach -t '=<session>'` needs its quotes in zsh**, which
-  reads a bare `=name` as the path of a command called `name`.
 
 Not checked: starting from launchd's environment, and whether `git push` and
 `gh pr create` pass `auto` without a prompt nobody is there to answer. A session
@@ -232,7 +233,9 @@ is sent (empty task, unusable name, unknown option, no repository, a name a
 tmux session already has, no `claude`, a host beginning with a dash, a
 repository outside `$HOME`); that a session tmux did not make gets nothing
 typed and leaves no task file, and that a task file is its owner's alone; when
-a tab is and is not opened, and that a refused one is not a failure; that a
+a tab is and is not opened, and that a refused one is not a failure; that the
+command printed when there is no tab, run as it stands in `zsh -f`, hands tmux
+`=<session>` as one argument (skipped where zsh is not installed); that a
 refused tab for a remote start takes its local session with it, and never the
 session the task runs in; that a local session tmux could not make for such a
 tab gets nothing typed either; that a far end which never printed the marker

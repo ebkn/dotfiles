@@ -85,9 +85,11 @@ start() {
   printf 'started %s: tmux session %s on %s\n' "$name" "$session" "$(hostname -s)"
 }
 
-# reach <session> [<host>] -- the command that puts a shell on the session.
-# Written once because it is used twice: typed into a tab's pane, and printed
-# for the reader when there is no tab.
+# reach <session> [<host>] -- the line that puts a shell on the session, as
+# zsh reads it: typed into a tab's pane, or printed for the reader to paste.
+# Not an argv. make_tab attaches a local tab by handing `tmux attach` its
+# arguments directly, where this line's quotes would arrive as part of the
+# target.
 reach() {
   if [ -n "${2:-}" ]; then
     printf 'MYSSH_SESSION=%q myssh %q' "$1" "$2"
