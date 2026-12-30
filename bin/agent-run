@@ -56,13 +56,21 @@ start() {
   # The task goes through a file, not through the keys typed below: it is free
   # text of any length, and a file is the one copy that can be read afterwards.
   state=${XDG_STATE_HOME:-$HOME/.local/state}/agent-run
-  mkdir -p "$state"
-  printf '%s\n' "$task" >"$state/$name.task"
+  # A task is pasted text and may hold what its author would not publish, so
+  # the file is its owner's alone. In a subshell: the umask is this file's.
+  (
+    umask 077
+    mkdir -p "$state"
+    printf '%s\n' "$task" >"$state/$name.task"
+  )
 
   pane=$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -c "$checkout") || pane=
   # Not optional: send-keys with an empty -t does not fail, it types into
   # whatever pane tmux considers current (bin/tmux-restore-ssh-tabs.md).
-  [ -n "$pane" ] || die "could not create the tmux session $session"
+  if [ -z "$pane" ]; then
+    rm -f "$state/$name.task"
+    die "could not create the tmux session $session"
+  fi
 
   # Typed into the pane's shell, not given as the pane's command, so the tab is
   # an ordinary shell once claude exits and the line is in its history. The cd

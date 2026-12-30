@@ -127,6 +127,9 @@ assert_eq "the line typed there starts claude in a worktree of the same name, wi
   "[--worktree][fix-x][--name][fix-x][--][fix the thing]" "$(got local claude.args)"
 assert_eq "from the repository, whose path holds a space" "$REPO" "$(got local claude.cwd)"
 assert_eq "the task is kept in a file of its own" "fix the thing" "$(cat "$T/local/state/agent-run/fix-x.task")"
+# A task is pasted text, and may hold what its author would not publish.
+perms=$(ls -l "$T/local/state/agent-run/fix-x.task")
+assert_eq "which only its owner can read" "-rw-------" "${perms:0:10}"
 assert_contains "it says what it started" "$(got local out)" "started fix-x: tmux session fix-x"
 assert_eq "nothing goes over ssh when no host is named" "" "$(got local ssh.args)"
 
@@ -207,6 +210,8 @@ assert_contains "and says which" "$(got taken err)" "already a tmux session name
 run no-pane TMUX_NEW_FAILS=1 -- -C "$REPO" -n n task </dev/null
 assert_eq "when tmux makes no session, nothing is typed anywhere" "1:" "$status:$(cat "$T"/no-pane/typed.* 2>/dev/null || :)"
 assert_not_contains "and nothing is reported as started" "$(got no-pane out)" "started"
+assert_eq "nor is the task left on disk for a session that never existed" \
+  "" "$(ls "$T/no-pane/state/agent-run" 2>/dev/null || :)"
 
 run no-claude PATH="$NO_CLAUDE:/usr/bin:/bin" -- -C "$REPO" -n n task </dev/null
 assert_eq "without claude on PATH no session is made to type it into" "1:" "$status:$(started no-claude)"
