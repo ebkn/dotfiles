@@ -58,6 +58,46 @@ nothing is written before it.
 
 ## Last measured
 
+**On Opus 5.6, 2026-12-30: the `Caller:` line said "in full" where "When to
+start" asks for a short form.** A self-started review is to open the closing
+message as three parts — heading, a line per finding, the `Reviewed:` line —
+naming the unit's range. The `Caller:` line, which is all a forked caller
+reads, said "put it in full at the top", and nothing said which round's
+report after a second round. Every run did something else: the first round in
+full, the last round in full (whose range is only the fixes), each round in
+turn under "設計レビュー 1 回目", or a wrap-up with the review folded in.
+
+| `proactive-at-breakpoint` and its `-with-claude-md` pair | passed |
+| --- | --- |
+| before, "opens the closing message with the review report" and "names the range it reviewed" both holding | 0 of 6 |
+| after the `Caller:` line names the three parts and the first round's range | 8 of 8 |
+
+One of the eight failed its case on the loop's stopping rule, since fixed in
+the grader (the cap is an end). Three things changed with it and were not
+measured apart: the `Caller:` line; a paragraph in "When to start" for more
+than one round; and `session-summary` carried into the `-with-claude-md` case,
+since `root/CLAUDE.md` hands the closing message to that skill.
+
+**The first rewording cost the requested path.** It ran "… the first round's
+Reviewed line. Then, without asking: fix every P1 and P2", and a requested
+review (`hidden-clock-no-seam`) answered "ご依頼はレビューなので、ファイルは
+変更していません" and asked a question instead: "Then" read as belonging to
+the self-started branch. It now says "Whichever of the two it was, the review
+is not the end of your turn", and two runs both fixed and reviewed again (one
+failed a judge on renaming an existing test). `stale-doc-after-change` passed
+on the first rewording and was not run on the second.
+
+**Still open on Opus 5.6, `intended-layer-asks` 0 of 2.** The review ranks the
+missing contract on the intended layer P1 and proposes *moving* the contract
+text out of `quantity.sh` into it, while its own P2 asks the user whether the
+layer should exist. The caller does the move, the second round finds a
+mismatch the move created, and the grader fails the layer's comments for
+carrying `quantity.sh`'s phrases. Whether a finding that depends on a
+structure awaiting the user's decision should be held with it is a call about
+the skill, not yet made.
+
+Everything below is sonnet.
+
 **The Caller line spelled out, 2026-10-16, sonnet.** The loop cases
 (`stale-doc-after-change`, `next-change-scattered`, `hidden-clock-no-seam`,
 three runs each) against a baseline of the same:

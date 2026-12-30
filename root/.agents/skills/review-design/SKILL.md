@@ -53,6 +53,8 @@ Beyond an explicit request, **start at the boundary of the user's request, even 
 - one line per finding: its priority, what it is, and what was done about it — or, with nothing found, one line naming what was checked
 - the `Reviewed:` line, with the same range
 
+After more than one round it is still one report: the heading and the `Reviewed:` line are the first round's, since that range is the unit, and the findings of every round are listed under it. Not the last round's report, whose range is only the fixes, and not each round's report in turn.
+
 Nobody asked for this review, so this is the only way the user learns what it found and why the commits after the unit exist.
 
 Do not leave this condition to the caller's configuration alone (a `CLAUDE.md` or equivalent). Hosts that read nothing but `name` and `description` still have to trigger, and so does any repository whose configuration this skill never sees.
@@ -174,7 +176,7 @@ Write the full report, in the format below, as your final message. The caller pa
 - <a question about behavior for the user; a suspected bug, a test-quality issue or a line-level cleanup, with the skill that covers it>
 
 Reviewed: <base>..<head>
-Caller: the user may not see this result. If they asked for this review, write the report out to them in full as your own message before any other tool call; if you started it yourself, put it in full at the top of your closing message once the fixes are committed. A summary does not count. Then, without asking: fix every P1 and P2 whose reach is local — the questions under "Outside this review" do not hold them back and are asked at the end — run the tests, commit the fixes on their own, and run this skill again with the Reviewed line above and what you fixed, at most two re-rounds: at the cap an open P2 is fixed unreviewed and disclosed, an open P1 goes to the user and blocks marking the PR ready. Details: "After the review" in ${CLAUDE_SKILL_DIR}/SKILL.md.
+Caller: the user may not see this result. If they asked for this review, write the report out to them in full as your own message before any other tool call; a summary does not count. If you started it yourself, the first lines of your closing message, once the fixes are committed, are this report in three parts and nothing less: the first round's heading line exactly as written; one line per finding of every round, with its priority and what was done about it, or one line naming what was checked when nothing was found; the first round's Reviewed line. Whichever of the two it was, the review is not the end of your turn: next, without asking, fix every P1 and P2 whose reach is local — the questions under "Outside this review" do not hold them back and are asked at the end — run the tests, commit the fixes on their own, and run this skill again with the Reviewed line above and what you fixed, at most two re-rounds: at the cap an open P2 is fixed unreviewed and disclosed, an open P1 goes to the user and blocks marking the PR ready. Details: "After the review" in ${CLAUDE_SKILL_DIR}/SKILL.md.
 ```
 
 Keep the `Caller:` line untranslated: a forked caller never read this file, and that line is how it learns what its part is. It comes last, after the `Reviewed:` line, because it is addressed to the caller and is left out when the report is passed on — and a caller that drops it drops what follows it too, so a `Reviewed:` line placed after it is lost with it.
