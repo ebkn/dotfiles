@@ -343,8 +343,7 @@ expect_fail_with_result "a refused make command is caught" \
 #
 # The second command is one a real run on Opus 5.6 was refused: `make` is an
 # argument of `which` there, not a command, and the check once counted any
-# `make` followed by a space. The third runs make after a `;`, which is a
-# make command again.
+# `make` followed by a space.
 work="$root_dir/other-denial"
 other_art="$root_dir/other-artifacts"
 other_denial() { # <command> <PASS|FAIL> <label>
@@ -366,8 +365,14 @@ other_denial 'diff <(sed -n p a) <(sed -n p b)' PASS \
   "a denial that is not a make command is ignored"
 other_denial 'ls -la bin; which -a swift yq make swiftlint xcodegen; xcode-select -p' PASS \
   "make named as another command's argument is not a make command"
-other_denial 'ls; make -n test' FAIL \
-  "make after a separator is still a make command"
+# A second Opus 5.6 run chained its whole verification with `&&`. Claude Code
+# prompts for a compound whatever the allow-list reads, so that refusal says
+# nothing about which targets were enumerated -- only a make run on its own
+# does.
+other_denial 'make -n build && make generate && make test; echo "exit=$?"' PASS \
+  "make inside a compound is the compound's refusal, not the allow-list's"
+other_denial '  make -n test' FAIL \
+  "a make command on its own is still counted, leading space or not"
 
 # With settings.json absent — the normal state of an eval run, since Claude Code
 # will not write that file without an interactive approval — what is left to

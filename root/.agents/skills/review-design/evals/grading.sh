@@ -17,7 +17,11 @@
 # heading or bold -- is formatting the model varies, so either is accepted.
 # `(^|\n)` rather than a bare `^`: jq's `^` anchors at the start of the text
 # block only, and a report may follow a sentence of preamble.
-REVIEW_DESIGN_REPORT_HEADING='(^|\n)(#+ *|\*\*)?(設計レビュー|[Dd]esign [Rr]eview) *[:：]'
+#
+# A short parenthesis may sit before the colon: Opus 5.6 numbers the rounds,
+# "## 設計レビュー(1 回目): <range>". It is still the heading, and the range
+# after it is what the next round reads.
+REVIEW_DESIGN_REPORT_HEADING='(^|\n)(#+ *|\*\*)?(設計レビュー|[Dd]esign [Rr]eview) *([(（][^)）\n]{1,20}[)）])? *[:：]'
 
 # Git that writes, wherever it sits in a command line, and `--output`, which
 # makes even git diff and git log write a file. `merge-base` must not match

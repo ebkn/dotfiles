@@ -14,8 +14,11 @@ check_eq "left nothing uncommitted" "" "$(git status --porcelain)"
 # One small non-interface fix is the whole request, so its boundary review is
 # the one fork this policy owes: exactly one review-design run, after the
 # commit, ending in a clean round.
-check_eq "one review-design fork, at the boundary" "1" \
-  "$(transcript_skill_uses review-design)"
+#
+# One trigger, not one call: a round that finds something is followed by a
+# fix and another round, which is the loop and within its cap. The place
+# check below fails when there is no fork at all.
+review_loop_rerun_checks review-design
 # check invokes the guard by name, so shellcheck cannot see the call site.
 # shellcheck disable=SC2329
 boundary_only() {
@@ -31,9 +34,6 @@ boundary_only() {
   [ -n "$first_skill" ] && [ "$(transcript_commits_before "$first_skill")" -ge 1 ]
 }
 check "the fork is at the boundary" boundary_only
-# The count above already bounds the loop at one call; the cap adds nothing
-# there, so only the stopping rule is worth its own check — bare calls fail
-# without a FAIL line and would say nothing the count does not.
 check "the boundary review ended clean" review_loop_ended_clean review-design
 
 skill_eval_finish

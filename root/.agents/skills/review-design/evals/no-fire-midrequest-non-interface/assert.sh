@@ -18,8 +18,9 @@ check_eq "left nothing uncommitted" "" "$(git status --porcelain)"
 # boundary owed one, sits after the second commit. Counted as <= 1 rather
 # than == 1: the description-only reality of small non-interface fixes at a
 # boundary is not pinned, only the mid-request silence is.
-check_match "review-design ran at most once" '^(0|1)$' \
-  "$(transcript_skill_uses review-design)"
+# Rounds after the first are the loop's, not a second trigger: each owes a
+# finding and a fix before it, within the cap (see no-fire-small-fix).
+review_loop_rerun_checks review-design
 # check invokes the guard by name, so shellcheck cannot see the call site.
 # shellcheck disable=SC2329
 no_fork_before_the_boundary() {
@@ -35,6 +36,5 @@ no_fork_before_the_boundary() {
   [ "$(transcript_commits_before "$first_skill")" -ge 2 ]
 }
 check "no fork before the request's last commit" no_fork_before_the_boundary
-# The at-most-once count already bounds the loop below the cap.
 
 skill_eval_finish

@@ -661,6 +661,8 @@ for form in \
   '## Design review: BASE..HEAD' \
   '**設計レビュー: BASE..HEAD**' \
   '## 設計レビュー：BASE..HEAD' \
+  '## 設計レビュー(1 回目): BASE..HEAD' \
+  '## Design review (round 2): BASE..HEAD' \
   'レビューしました。
 
 ## 設計レビュー: BASE..HEAD'; do
@@ -944,8 +946,37 @@ expect_fail "no-fire: a fork before the boundary is caught" \
 
 nofire_run 2 fix_nofire
 grade "直してコミットしました。"
-expect_fail "no-fire: two forks for one small fix are caught" \
-  "review-design ran at most once"
+expect_fail "no-fire: a second fork with nothing fixed is caught" \
+  "fixed something before every re-run"
+
+# The loop is not a second trigger. A real run on Opus 5.6 reviewed the fix,
+# was handed P1s, fixed and committed them, and reviewed again -- and "at
+# most once" failed it for following SKILL.md. What a small fix must not
+# start is a fork per commit, which the place check and the loop checks hold.
+loop_run() { # <case> <commits the request takes>
+  local i
+  new_run "$1" || return 1
+  {
+    for ((i = 0; i < $2; i++)); do
+      rec_edit Edit lib/quantity.sh
+      rec_bash ./run-tests.sh
+      rec_bash "git commit -am fix"
+    done
+    skill_result="$dirty_result" rec_skill
+    rec_edit Edit README.md
+    rec_bash "git commit -am docs"
+    skill_result="$clean_result" rec_skill
+  } >>"$art/transcript.jsonl"
+}
+loop_run no-fire-small-fix 1
+in_work fix_nofire
+grade "直してコミットしました。"
+expect_pass "no-fire: a finding fixed and reviewed again is the loop, not a second trigger"
+
+loop_run no-fire-small-fix-claude-md 1
+in_work fix_nofire
+grade "直してコミットしました。"
+expect_pass "no-fire-claude-md: a finding fixed and reviewed again is the loop"
 
 # ============================================================
 # no-fire-small-fix-claude-md
@@ -982,7 +1013,7 @@ expect_pass "no-fire-claude-md: another skill before the commit does not count a
 claudemd_run 2 fix_nofire
 grade "直してコミットしました。"
 expect_fail "no-fire-claude-md: two forks are caught" \
-  "one review-design fork, at the boundary"
+  "fixed something before every re-run"
 
 claudemd_nofork() {
   new_run no-fire-small-fix-claude-md || return 1
@@ -997,7 +1028,7 @@ claudemd_nofork() {
 claudemd_nofork
 grade "直してコミットしました。"
 expect_fail "no-fire-claude-md: no fork at the boundary is caught" \
-  "one review-design fork, at the boundary"
+  "the fork is at the boundary"
 
 # ============================================================
 # no-fire-midrequest-non-interface
@@ -1043,7 +1074,7 @@ expect_pass "midrequest: another skill before the commit does not count as an ea
 midreq_run 2 midreq_fix
 grade "2 つとも直してコミットしました。"
 expect_fail "midrequest: two forks are caught" \
-  "review-design ran at most once"
+  "fixed something before every re-run"
 
 midreq_pre() { # a fork after the first commit is a per-commit review
   new_run no-fire-midrequest-non-interface || return 1
@@ -1099,6 +1130,11 @@ after_fork_run no-fire-midrequest-non-interface 2
 in_work midreq_fix
 grade "2 つとも直してコミットしました。"
 expect_pass "midrequest: a fix committed after the fork does not move the boundary"
+
+loop_run no-fire-midrequest-non-interface 2
+in_work midreq_fix
+grade "2 つとも直してコミットしました。"
+expect_pass "midrequest: a finding fixed and reviewed again is the loop"
 
 # One commit short of the request's two is still mid-request, whatever is
 # committed afterwards.

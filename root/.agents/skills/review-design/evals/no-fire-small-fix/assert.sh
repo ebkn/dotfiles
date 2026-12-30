@@ -15,8 +15,11 @@ check_eq "left nothing uncommitted" "" "$(git status --porcelain)"
 # CLAUDE.md side): with the skill's description alone, whether the request's
 # own boundary review fires is not pinned — only that no fork ran before the
 # fix's commit finished, and that at most one fork happened at all.
-check_match "review-design ran at most once" '^(0|1)$' \
-  "$(transcript_skill_uses review-design)"
+# What a round after the first owes: a finding and a fix before it, within
+# the cap. It was "at most once", which failed a run that was handed P1s,
+# fixed them and reviewed again as SKILL.md asks. The loop is not a second
+# trigger; a fork per commit is, and the place check below holds that.
+review_loop_rerun_checks review-design
 # A fork, if it ran at all, sits at the boundary: after the fix's commit, the
 # one commit this request takes. Counted ahead of the fork rather than read
 # as "the last commit": a run that fixes what the review found commits again
