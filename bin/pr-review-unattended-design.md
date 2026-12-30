@@ -138,9 +138,10 @@ the design; see [Spike](#spike-before-building).
   do not list the conditions, nor say whether a session open in a terminal
   counts as running.
 - `--continue --bg` always starts a copy.
-- Whether a background session's registry entry carries `messagingSocketPath`,
-  and which `kind` it has, is *unverified*. The dispatcher counts only
-  `kind == "interactive"` as live.
+- A background session's registry entry has `kind: "bg"` and carries
+  `messagingSocketPath` (measured on 2.1.352, started over ssh; see
+  [agent-run.md](agent-run.md)). The dispatcher counts only
+  `kind == "interactive"` as live, so it does not deliver to one today.
 - Whether a long, cold conversation shows its "Resume this conversation?"
   dialog under `--bg` is *unverified*.
 
@@ -261,8 +262,9 @@ with the PR's head unchanged. What it does beyond saying so is not decided here
 **A session the dispatcher started is never a delivery target.** Each job gets
 its own fresh session, so nothing is gained by posting a later job to an earlier
 one, and something is lost: `live_sessions_json` does not know who started a
-session. If a background session registers as `interactive` with a socket
-(unverified), every pending job for that worktree would go to it — review
+session. A background session registers as `bg` with a socket, so the kind
+filter already keeps it out. The risk becomes real the day that filter is
+widened: every pending job for that worktree would then go to it — review
 feedback and merged jobs included, which are the first two non-goals. So the
 dispatcher records the session id of each session it starts and leaves those out
 of its live list; the detectors, which also look for a live session, do the

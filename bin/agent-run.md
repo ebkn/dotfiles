@@ -46,10 +46,22 @@ stubs `claude`:
 - **`claude stop <id>` then `claude rm <id>` removes the worktree and its
   branch.** `rm` straight after `stop` can still find the process alive and keep
   the worktree, saying so; a second `rm` a few seconds later removes it.
+- **`claude agents --json` reports the session's `cwd` as the worktree**, not
+  the main checkout it was started from, which is the directory the PR pipeline
+  matches a session to a branch by.
+- **`claude attach` takes the name** as well as the short id (`claude --help`:
+  "Part of the session name works too"), which is why the hint printed after a
+  remote start needs no id parsed out of `claude --bg`'s output.
 - **The session's registry entry has `kind: "bg"` and a `messagingSocketPath`.**
   `pr-review-dispatch` counts only `interactive` sessions as live, so a session
-  started here is **not yet told** about a conflict, a red check or review
-  feedback on its PR. That is the next change, not an oversight in this one.
+  started here is **not told** about a conflict, a red check or review feedback
+  on its PR. That exclusion is a recorded decision, not a gap: it keeps review
+  feedback away from an unattended agent
+  ([pr-review-unattended-design.md](pr-review-unattended-design.md), non-goals;
+  pinned in `pr-review-dispatch.test.sh`). Delivering to these sessions means
+  overturning it, and telling a session started here apart from one the
+  dispatcher resumed with `--bg`, which registers as `bg` too. Nothing here
+  leaves a mark to tell them apart by yet.
 
 Not checked: starting from launchd's environment, and whether `git push` and
 `gh pr create` pass `auto` in a background session without a prompt nobody is
@@ -71,8 +83,12 @@ in `.worktreeinclude`, which is Claude Code's own name for the same idea. One
 file read by both would close this; nothing does that yet.
 
 `.claude/worktrees` is in `.gitignore_global` for a related reason. A linked
-worktree inside the main checkout is an untracked directory to git, and the PR
-pipeline holds a job for a checkout whose `git status --short` is not empty.
+worktree inside the main checkout is an untracked directory to git. The
+conflict and CI prompts that `pr-review-dispatch` sends tell a session to stop
+when `git status --short` is not empty, and its merged report counts what that
+command lists as work that would be lost. Unignored, every live worktree would
+make a session in the main checkout refuse to merge and report itself unsafe
+to end.
 
 ## The other machine
 
