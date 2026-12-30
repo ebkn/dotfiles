@@ -244,7 +244,7 @@ if [ "$status" -ne 0 ] || [ "${out##*$'\n'}" != "$MARKER" ]; then
     # stderr above, is the reason. This still has to fail.
     # "Not confirmed", not "nothing": a far end older than the marker starts
     # its session and never says so.
-    0) die "$host did not confirm a start (is its dotfiles checkout up to date?)" 1 ;;
+    0) die "$host did not confirm a start: its reason, if it gave one, is above; with none, its agent-run may predate the marker" 1 ;;
     *) die "nothing was started on $host (exit $status)" "$status" ;;
   esac
 fi
