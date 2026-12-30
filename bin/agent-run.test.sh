@@ -134,6 +134,11 @@ assert_contains "it says where the session is and how to open it" \
 run flag-wins AGENT_RUN_HOST=box -- -H other -C "$REPO" -n n task </dev/null
 assert_contains "-H wins over AGENT_RUN_HOST" "$(got flag-wins ssh.args)" "[other]"
 
+# ssh would read it as an option, and -oProxyCommand runs a command here.
+run dash-host AGENT_RUN_HOST=-oProxyCommand=true -- -C "$REPO" -n n task </dev/null
+assert_eq "a host that begins with a dash is refused, and ssh never sees it" \
+  "2:" "$status:$(got dash-host ssh.args)"
+
 run outside AGENT_RUN_HOST=box -- -C "$T/outside" -n n task </dev/null
 assert_eq "a repository outside \$HOME cannot be named to the other machine" 1 "$status"
 assert_eq "so nothing is sent" "" "$(got outside ssh.args)"

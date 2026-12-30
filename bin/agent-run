@@ -83,6 +83,11 @@ root=${root#worktree }
 if [ -z "$host" ]; then
   start "$root" "$name" "$task"
 fi
+# ssh takes a destination that begins with a dash as an option, and
+# -oProxyCommand=... is an option that runs a command on this machine.
+case "$host" in
+  -*) die "not a host: $host" 2 ;;
+esac
 
 # The far end finds the same repository by its path under $HOME, which is what
 # the two machines share; nothing else about them is assumed to match. -P: git
