@@ -475,7 +475,11 @@ behaves](https://code.claude.com/docs/en/code-review-local.md):
   cost whatever the last manual one did.
 - **The range is always passed.** With no target the comparison base depends
   on the model and the level, and on the default branch — where this repo is
-  worked on — it is not documented at all.
+  worked on — it is not documented at all. It is written `<base>..HEAD` with
+  two hashes, not `<first commit>^..HEAD` as the rule first had it: the
+  caret form was copied into the next review's report, where `review-design`
+  promises hashes alone and its graders read them (an Opus 5.6 run headed
+  its report `d1a0ea5^..e865b3d`).
 - **Never `--fix`.** It applies findings to the working tree, and the docs do
   not say whether it runs a test. A fix here starts from a failing regression
   test, which also sorts a real finding from a wrong one: a finding nobody can
