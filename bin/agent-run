@@ -28,6 +28,9 @@ usage() {
 # start <checkout> <name> <task> -- the one place a session is started, shared
 # by the local path and the far end of the remote one.
 start() {
+  # Not left to exec: its 127 is also what the near end gets when this script
+  # is missing on the far one, and the two need different fixes.
+  command -v claude >/dev/null 2>&1 || die "claude is not on PATH on $(hostname -s)"
   cd "$1" || die "cannot enter $1"
   # `--`: a task may begin with a dash, and claude would read it as an option.
   exec claude --bg --worktree "$2" --name "$2" -- "$3"

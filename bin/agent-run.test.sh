@@ -206,6 +206,12 @@ run far-no-task -- --stdin <<<'src/some repo
 n'
 assert_eq "nor when the task never arrived" "1:" "$status:$(got far-no-task claude.args)"
 
+# exec of a missing claude is a 127 too, which the near end would report as
+# "agent-run is not linked there" and send the reader to the wrong fix.
+run far-no-claude PATH=/usr/bin:/bin -- --stdin <"$T/remote/ssh.stdin"
+assert_eq "a far end without claude does not answer with the missing-link status" 1 "$status"
+assert_contains "and names what is missing" "$(got far-no-claude err)" "claude is not on PATH"
+
 run far-missing -- --stdin <<<'src/not-cloned
 n
 task'
