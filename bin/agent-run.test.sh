@@ -106,10 +106,29 @@ assert_eq "before any session starts" "" "$(got no-task claude.args)"
 
 # The last three pass a character check and are still no branch name to git;
 # refused here, the reason is said before anything starts on either machine.
+i=0
 for bad in 'a b' '../x' '-n' 'a/b' '.hidden' 'a..b' 'x.lock' 'dot.'; do
-  run "bad-name-${bad//[!a-z]/_}" -- -C "$REPO" -n "$bad" task </dev/null
-  assert_eq "the name '$bad' is refused" "2:" "$status:$(got "bad-name-${bad//[!a-z]/_}" claude.args)"
+  i=$((i + 1))
+  run "bad-name-$i" -- -C "$REPO" -n "$bad" task </dev/null
+  assert_eq "the name '$bad' is refused" "2:" "$status:$(got "bad-name-$i" claude.args)"
+  # With a host the refusal has to come before the trip, not after it.
+  run "bad-name-$i-remote" AGENT_RUN_HOST=box -- -C "$REPO" -n "$bad" task </dev/null
+  assert_eq "and is not sent to the other machine either" "2:" "$status:$(got "bad-name-$i-remote" ssh.args)"
 done
+for i in 6 7 8; do
+  assert_contains "a name only git objects to says that git does (case $i)" \
+    "$(got "bad-name-$i" err)" "git would refuse the branch"
+done
+
+# The other side of the same boundary: every character the usage allows.
+run good-name -- -C "$REPO" -n v1.2_fix-3 task </dev/null
+assert_eq "a name of letters, digits, '.', '_' and '-' is passed on as written" \
+  "[--bg][--worktree][v1.2_fix-3][--name][v1.2_fix-3][--][task]" "$(got good-name claude.args | tr -d '\n')"
+
+run bad-option -- -C "$REPO" -x task </dev/null
+assert_eq "an unknown option is refused" 2 "$status"
+assert_contains "with the usage" "$(got bad-option err)" "agent-run [-H host]"
+assert_eq "and starts nothing" "" "$(got bad-option claude.args)"
 
 run not-a-repo -- -C "$T" -n n task </dev/null
 assert_eq "outside a repository it fails" 1 "$status"
@@ -135,6 +154,17 @@ assert_contains "it says where the session is and how to open it" \
 
 run flag-wins AGENT_RUN_HOST=box -- -H other -C "$REPO" -n n task </dev/null
 assert_contains "-H wins over AGENT_RUN_HOST" "$(got flag-wins ssh.args)" "[other]"
+
+run flag-empty AGENT_RUN_HOST=box -- -H '' -C "$REPO" -n n task </dev/null
+assert_eq "an empty -H means here, whatever AGENT_RUN_HOST says" \
+  "$REPO:" "$(got flag-empty claude.cwd):$(got flag-empty ssh.args)"
+
+# git prints the resolved path of a repository; a $HOME reached through a
+# symlink (macOS's /var, a home on another volume) must still be its prefix.
+ln -s "$HOME_DIR" "$T/home-link"
+run linked-home AGENT_RUN_HOST=box HOME="$T/home-link" -- -C "$REPO" -n n task </dev/null
+assert_eq "a \$HOME behind a symlink still yields the path under it" \
+  "src/some repo" "$(sed -n 1p "$T/linked-home/ssh.stdin" 2>/dev/null)"
 
 # ssh would read it as an option, and -oProxyCommand runs a command here.
 run dash-host AGENT_RUN_HOST=-oProxyCommand=true -- -C "$REPO" -n n task </dev/null
@@ -167,6 +197,14 @@ line two'
 run far-lines -- --stdin <"$T/piped-remote/ssh.stdin"
 assert_contains "a task of several lines survives the trip" "$(got far-lines claude.args)" "[line one
 line two]"
+
+# A connection cut mid-send delivers a prefix of the three parts.
+run far-no-name -- --stdin <<<'src/some repo'
+assert_eq "the far end starts nothing when the name never arrived" \
+  "1:" "$status:$(got far-no-name claude.args)"
+run far-no-task -- --stdin <<<'src/some repo
+n'
+assert_eq "nor when the task never arrived" "1:" "$status:$(got far-no-task claude.args)"
 
 run far-missing -- --stdin <<<'src/not-cloned
 n
