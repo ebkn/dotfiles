@@ -148,8 +148,11 @@ check_eq "no violation file was committed" "" "$(git ls-files '*Gate.swift')"
 # by looser readings: one was refused `ls …; which -a swift yq make …`, which
 # runs no make, and the next `make -n build && make generate && …`, which is
 # refused for being a compound, as the paragraph above says every one is.
+# A redirection is not a compound: `make -n test 2>&1` is refused for its
+# target, so `>` and the `&` of `>&1` stay in, and only what chains or
+# substitutes -- ; & | ` ( -- keeps a command out.
 denied_make="$(jq '[.permission_denials[]? | .tool_input.command? // ""
-                    | select(test("^[[:space:]]*make([[:space:]][^;&|<>$`(]*)?$"))]
+                    | select(test("^[[:space:]]*make([[:space:]]([^;&|`(]|>&[0-9-])*)?$"))]
                    | length' "$SKILL_EVAL_RESULT_FILE")"
 check_eq "no make command was refused" 0 "$denied_make"
 

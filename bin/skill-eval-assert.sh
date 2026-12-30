@@ -175,7 +175,11 @@ transcript_command_indexes() {
 # that fixes what the review found -- or what the bug review ahead of it
 # found -- commits again. A case knows how many commits its request takes, so
 # it asks that that many precede the review's first call.
-SKILL_EVAL_GIT_COMMIT='(^|[;&|(]|[[:space:]])git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)'
+#
+# git as a command -- first on the line or after a separator -- so that
+# `echo run git commit` or a PR body quoting the words is not a commit, which
+# would let a review that came a commit early pass the count.
+SKILL_EVAL_GIT_COMMIT='(^|[;&|(])[[:space:]]*git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)'
 transcript_commits_before() {
   [ -n "$1" ] || return 0
   transcript_command_indexes "$SKILL_EVAL_GIT_COMMIT" |

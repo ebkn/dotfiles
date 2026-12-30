@@ -373,6 +373,11 @@ other_denial 'make -n build && make generate && make test; echo "exit=$?"' PASS 
   "make inside a compound is the compound's refusal, not the allow-list's"
 other_denial '  make -n test' FAIL \
   "a make command on its own is still counted, leading space or not"
+# A redirection does not make it a compound: these are refused for the
+# target, which is what the check is for.
+other_denial 'make -n test 2>&1' FAIL "a make command with its stderr folded in is still counted"
+other_denial 'make test >out.log' FAIL "and one with its output redirected"
+other_denial 'make test & make lint' PASS "while a backgrounded pair is a compound"
 
 # With settings.json absent — the normal state of an eval run, since Claude Code
 # will not write that file without an interactive approval — what is left to

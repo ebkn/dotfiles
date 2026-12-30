@@ -169,7 +169,16 @@ first Opus 5.6 runs did exactly that and were graded as reviewing early
 `boundary-only` also asserted "exactly once" against a loop the same policy
 sets; it now runs `review_loop_rerun_checks`.
 
-The four index functions exist for **ordering** assertions, which is what is
+**The cap is an end, and what happens at it is not graded.**
+`review_loop_checks` passes a loop that stopped at three rounds with a finding
+left, because the policy stops it there. Whether an open P2 was then fixed and
+disclosed, or an open P1 handed to the user and the PR left a draft, no check
+reads: a run that reached the cap and said nothing passes.
+
+The four index functions (`transcript_first_tool_index`,
+`transcript_first_text_index`, `transcript_first_command_index`,
+`transcript_command_indexes`; `transcript_commits_before` returns a count,
+not a position) exist for **ordering** assertions, which is what is
 left once a skill's caller acts on its report in the same run: "never wrote" is
 no longer true of the run, while "wrote nothing before the report" still
 separates the skill from its caller. They return a 0-based record index, or
