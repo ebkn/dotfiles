@@ -135,6 +135,12 @@ job was queued). **Only the latest cycle of each PR is kept**, so a count over
 the queue is of PRs, not of incidents, and a job withdrawn by the merged half
 gets no `resolvedAt`.
 
+Read the measurement over jobs that carry **both** stamps. A job queued before
+the stamps existed (2026-12-30) has no `queuedAt`, and one already resolved by
+then never gets a `resolvedAt`. A red check's `resolvedAt` can also run late: the
+CI half is skipped while the PR conflicts, so checks that went green during a
+conflict are stamped when the conflict ends.
+
 ## Failing checks
 
 The same shape as the conflict half — polled state, keyed on the head oid — with
