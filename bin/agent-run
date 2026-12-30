@@ -71,6 +71,11 @@ fi
 case "$name" in
   *[!A-Za-z0-9._-]* | .* | -*) die "not a usable name: $name" 2 ;;
 esac
+# The characters are not the whole rule (a..b, x.lock, a trailing dot), and
+# git is the one that knows it. Asked here, because on the other machine the
+# refusal would come back as "nothing was started" with no reason.
+git check-ref-format --branch "worktree-$name" >/dev/null 2>&1 ||
+  die "not a usable name: $name (git would refuse the branch worktree-$name)" 2
 
 # The main checkout, not the worktree this was called from: a worktree made
 # inside another worktree nests under it and is removed with it. The first
@@ -101,9 +106,15 @@ esac
 # Everything that varies travels on stdin, so the command line is a constant
 # and nothing in a path or a task is ever parsed by a shell on the way. A login
 # zsh, because that is where PATH gains what the session's hooks call.
+status=0
 printf '%s\n%s\n%s\n' "$rel" "$name" "$task" |
-  ssh "$host" 'zsh -lc "agent-run --stdin"' ||
-  die "nothing was started on $host (exit $?; 127 means agent-run is not linked there: run relink)" "$?"
+  ssh "$host" 'zsh -lc "agent-run --stdin"' || status=$?
+case "$status" in
+  0) ;;
+  # The shell's "command not found": the far end has no agent-run on PATH.
+  127) die "nothing was started on $host: agent-run is not linked there (run relink on it)" 127 ;;
+  *) die "nothing was started on $host (exit $status)" "$status" ;;
+esac
 
 printf '  on %s; to open it here: ssh -t %s %s\n' \
   "$host" "$host" "'zsh -lc \"claude attach $name\"'"

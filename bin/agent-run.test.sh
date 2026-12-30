@@ -104,7 +104,9 @@ run no-task -- -C "$REPO" -n n <<<''
 assert_eq "an empty task is refused" 2 "$status"
 assert_eq "before any session starts" "" "$(got no-task claude.args)"
 
-for bad in 'a b' '../x' '-n' 'a/b' '.hidden'; do
+# The last three pass a character check and are still no branch name to git;
+# refused here, the reason is said before anything starts on either machine.
+for bad in 'a b' '../x' '-n' 'a/b' '.hidden' 'a..b' 'x.lock' 'dot.'; do
   run "bad-name-${bad//[!a-z]/_}" -- -C "$REPO" -n "$bad" task </dev/null
   assert_eq "the name '$bad' is refused" "2:" "$status:$(got "bad-name-${bad//[!a-z]/_}" claude.args)"
 done
@@ -146,7 +148,11 @@ assert_eq "so nothing is sent" "" "$(got outside ssh.args)"
 run ssh-fails AGENT_RUN_HOST=box SSH_EXIT=127 -- -C "$REPO" -n n task </dev/null
 assert_eq "a failed ssh is this command's failure" 127 "$status"
 assert_not_contains "and is not reported as started" "$(got ssh-fails out)" "claude attach"
-assert_contains "it points at the usual cause" "$(got ssh-fails err)" "relink"
+assert_contains "127 is a missing command, so it points at the link" "$(got ssh-fails err)" "relink"
+
+run ssh-unreachable AGENT_RUN_HOST=box SSH_EXIT=255 -- -C "$REPO" -n n task </dev/null
+assert_contains "any other failure says its status" "$(got ssh-unreachable err)" "exit 255"
+assert_not_contains "without sending the reader to relink" "$(got ssh-unreachable err)" "relink"
 
 # --- the far end, fed what the near end sent ----------------------------------
 
