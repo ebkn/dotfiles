@@ -9,6 +9,10 @@ yarn-error.log*
 
 # Claude Code
 .claude/settings.local.json
+# Where `claude --worktree` puts a session's worktree (bin/agent-run). Unignored,
+# every live one shows as untracked in the main checkout, which the PR
+# pipeline's clean-tree check reads as work in progress.
+.claude/worktrees
 
 # git-worktree custom commands
 .worktree-copy

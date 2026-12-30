@@ -1,0 +1,104 @@
+#!/bin/bash
+# agent-run -- hand a task to a background Claude Code session in a worktree of
+# its own, on this machine or on the always-on one. See bin/agent-run.md.
+#
+#   agent-run [-H host] [-C dir] [-n name] <task...>
+#   <command> | agent-run [-H host] [-C dir] [-n name]
+#
+#   -H host   run it there over ssh (default: $AGENT_RUN_HOST; unset or empty
+#             means here)
+#   -C dir    the repository, or any directory inside it (default: .)
+#   -n name   worktree and session name: letters, digits, '.', '_', '-'
+#             (default: task-<date>-<time>)
+#
+#   agent-run --stdin   the far end of -H: reads the directory (relative to
+#                       $HOME), the name and the task from stdin. Not for hands.
+set -eo pipefail
+
+die() {
+  printf 'agent-run: %s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+usage() {
+  sed -n '2,/^set -eo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//' >&2
+  exit 2
+}
+
+# start <checkout> <name> <task> -- the one place a session is started, shared
+# by the local path and the far end of the remote one.
+start() {
+  cd "$1" || die "cannot enter $1"
+  # `--`: a task may begin with a dash, and claude would read it as an option.
+  exec claude --bg --worktree "$2" --name "$2" -- "$3"
+}
+
+if [ "${1:-}" = --stdin ]; then
+  IFS= read -r rel || die 'no directory on stdin'
+  IFS= read -r name || die 'no name on stdin'
+  task=$(cat)
+  [ -n "$task" ] || die 'no task on stdin'
+  [ -d "$HOME/$rel" ] || die "$HOME/$rel does not exist on $(hostname -s)"
+  start "$HOME/$rel" "$name" "$task"
+fi
+
+host=${AGENT_RUN_HOST:-}
+dir=.
+name=
+while getopts ':H:C:n:h' opt; do
+  case "$opt" in
+    H) host=$OPTARG ;;
+    C) dir=$OPTARG ;;
+    n) name=$OPTARG ;;
+    h) usage ;;
+    *) usage ;;
+  esac
+done
+shift $((OPTIND - 1))
+
+if [ $# -gt 0 ]; then
+  task=$*
+elif [ ! -t 0 ]; then
+  task=$(cat)
+else
+  usage
+fi
+[ -n "$task" ] || die 'the task is empty' 2
+
+# The date, not a slug of the task: a task written in Japanese has no ASCII to
+# make one from.
+[ -n "$name" ] || name=task-$(date +%Y%m%d-%H%M%S)
+case "$name" in
+  *[!A-Za-z0-9._-]* | .* | -*) die "not a usable name: $name" 2 ;;
+esac
+
+# The main checkout, not the worktree this was called from: a worktree made
+# inside another worktree nests under it and is removed with it. The first
+# paragraph of the porcelain list is always the main one.
+list=$(git -C "$dir" worktree list --porcelain 2>/dev/null) ||
+  die "not inside a git repository: $dir"
+root=${list%%$'\n'*}
+root=${root#worktree }
+
+if [ -z "$host" ]; then
+  start "$root" "$name" "$task"
+fi
+
+# The far end finds the same repository by its path under $HOME, which is what
+# the two machines share; nothing else about them is assumed to match. -P: git
+# prints the resolved path, and macOS reaches a home or a temp dir by symlink.
+home=$(cd "$HOME" && pwd -P)
+case "$root" in
+  "$home"/*) rel=${root#"$home"/} ;;
+  *) die "$root is not under $HOME, so $host has no path to find it by" ;;
+esac
+
+# Everything that varies travels on stdin, so the command line is a constant
+# and nothing in a path or a task is ever parsed by a shell on the way. A login
+# zsh, because that is where PATH gains what the session's hooks call.
+printf '%s\n%s\n%s\n' "$rel" "$name" "$task" |
+  ssh "$host" 'zsh -lc "agent-run --stdin"' ||
+  die "nothing was started on $host (exit $?; 127 means agent-run is not linked there: run relink)" "$?"
+
+printf '  on %s; to open it here: ssh -t %s %s\n' \
+  "$host" "$host" "'zsh -lc \"claude attach $name\"'"

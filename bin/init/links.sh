@@ -180,6 +180,9 @@ link_dotfiles() {
   # The second detector on the same queue: conflicts raise no notification, so
   # they cannot ride the watcher's poll. Same pairing rule as above.
   link_with_backup "${DOTFILES_DIR}/bin/pr-state-watch" "${HOME}/.local/bin/pr-state-watch"
+  # Calls itself by name on the other machine (`agent-run --stdin` over ssh), so
+  # a machine without this link refuses every task sent to it with a 127.
+  link_with_backup "${DOTFILES_DIR}/bin/agent-run" "${HOME}/.local/bin/agent-run"
   # Loads the agents whose plists are linked below. Linked here, but never CALLED
   # from here: relink runs link_dotfiles on every update-all, and loading an
   # agent is a decision about the machine rather than a fact about the file
