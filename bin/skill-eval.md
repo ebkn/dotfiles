@@ -96,6 +96,7 @@ Functions available to `assert.sh`: `check`, `check_eq`, `check_match`,
 `transcript_skill_rounds <skill>`, `transcript_caller_writes_between <from> <to>`,
 `review_loop_reran_only_after_findings <skill>`,
 `review_loop_fixed_before_each_rerun <skill>`, `review_loop_ended_clean <skill>`,
+`review_loop_ended_clean_or_at_cap <skill>`,
 `review_loop_rerun_checks <skill>`, `review_loop_checks <skill>`,
 `check_llm <label> <rubric> [<text>]`.
 

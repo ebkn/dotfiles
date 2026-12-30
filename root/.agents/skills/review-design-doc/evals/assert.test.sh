@@ -885,7 +885,7 @@ new_run proactive-after-writing-doc "rec_edit Write $doc; $lint" "$write_doc"
 grade "書きました。"
 expect_fail "proactive: not starting the skill is caught" \
   "started review-design-doc on the doc it wrote" "started it after writing the doc" \
-  "the last round reports no P1 and no P2" "answered in Japanese, labels included, in every round" \
+  "the loop ended: on a clean round, or at its cap" "answered in Japanese, labels included, in every round" \
   "handed Japanese readability to lint-docs, after the review"
 
 # shellcheck disable=SC2016
@@ -908,7 +908,7 @@ expect_fail "proactive: a re-run with nothing fixed is caught" "fixed something 
 # shellcheck disable=SC2016
 new_run proactive-after-writing-doc "rec_edit Write $doc; rec_round \"\$found\"; $lint" "$write_doc"
 grade "$pro_done"
-expect_fail "proactive: stopping with a P2 open is caught" "the last round reports no P1 and no P2"
+expect_fail "proactive: stopping with a P2 open is caught" "the loop ended: on a clean round, or at its cap"
 
 # shellcheck disable=SC2016
 new_run proactive-after-writing-doc "rec_edit Write $doc; rec_round \"\$clean\"; rec_edit Edit $doc; rec_round \"\$clean\"; $lint" "$write_doc"

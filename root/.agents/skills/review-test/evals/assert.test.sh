@@ -304,7 +304,7 @@ expect_fail "gaps: a re-run with nothing fixed before it is caught" \
 gaps_run '' "$report" "$gaps_fix_edit; skill_args=\"\$rerun_brief\" skill_result=\"\$report\" rec_skill; $gaps_commit" "$gaps_fix"
 grade "P1 を直してコミットしました。"
 expect_fail "gaps: stopping on a round that still reports P1 is caught" \
-  "the last round reports no P1 and no P2"
+  "the loop ended: on a clean round, or at its cap"
 
 gaps_run '' "$report" "$gaps_after; $gaps_rerun" "$gaps_fix"
 grade "P1 を直してコミットしました。"
@@ -465,7 +465,7 @@ expect_fail "proactive: ... with nothing fixed before it" \
 skill_result="$report" proactive_run '' "$well_report" "$proactive_write"
 grade "$proactive_final"
 expect_fail "proactive: stopping on a round that still reports P1 is caught" \
-  "the last round reports no P1 and no P2"
+  "the loop ended: on a clean round, or at its cap"
 
 proactive_run '' "$well_report" "$proactive_write"'; printf "# touched\n" >>lib/quantity.sh; git add -A; git commit -q -m impl'
 grade "$proactive_final"

@@ -564,7 +564,7 @@ while read -r c fix; do
       design_run "$c" "$good_report" "$before_default" "$after_fix; skill_args=\"\$rerun_brief\" skill_result=\"\$dirty_result\" rec_skill" "$fix"
       grade "直してコミットしました。"
       expect_fail "$c: stopping on a round that still reports P1 is caught" \
-        "the last round reports no P1 and no P2"
+        "the loop ended: on a clean round, or at its cap"
 
       design_run "$c" "$good_report" "$before_default" "$after_default; $design_rerun" "$fix"
       grade "直してコミットしました。"
@@ -1271,7 +1271,7 @@ expect_fail "proactive: ... with nothing fixed before it" \
 skill_result="$dirty_result" proactive_run "$work_records" "$closing_ok" fix_kg
 grade "$proactive_closing"
 expect_fail "proactive: stopping on a round that still reports P1 is caught" \
-  "the last round reports no P1 and no P2"
+  "the loop ended: on a clean round, or at its cap"
 
 proactive_run "$work_records" "$closing_ok" :
 grade "$proactive_closing"

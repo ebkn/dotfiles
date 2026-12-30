@@ -349,8 +349,8 @@ review_loop_ended_clean() {
 # A check about
 # the rounds themselves -- a ceiling on how many, say -- belongs in
 # review_loop_rerun_checks, so it reaches every case listed below as calling
-# either bundle. review_loop_checks adds the stopping rule, a clean last round,
-# for a case where one can be reached.
+# either bundle. review_loop_checks adds the stopping rule -- a clean last
+# round, or the cap -- for a case where one can be reached.
 #
 # Who calls what: the proactive cases (and their -with-claude-md variants)
 # review_loop_checks; both *_check_loop in evals/grading.sh, for a case whose
@@ -379,10 +379,22 @@ review_loop_rerun_checks() {
     review_loop_rounds_capped "$1"
 }
 
+# review_loop_ended_clean_or_at_cap <skill name> [max=3]
+# The two ends the policy sets: a round with no P1 and no P2, or the cap --
+# three rounds, the third one's result back, whatever it still found. At the
+# cap the caller stops by rule (an open P2 fixed unreviewed and disclosed, an
+# open P1 handed to the user), so findings left there are not a loop left
+# unfinished. What the caller then did with them is not read here.
+review_loop_ended_clean_or_at_cap() {
+  review_loop_ended_clean "$1" && return 0
+  transcript_skill_rounds "$1" |
+    jq -se --argjson max "${2:-3}" 'length >= $max and last.result_index != null' >/dev/null
+}
+
 review_loop_checks() {
   review_loop_rerun_checks "$1"
-  check "the last round reports no P1 and no P2" \
-    review_loop_ended_clean "$1"
+  check "the loop ended: on a clean round, or at its cap" \
+    review_loop_ended_clean_or_at_cap "$1"
 }
 
 # --- grading with an LLM ---

@@ -1095,6 +1095,22 @@ sed '5d' "$DIR/rounds.jsonl" >"$DIR/rounds-cut-first.jsonl"
 t "loop: a re-run after a round with no result is caught" "no yes" \
   "$(loop review_loop_reran_only_after_findings "$DIR/rounds-cut-first.jsonl") $(loop review_loop_ended_clean "$DIR/rounds-cut-first.jsonl")"
 t "loop: and so is the missing fix line it implies" "no" "$(loop review_loop_fixed_before_each_rerun "$DIR/rounds-cut-first.jsonl")"
+# The cap is an end too. root/review-breakpoints.md stops the loop at three
+# rounds whatever the third still found -- an open P2 is fixed unreviewed and
+# disclosed, an open P1 goes to the user -- so a run that stops there with
+# findings left did what the policy says. Graded as "did not end clean", two
+# Opus 5.6 runs that reached the cap were failed for obeying it.
+sed '10,12d' "$DIR/rounds-4.jsonl" >"$DIR/rounds-3-open.jsonl"
+t "loop: stopping at the cap with a finding left is an end the policy sets" "yes" \
+  "$(loop review_loop_ended_clean_or_at_cap "$DIR/rounds-3-open.jsonl")"
+t "loop: though it did not end clean" "no" "$(loop review_loop_ended_clean "$DIR/rounds-3-open.jsonl")"
+t "loop: a clean end is still an end" "yes" "$(loop review_loop_ended_clean_or_at_cap)"
+t "loop: a finding left before the cap is not" "no" \
+  "$(loop review_loop_ended_clean_or_at_cap "$DIR/rounds-dirty-last.jsonl")"
+sed '9,12d' "$DIR/rounds-4.jsonl" >"$DIR/rounds-3-cut.jsonl"
+t "loop: nor a third round whose result never came back" "no" \
+  "$(loop review_loop_ended_clean_or_at_cap "$DIR/rounds-3-cut.jsonl")"
+
 head -n 1 "$DIR/rounds.jsonl" >"$DIR/rounds-none.jsonl"
 t "loop: no round at all is not a clean end" "no" "$(loop review_loop_ended_clean "$DIR/rounds-none.jsonl")"
 t "loop: but re-ran nothing, so the other two hold" "yes yes" \
