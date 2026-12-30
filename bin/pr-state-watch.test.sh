@@ -287,6 +287,15 @@ run >/dev/null
 eq 'conflicting again starts a new queue time' 'yes' \
   "$([[ "$(job .queuedAt)" =~ $iso ]] && [ "$(job .queuedAt)" != 2001-01-01T00:00:00Z ] && echo yes || echo no)"
 eq 'with no resolve time carried over' 'null' "$(job .resolvedAt)"
+# The usual path, and the one the measurement is mostly about: the dispatcher
+# delivered the job first, so it resolves from "delivered", not from "pending".
+stamp status delivered
+stamp deliveredAt 2003-03-03T00:00:00Z
+prs MERGEABLE false sha-r
+run >/dev/null
+eq 'a delivered job is stamped when it resolves, too' 'yes' \
+  "$([[ "$(job .resolvedAt)" =~ $iso ]] && echo yes || echo no)"
+eq 'and keeps when it was delivered' '2003-03-03T00:00:00Z' "$(job .deliveredAt)"
 
 echo "-- UNKNOWN is a third answer, not a synonym for either --"
 # GitHub computes mergeability lazily: the first query returns UNKNOWN and
@@ -571,6 +580,13 @@ eq 'and keeps the queue time' '2001-01-01T00:00:00Z' "$(cijob .queuedAt)"
 cistamp resolvedAt 2002-02-02T00:00:00Z
 run >/dev/null
 eq 'a later green pass does not move the resolve time' '2002-02-02T00:00:00Z' "$(cijob .resolvedAt)"
+# A new head that fails is a new attempt here as well: nothing of the last
+# cycle may ride along into it.
+prs MERGEABLE false head2 feature/x "[$(check lint COMPLETED FAILURE)]"
+run >/dev/null
+eq 'failing again starts a new queue time' 'yes' \
+  "$([[ "$(cijob .queuedAt)" =~ $iso ]] && [ "$(cijob .queuedAt)" != 2001-01-01T00:00:00Z ] && echo yes || echo no)"
+eq 'with no resolve time carried over' 'null' "$(cijob .resolvedAt)"
 
 echo "-- a draft IS queued for CI --"
 # A red check on a draft is exactly what you want dealt with BEFORE marking it
