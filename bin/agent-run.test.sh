@@ -227,7 +227,15 @@ assert_not_contains "with a tab open, no way to open it is offered" "$(got local
 
 run no-tab -- -T -C "$REPO" -n n task </dev/null
 assert_eq "-T opens no tab" "" "$(got no-tab wezterm)"
-assert_contains "and says how to open the session later" "$(got no-tab out)" "tmux attach -t =n"
+# The command is printed to be pasted, and the shell it is pasted into is zsh,
+# which reads a bare =n as "the path of the command n" and fails on it.
+hint=$(got no-tab out | sed -n 's/^  to open it: \(.*\) in a new tab.*/\1/p')
+assert_eq "and says how to open the session later, quoted for zsh" "tmux attach -t '=n'" "$hint"
+if command -v zsh >/dev/null 2>&1; then
+  mkdir -p "$T/hint"
+  (env HOME="$HOME_DIR" PATH="$STUB:/usr/bin:/bin" STUB_LOG="$T/hint" zsh -f -c "$hint") >/dev/null 2>&1 || :
+  assert_eq "pasted into zsh, it attaches to that session" "[attach][-t][=n]" "$(got hint tmux)"
+fi
 assert_eq "the session is started all the same" started "$(started no-tab)"
 
 # The WezTerm is on the machine the connection came from, not this one.

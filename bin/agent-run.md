@@ -192,11 +192,14 @@ none is in the test suite, which stubs all four programs:
   read as an option.
 - **`/exit` asks whether to keep or remove the worktree**, and removing it
   removes the branch too.
-- **`claude` starts from a plain `ssh host 'zsh -lc …'`** and authenticates
-  there (measured with `--bg`, before the change above).
+- **The whole command, run from one machine against another** over Tailscale
+  SSH: the remote tmux session appeared, the local tab reached it through
+  `myssh` (`session_attached` 1 on the far side), and the remote session was
+  `interactive`, with `@claude_state` on its pane and the worktree as its cwd.
+- **The printed `tmux attach -t '=<session>'` needs its quotes in zsh**, which
+  reads a bare `=name` as the path of a command called `name`.
 
-Not checked: the remote start end to end (it needs this script on both
-machines), starting from launchd's environment, and whether `git push` and
+Not checked: starting from launchd's environment, and whether `git push` and
 `gh pr create` pass `auto` without a prompt nobody is there to answer. A session
 waiting on one shows 🛑 in the sidebar.
 

@@ -92,7 +92,10 @@ reach() {
   if [ -n "${2:-}" ]; then
     printf 'MYSSH_SESSION=%q myssh %q' "$1" "$2"
   else
-    printf 'tmux attach -t %q' "=$1"
+    # Quoted by hand: %q leaves =name bare, and zsh reads a bare =name as "the
+    # path of the command name". A session's name holds nothing a quote
+    # would not cover (session_name, and the check on the task's name).
+    printf "tmux attach -t '=%s'" "$1"
   fi
 }
 
