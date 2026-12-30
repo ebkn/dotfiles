@@ -42,7 +42,10 @@ everything already built around such sessions applies to it with no change:
 - `pr-review-dispatch` counts it as live (`kind: "interactive"`) and delivers
   conflicts, red checks and review feedback to it;
 - it can be reached the way any session is: its tab, `prefix + w`, or
-  `MYSSH_SESSION=<name> myssh <host>` from another machine.
+  `MYSSH_SESSION=<session> myssh <host>` from another machine, where
+  `<session>` is the tmux session's name ([Names](#names): a `.` in the task's
+  name is a `_` there). With the task's name instead, `myssh` makes a new,
+  empty session of that name and says nothing.
 
 **The first version used `claude --bg`, and that is why it was replaced.** A
 background session has no pane, so the hook has nowhere to publish and the
@@ -58,8 +61,13 @@ shell once `claude` exits and the line is in its history — the choice
 `tmux-restore-ssh-tabs` made, for the same reason. The task is **not** part of
 the typed line: it is free text of any length, with quotes and `$` in it, so it
 is written to `${XDG_STATE_HOME:-~/.local/state}/agent-run/<name>.task` and the
-line reads it. Those files are never removed; each is a few hundred bytes and
-the only record of what was asked.
+line reads it. The file of a task that started is never removed: it is a few
+hundred bytes and the only record of what was asked. One whose tmux session
+could not be made is removed again. Both the file and its directory are
+readable by their owner alone (`umask 077`), since a task is pasted text and
+may hold what its author would not publish; anything else that is to read it
+has to run as the same user. **A name used again overwrites the earlier
+task's file.**
 
 ## The tab
 
@@ -78,10 +86,17 @@ back to that pane (found through `wezterm cli list-clients`, never
 
 No tab is opened, and that is not an error, when `-T` is given, when the command
 was reached over ssh (the WezTerm is on the machine the connection came from),
-when `wezterm` is not installed, or when no WezTerm is running — a phone, a
-LaunchAgent. The session runs all the same, and the command to open it is
-printed instead. A tab WezTerm refuses is reported and treated the same way: by
-then the session is running, and a tab is only a way to look at it.
+when `wezterm` is not on `PATH`, or when no WezTerm is running. The session
+runs all the same, and the command to open it is printed instead. Two failures
+are reported and treated the same way, since by then the session is running and
+a tab is only a way to look at it: a tab WezTerm refuses, and, for a remote
+start, a local session tmux could not make. In the first of those the local
+session made for the tab is killed again; left behind it would be a detached
+session holding a live ssh connection, one more for every failed attempt.
+
+**A LaunchAgent is not exempt by nature.** One whose `PATH` holds Homebrew
+finds `wezterm`, and on a machine with a WezTerm running the tab opens on that
+screen. A scheduled task should pass `-T`.
 
 ## Names
 
@@ -135,12 +150,19 @@ the task.
 - **A login zsh** because that is where `PATH` gains Homebrew and `~/.local/bin`.
 - **By name, not by path**, so the far end runs its own copy of this script. A
   machine where `relink` has not run since this was added answers 127, and the
-  error says so. A far end that has the script but no `claude` says that
-  instead: both would otherwise be a 127.
-- **The far end's last line is `agent-run/ok`, and without it nothing is
-  reported as started.** ssh's exit status is not enough: Tailscale SSH reports
-  0 for every remote command
+  error then points at `relink` — over an ssh that reports the status. Over
+  Tailscale SSH it arrives as 0, and the only clue is the far shell's own
+  "command not found", printed above the error.
+- **The far end checks for `claude` and `tmux` before it makes a session.** The
+  start line is typed into a pane nobody is watching, where a "command not
+  found" would be seen by no one while this command reported a start.
+- **The far end's last line is `agent-run/ok`, and without it no start is
+  reported.** ssh's exit status is not enough: Tailscale SSH reports 0 for
+  every remote command
   ([tmux-restore-ssh-tabs.md](tmux-restore-ssh-tabs.md#why-sshs-exit-status-is-not-enough)).
+  The error says the start was "not confirmed" and not that nothing started:
+  a far end older than the marker (one that still runs `claude --bg`) starts
+  its session and never says so. Look before trying again.
 - **A host beginning with a dash is refused.** ssh would read it as an option,
   and `-oProxyCommand=…` is an option that runs a command on this machine.
 
@@ -203,6 +225,10 @@ Beyond that it checks the refusals, each before any session exists or anything
 is sent (empty task, unusable name, unknown option, no repository, a name a
 tmux session already has, no `claude`, a host beginning with a dash, a
 repository outside `$HOME`); that a session tmux did not make gets nothing
-typed; when a tab is and is not opened, and that a refused one is not a
-failure; that a far end which never printed the marker is a failure whatever
-ssh exits with; and that a far end given a truncated stdin starts nothing.
+typed and leaves no task file, and that a task file is its owner's alone; when
+a tab is and is not opened, and that a refused one is not a failure; that a
+refused tab for a remote start takes its local session with it, and never the
+session the task runs in; that a local session tmux could not make for such a
+tab gets nothing typed either; that a far end which never printed the marker
+is a failure whatever ssh exits with; and that a far end given a truncated
+stdin starts nothing.
