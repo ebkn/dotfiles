@@ -406,8 +406,9 @@ done <<<"$repos"
 #
 # `gh search prs` cannot return headRefName (not among its --json fields), and
 # the branch is what finds the worktree, so each repo with a recent merge costs
-# one `gh pr list --state merged` as well. Most passes find nothing and spend
-# only the search.
+# one `gh pr list --state merged` as well -- on every pass for as long as the
+# merge stays inside the lookback, since the search keeps returning it. With no
+# recent merge a pass spends only the search.
 #
 # A fixed lookback, not a cursor. The job file is the record that a merge was
 # announced, so re-seeing a PR costs nothing, and the window buys two things a

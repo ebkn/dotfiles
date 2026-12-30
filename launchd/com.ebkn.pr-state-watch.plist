@@ -6,9 +6,10 @@
   while idle because it is conditional, and this one is not. A conflict raises
   NO notification, so every pass spends real requests whether or not anything
   changed. What it spends was measured rather than assumed: two `gh search prs`
-  calls against that API's 30 requests/MINUTE limit, and about one GraphQL point
-  against 5000/hr, so a minute's interval uses under a tenth of either. A pass
-  takes about 13s here, well inside the interval.
+  calls against that API's 30 requests/MINUTE limit, and one GraphQL point per
+  repo listed against 5000/hr, so a minute's interval uses under a tenth of
+  either (bin/pr-state-watch.md has the figures). A pass takes about 13s here,
+  well inside the interval.
 
   It was 300s until the wait itself became the cost. An UNKNOWN mergeability
   needs a second pass, so the worst case from "main moved" to "the session is

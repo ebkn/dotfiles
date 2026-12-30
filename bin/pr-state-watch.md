@@ -51,9 +51,13 @@ alternative — walk `ghq list` (77 repos on this machine) and ask each — is 7
 requests for the same answer, and still misses a checkout outside ghq.
 
 The search API has its own much tighter limit (**30 requests/minute**, separate
-from the 5000/hr core budget). A pass spends two of those and about one GraphQL
-point (measured: 14 points over an hour of 12 passes), so the 60-second interval
-uses under a tenth of either budget. `bin/pr-state-watch.test.sh` pins the
+from the 5000/hr core budget). A pass spends two of those, and one GraphQL point
+per `gh pr list`: one for each repo with an open PR and a local checkout, and one
+for each repo with a merge inside the lookback, on every pass until it ages out.
+That was measured at the old interval (14 points over an hour of 12 passes) and
+is extrapolated here, not re-measured: about 70 points an hour at 60 seconds,
+under a tenth of either budget. It grows with the number of such repos, not with
+the number of PRs. `bin/pr-state-watch.test.sh` pins the
 request shape for exactly this reason: a regression to per-PR requests would pass
 every behavioural assertion while quietly multiplying the cost, and at this
 interval it would also run into the search limit.
@@ -62,8 +66,9 @@ The interval was 300s until the wait became the cost. `UNKNOWN` (below) needs a
 second pass, so the worst case from "main moved" to "the session is told" was two
 intervals, ten minutes. Over two weeks of sessions the human typed "fix conflict"
 by hand before the job arrived; in one case the same instruction then landed 19
-minutes later. At 60s the worst case is about two and a half minutes, the
-dispatcher's 30s included.
+minutes later. The worst case is two of this agent's intervals plus one of the
+dispatcher's (`StartInterval` in each plist): two and a half minutes as they
+stand.
 
 ## `UNKNOWN` is a third answer, and getting that wrong is silent both ways
 
