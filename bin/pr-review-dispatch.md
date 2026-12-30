@@ -271,14 +271,18 @@ The ordinary way to reach that state is merging the branch and letting `gdmerged
 remove the worktree. It still holds rather than deleting: what to do with feedback
 whose branch was merged is a human's decision, and the queue is the only copy.
 
-**That hold is said once.** The job is stamped `goneReportedAt` and the scan
-skips it for as long as the directory stays gone; `pending`, `seen` and `status`
-are untouched, so `pr-review-watch --print` still lists it. Nothing can deliver
+**That hold is said once.** An empty `<job>.gone` is left beside the job and the
+scan skips it for as long as the directory stays gone. The job file itself is
+not written, so `pr-review-watch --print` still lists it as queued. The marker
+is a separate file for the reason delivery removes only what it delivered (next
+paragraph but one): the watchers append to the job under their own locks, and a
+rewrite here could replace an item whose id is already in `seen`. Nothing can deliver
 such a job and nothing expires it, so repeating the line was pure repetition:
 105 of them on this machine wrote a line each every 30 seconds, a 97 MB log in
 which the few holds that could still change were not findable. The directory is
-tested on every scan, so a branch checked out there again puts the job back in
-play, holding for the ordinary reason. The other holds are still repeated every
+tested on every scan, and its return removes the marker: a branch checked out
+there again puts the job back in play, holding for the ordinary reason, and a
+second disappearance is said a second time. The other holds are still repeated every
 pass — they describe a state that can end.
 
 `seen` is deliberately untouched by delivery: it is the watcher's high-water, and

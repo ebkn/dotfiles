@@ -792,7 +792,14 @@ rmdir "$STATE/jobs/acme__widget__42.prompt.md"
 # work. Asserted under RESUME=1 precisely because that is where it misled.
 reset
 make_job "$TMP/gone-worktree"
+before=$(cat "$STATE/jobs/acme__widget__42.json")
 out=$(RESUME=1 run)
+# The watchers append to this file under their own locks, so a rewrite here
+# could replace an item that landed in between -- one whose id is already in
+# `seen`, and so never queued again. Remembering that the hold was said must
+# therefore not touch the job at all.
+eq "reporting the hold leaves the job file byte for byte" "$before" \
+  "$(cat "$STATE/jobs/acme__widget__42.json")"
 eq "a job whose worktree is gone holds" "pending" "$(job .status)"
 eq "and keeps its items" "2" "$(job '.pending | length')"
 has "it says the worktree is gone" "$out" "worktree $TMP/gone-worktree is gone"
@@ -821,6 +828,22 @@ mkdir -p "$TMP/gone-worktree"
 out=$(run)
 has "a worktree that came back is reported again" "$out" "hold  acme/widget#42: no live session"
 /bin/rm -rf "$TMP/gone-worktree"
+# Gone a second time is news a second time: "said once" is per disappearance.
+out=$(run)
+has "and its going away again is said again" "$out" "worktree $TMP/gone-worktree is gone"
+out=$(run)
+eq "once" "" "$out"
+
+# A path is data, not a field in a separator-delimited line: a backslash in it
+# must not make the remembered job unreachable when its directory returns.
+reset
+make_job "$TMP/gone\\tree"
+run >/dev/null
+mkdir -p "$TMP/gone\\tree"
+out=$(run)
+has "a returned worktree with a backslash in its path is back in play" "$out" \
+  "hold  acme/widget#42: no live session"
+/bin/rm -rf "$TMP/gone\\tree"
 
 # A dry run reports the hold without recording that it was said, or the real
 # run after it would stay silent about a job nobody was told of.
