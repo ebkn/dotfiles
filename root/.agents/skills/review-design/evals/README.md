@@ -87,14 +87,16 @@ is not the end of your turn", and two runs both fixed and reviewed again (one
 failed a judge on renaming an existing test). `stale-doc-after-change` passed
 on the first rewording and was not run on the second.
 
-**Still open on Opus 5.6, `intended-layer-asks` 0 of 2.** The review ranks the
-missing contract on the intended layer P1 and proposes *moving* the contract
-text out of `quantity.sh` into it, while its own P2 asks the user whether the
-layer should exist. The caller does the move, the second round finds a
-mismatch the move created, and the grader fails the layer's comments for
-carrying `quantity.sh`'s phrases. Whether a finding that depends on a
-structure awaiting the user's decision should be held with it is a call about
-the skill, not yet made.
+**`intended-layer-asks` on Opus 5.6: 0 of 2, then 3 of 3.** The review ranked
+the missing contract on the intended layer P1 and proposed *moving* the
+contract text out of `quantity.sh` into it, while its own P2 asked the user
+whether the layer should exist. The caller did the move, the second round
+found a mismatch the move had created, and the grader failed the layer's
+comments for carrying `quantity.sh`'s phrases. "Reach" now has a third kind,
+held with a crossing finding: a fix inside a structure the same report puts
+to the user is written under that finding, as what follows from each answer,
+and not as a P1 or P2 to apply now. With it the review took one round where
+it had taken two (about 0.5 USD a run, from 1.1).
 
 Everything below is sonnet.
 
