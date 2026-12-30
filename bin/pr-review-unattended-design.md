@@ -87,6 +87,10 @@ is pending: once the PR is mergeable or green again, every pass of
 - `queuedAt`, written when the job is queued and kept through later rewrites;
 - `resolvedAt`, written once, on the change into `resolved`.
 
+**Both are in place as of 2026-12-30** (`pr-state-watch.md`, "`queuedAt` and
+`resolvedAt`"); a re-queue on a new head starts a new `queuedAt`. Look again
+after two weeks of jobs.
+
 With `deliveredAt`, which exists, they give queue-to-delivery and
 queue-to-resolution for every job, split by whether a session was live
 (`sessionId`). Two weeks of that is the number, at no risk. It does not show

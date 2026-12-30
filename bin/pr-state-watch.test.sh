@@ -258,6 +258,36 @@ prs MERGEABLE false sha-a
 run >/dev/null
 eq 'and withdrawn once it merges again' '0' "$(job '.pending|length')"
 
+echo "-- when it was queued and when it resolved are both kept --"
+# The measurement behind bin/pr-review-unattended-design.md: how long a PR sits
+# broken. updatedAt cannot give it, because a resolved job has it rewritten on
+# every pass. The stamps are swapped for a sentinel between passes, since two
+# passes in one second would make "kept" and "rewritten" look the same.
+stamp() { # stamp <field> <value> -- overwrite one field of the job in place
+  jq --arg v "$2" ".$1 = \$v" "$JOB" >"$JOB.t" && mv "$JOB.t" "$JOB"
+}
+iso='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+/bin/rm -f "$JOB"
+prs CONFLICTING false sha-q
+run >/dev/null
+eq 'queueing records when' 'yes' "$([[ "$(job .queuedAt)" =~ $iso ]] && echo yes || echo no)"
+eq 'and nothing is resolved yet' 'null' "$(job .resolvedAt)"
+stamp queuedAt 2001-01-01T00:00:00Z
+prs MERGEABLE false sha-q
+run >/dev/null
+eq 'resolving records when' 'yes' "$([[ "$(job .resolvedAt)" =~ $iso ]] && echo yes || echo no)"
+eq 'and keeps the queue time' '2001-01-01T00:00:00Z' "$(job .queuedAt)"
+stamp resolvedAt 2002-02-02T00:00:00Z
+run >/dev/null
+eq 'a later pass over a resolved job does not move the resolve time' \
+  '2002-02-02T00:00:00Z' "$(job .resolvedAt)"
+# A new head is a new attempt with its own wait, not a continuation of the old.
+prs CONFLICTING false sha-r
+run >/dev/null
+eq 'conflicting again starts a new queue time' 'yes' \
+  "$([[ "$(job .queuedAt)" =~ $iso ]] && [ "$(job .queuedAt)" != 2001-01-01T00:00:00Z ] && echo yes || echo no)"
+eq 'with no resolve time carried over' 'null' "$(job .resolvedAt)"
+
 echo "-- UNKNOWN is a third answer, not a synonym for either --"
 # GitHub computes mergeability lazily: the first query returns UNKNOWN and
 # starts a background job, and a query seconds later returns the real value.
@@ -523,6 +553,24 @@ run >/dev/null
 eq 'the job is marked resolved' 'resolved' "$(cijob .status)"
 eq 'and nothing is left owed' '0' "$(cijob '.pending|length')"
 eq 'and the head is cleared so a later failure notifies afresh' 'null' "$(cijob .ciHead)"
+
+echo "-- a ci job keeps when it was queued and when it went green --"
+# The same two stamps as the conflict half, checked the same way.
+cistamp() { jq --arg v "$2" ".$1 = \$v" "$CIJOB" >"$CIJOB.t" && mv "$CIJOB.t" "$CIJOB"; }
+STATE="$TMP/state-ci6b"
+CIJOB="$STATE/jobs/acme__widget__42__ci.json"
+prs MERGEABLE false head1 feature/x "[$(check lint COMPLETED FAILURE)]"
+run >/dev/null
+eq 'queueing records when' 'yes' "$([[ "$(cijob .queuedAt)" =~ $iso ]] && echo yes || echo no)"
+eq 'and nothing is resolved yet' 'null' "$(cijob .resolvedAt)"
+cistamp queuedAt 2001-01-01T00:00:00Z
+prs MERGEABLE false head1 feature/x "[$(check lint COMPLETED SUCCESS)]"
+run >/dev/null
+eq 'going green records when' 'yes' "$([[ "$(cijob .resolvedAt)" =~ $iso ]] && echo yes || echo no)"
+eq 'and keeps the queue time' '2001-01-01T00:00:00Z' "$(cijob .queuedAt)"
+cistamp resolvedAt 2002-02-02T00:00:00Z
+run >/dev/null
+eq 'a later green pass does not move the resolve time' '2002-02-02T00:00:00Z' "$(cijob .resolvedAt)"
 
 echo "-- a draft IS queued for CI --"
 # A red check on a draft is exactly what you want dealt with BEFORE marking it

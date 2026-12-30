@@ -293,6 +293,7 @@ while IFS= read -r repo; do
                   pending: [ { id: ("ci:" + $head), kind: "ci",
                                branch: $branch, head: $head,
                                checks: $failed, at: $now } ],
+                  queuedAt: $now,
                   updatedAt: $now }' >"$ci_job.tmp" && mv "$ci_job.tmp" "$ci_job"
               /bin/rm -f "$ci_job.tmp" 2>/dev/null
             fi
@@ -304,8 +305,10 @@ while IFS= read -r repo; do
           # anything undelivered: a red that went green before delivery is not
           # worth a session's attention.
           if [ -f "$ci_job" ] && [ "$dry_run" -eq 0 ]; then
+            # resolvedAt once, on the change: see the conflict half.
             jq --arg now "$now" '
-              .status = "resolved" | .ciHead = null | .pending = []
+              (if .status != "resolved" then .resolvedAt = $now else . end)
+              | .status = "resolved" | .ciHead = null | .pending = []
               | .updatedAt = $now' "$ci_job" >"$ci_job.tmp" && mv "$ci_job.tmp" "$ci_job"
             /bin/rm -f "$ci_job.tmp" 2>/dev/null
           fi
@@ -335,8 +338,12 @@ while IFS= read -r repo; do
         # before delivery is not worth a session's attention.
         [ -f "$job" ] || continue
         [ "$dry_run" -eq 0 ] || continue
+        # resolvedAt is written on the CHANGE into resolved and never again:
+        # this branch runs on every later pass, which is why updatedAt cannot
+        # say when the conflict ended.
         jq --arg now "$now" '
-          .status = "resolved" | .conflictHead = null | .pending = []
+          (if .status != "resolved" then .resolvedAt = $now else . end)
+          | .status = "resolved" | .conflictHead = null | .pending = []
           | .updatedAt = $now' "$job" >"$job.tmp" && mv "$job.tmp" "$job"
         /bin/rm -f "$job.tmp" 2>/dev/null
         continue
@@ -393,6 +400,7 @@ while IFS= read -r repo; do
         conflictHead: $head,
         pending: [ { id: ("conflict:" + $head), kind: "conflict",
                      branch: $branch, base: $base, head: $head, at: $now } ],
+        queuedAt: $now,
         updatedAt: $now }' >"$job.tmp" && mv "$job.tmp" "$job"
     /bin/rm -f "$job.tmp" 2>/dev/null
   done <<<"$rows"

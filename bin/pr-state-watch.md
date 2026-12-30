@@ -113,6 +113,28 @@ the session should not be interrupted for it.
 opposite of the review path. Two conflicts on one PR are not two things to
 address; the older one describes a head that no longer exists.
 
+## `queuedAt` and `resolvedAt`: how long a PR sat broken
+
+Both job kinds carry two stamps that nothing in the pipeline reads. They exist
+to measure, for [the unattended-handling
+proposal](pr-review-unattended-design.md), how long a conflict or a red check
+lasts and whether a session was there for it.
+
+- **`queuedAt`** is written when the job is queued. A re-queue on a new head
+  writes a new one: that is a new attempt with its own wait, and the object is
+  built afresh there, which also drops the old `deliveredAt` and `resolvedAt`.
+- **`resolvedAt`** is written once, on the change into `resolved`.
+
+`updatedAt` cannot stand in for either. It is the queue time only while the job
+is pending, and a resolved job has it rewritten on every pass, because the
+"mergeable again" branch runs for as long as the file exists.
+
+With the dispatcher's `deliveredAt`, the three give queue-to-delivery and
+queue-to-resolution, split by `sessionId` (null when no session was live as the
+job was queued). **Only the latest cycle of each PR is kept**, so a count over
+the queue is of PRs, not of incidents, and a job withdrawn by the merged half
+gets no `resolvedAt`.
+
 ## Failing checks
 
 The same shape as the conflict half — polled state, keyed on the head oid — with
