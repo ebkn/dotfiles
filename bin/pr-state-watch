@@ -105,6 +105,22 @@ trap 'release_lock "$lock"' EXIT
 # overlay -- see with_current_cwd in pr-review-common.sh.
 agents_json=$(with_current_cwd "$(claude agents --json 2>/dev/null || printf '[]')")
 
+# broken_since <job> -- when the trouble the job describes was FIRST seen, or
+# nothing when this queueing is the first sighting.
+#
+# queuedAt restarts on every re-queue, and a re-queue is what a push that does
+# not fix it causes. Measured from queuedAt alone, a PR whose session keeps
+# trying would look broken for less long than one nobody is working on -- the
+# comparison these stamps exist for. So the first sighting is carried through
+# re-queues for as long as the job has not resolved (or been withdrawn by a
+# merge), and starts over after that. A job from before the stamp existed falls
+# back to its queuedAt.
+broken_since() {
+  [ -f "$1" ] || return 0
+  jq -r 'select(.status != "resolved" and .status != "merged")
+    | .brokenSince // .queuedAt // empty' "$1" 2>/dev/null
+}
+
 session_for_worktree() {
   session_in_worktree "$agents_json" "$2" "$(worktree_paths_json "$1")" |
     jq -r '.sessionId // empty' 2>/dev/null
@@ -280,10 +296,12 @@ while IFS= read -r repo; do
               "$repo" "$pr" "$branch" "${session:-no live session}"
             queued_ci=$((queued_ci + 1))
             if [ "$dry_run" -eq 0 ]; then
+              since=$(broken_since "$ci_job")
               jq -n \
                 --arg repo "$repo" --argjson pr "$pr" --arg url "$url" --arg title "$title" \
                 --arg branch "$branch" --arg head "$head" --arg worktree "$worktree" \
-                --arg session "$session" --arg now "$now" --argjson failed "$failed" '
+                --arg session "$session" --arg now "$now" --argjson failed "$failed" \
+                --arg since "${since:-$now}" '
                 { kind: "ci",
                   repo: $repo, pr: $pr, url: $url, title: $title,
                   branch: $branch, worktree: $worktree,
@@ -293,6 +311,7 @@ while IFS= read -r repo; do
                   pending: [ { id: ("ci:" + $head), kind: "ci",
                                branch: $branch, head: $head,
                                checks: $failed, at: $now } ],
+                  brokenSince: $since,
                   queuedAt: $now,
                   updatedAt: $now }' >"$ci_job.tmp" && mv "$ci_job.tmp" "$ci_job"
               /bin/rm -f "$ci_job.tmp" 2>/dev/null
@@ -388,10 +407,12 @@ while IFS= read -r repo; do
     # `pending` holds exactly one item and REPLACES rather than accumulates,
     # the opposite of the review path. Two conflicts on one PR are not two
     # things to address: the older one describes a head that no longer exists.
+    since=$(broken_since "$job")
     jq -n \
       --arg repo "$repo" --argjson pr "$pr" --arg url "$url" --arg title "$title" \
       --arg branch "$branch" --arg base "$base" --arg head "$head" \
-      --arg worktree "$worktree" --arg session "$session" --arg now "$now" '
+      --arg worktree "$worktree" --arg session "$session" --arg now "$now" \
+      --arg since "${since:-$now}" '
       { kind: "conflict",
         repo: $repo, pr: $pr, url: $url, title: $title,
         branch: $branch, base: $base, worktree: $worktree,
@@ -400,6 +421,7 @@ while IFS= read -r repo; do
         conflictHead: $head,
         pending: [ { id: ("conflict:" + $head), kind: "conflict",
                      branch: $branch, base: $base, head: $head, at: $now } ],
+        brokenSince: $since,
         queuedAt: $now,
         updatedAt: $now }' >"$job.tmp" && mv "$job.tmp" "$job"
     /bin/rm -f "$job.tmp" 2>/dev/null

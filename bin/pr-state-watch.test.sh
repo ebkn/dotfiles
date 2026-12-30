@@ -287,6 +287,23 @@ run >/dev/null
 eq 'conflicting again starts a new queue time' 'yes' \
   "$([[ "$(job .queuedAt)" =~ $iso ]] && [ "$(job .queuedAt)" != 2001-01-01T00:00:00Z ] && echo yes || echo no)"
 eq 'with no resolve time carried over' 'null' "$(job .resolvedAt)"
+# queuedAt restarts with every push that does not fix it, so on its own it would
+# make a PR with a session at work look broken for less long than one with none:
+# the comparison the measurement exists for. brokenSince is the first sighting
+# and rides through those re-queues, until the PR is whole again.
+eq 'the first sighting is recorded too' "$(job .queuedAt)" "$(job .brokenSince)"
+stamp brokenSince 2004-04-04T00:00:00Z
+prs CONFLICTING false sha-s
+run >/dev/null
+eq 'precondition: the new head was re-queued' 'sha-s' "$(job .conflictHead)"
+eq 'a push that still conflicts keeps the first sighting' '2004-04-04T00:00:00Z' "$(job .brokenSince)"
+prs MERGEABLE false sha-s
+run >/dev/null
+prs CONFLICTING false sha-s
+run >/dev/null
+eq 'a conflict after it had resolved is a new sighting' "$(job .queuedAt)" "$(job .brokenSince)"
+prs CONFLICTING false sha-r
+run >/dev/null
 # The usual path, and the one the measurement is mostly about: the dispatcher
 # delivered the job first, so it resolves from "delivered", not from "pending".
 stamp status delivered
@@ -587,6 +604,13 @@ run >/dev/null
 eq 'failing again starts a new queue time' 'yes' \
   "$([[ "$(cijob .queuedAt)" =~ $iso ]] && [ "$(cijob .queuedAt)" != 2001-01-01T00:00:00Z ] && echo yes || echo no)"
 eq 'with no resolve time carried over' 'null' "$(cijob .resolvedAt)"
+# The first sighting, as in the conflict half.
+eq 'a failure after it had gone green is a new sighting' "$(cijob .queuedAt)" "$(cijob .brokenSince)"
+cistamp brokenSince 2004-04-04T00:00:00Z
+prs MERGEABLE false head3 feature/x "[$(check lint COMPLETED FAILURE)]"
+run >/dev/null
+eq 'precondition: the new head was re-queued' 'head3' "$(cijob .ciHead)"
+eq 'a push that still fails keeps the first sighting' '2004-04-04T00:00:00Z' "$(cijob .brokenSince)"
 
 echo "-- a draft IS queued for CI --"
 # A red check on a draft is exactly what you want dealt with BEFORE marking it

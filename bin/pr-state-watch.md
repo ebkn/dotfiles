@@ -120,22 +120,30 @@ to measure, for [the unattended-handling
 proposal](pr-review-unattended-design.md), how long a conflict or a red check
 lasts and whether a session was there for it.
 
-- **`queuedAt`** is written when the job is queued. A re-queue on a new head
-  writes a new one: that is a new attempt with its own wait, and the object is
-  built afresh there, which also drops the old `deliveredAt` and `resolvedAt`.
+- **`queuedAt`** is written when the job is queued. A re-queue — on a new head,
+  or on the same head after the job had resolved — writes a new one: that is a
+  new attempt with its own wait, and the object is built afresh there, which
+  also drops the old `deliveredAt` and `resolvedAt`.
+- **`brokenSince`** is the first sighting. It is carried through re-queues for as
+  long as the job has not resolved, and starts over after that. It is the start
+  of "how long the PR was broken"; `queuedAt` is not, because a push that does
+  not fix the problem restarts it — so a PR whose session keeps trying would
+  measure as broken for less long than one nobody is working on, which is the
+  comparison these stamps are for.
 - **`resolvedAt`** is written once, on the change into `resolved`.
 
 `updatedAt` cannot stand in for either. It is the queue time only while the job
 is pending, and a resolved job has it rewritten on every pass, because the
 "mergeable again" branch runs for as long as the file exists.
 
-With the dispatcher's `deliveredAt`, the three give queue-to-delivery and
-queue-to-resolution, split by `sessionId` (null when no session was live as the
+With the dispatcher's `deliveredAt`, they give queue-to-delivery
+(`queuedAt` to `deliveredAt`) and broken-to-resolved (`brokenSince` to
+`resolvedAt`), split by `sessionId` (null when no session was live as the
 job was queued). **Only the latest cycle of each PR is kept**, so a count over
 the queue is of PRs, not of incidents, and a job withdrawn by the merged half
 gets no `resolvedAt`.
 
-Read the measurement over jobs that carry **both** stamps. A job queued before
+Read the measurement over jobs that carry the stamps it needs. A job queued before
 the stamps existed (2026-12-30) has no `queuedAt`, and one already resolved by
 then never gets a `resolvedAt`. A red check's `resolvedAt` can also run late: the
 CI half is skipped while the PR conflicts, so checks that went green during a

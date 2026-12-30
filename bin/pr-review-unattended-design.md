@@ -88,7 +88,9 @@ is pending: once the PR is mergeable or green again, every pass of
 - `resolvedAt`, written once, on the change into `resolved`.
 
 **Both are in place as of 2026-12-30** (`pr-state-watch.md`, "`queuedAt` and
-`resolvedAt`"); a re-queue on a new head starts a new `queuedAt`. Look again
+`resolvedAt`"), with a third, `brokenSince`: a re-queue starts a new `queuedAt`,
+so the first sighting is kept separately, or a PR whose session keeps pushing
+fixes would measure as broken for less long than one with no session. Look again
 after two weeks of jobs.
 
 With `deliveredAt`, which exists, they give queue-to-delivery and
