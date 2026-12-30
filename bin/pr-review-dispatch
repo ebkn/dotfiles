@@ -126,7 +126,21 @@ trap 'release_lock "$lock"; /bin/rm -f "$snap"' EXIT
 jobs_todo=()
 for job in "$STATE_DIR"/jobs/*.json; do
   [ -f "$job" ] || continue
-  [ "$(jq -r '.pending | length' "$job" 2>/dev/null || echo 0)" -gt 0 ] || continue
+  # One jq per job, as before, now answering two questions. The flag is 0/1 and
+  # the count a number, so neither field can be empty: tab is IFS whitespace, and
+  # an empty field would arrive short with everything after it shifted. The
+  # worktree comes last, where nothing can shift into it.
+  IFS=$'\t' read -r n_todo gone_said gone_wt <<<"$(jq -r '
+    [ (.pending | length), (if .goneReportedAt then 1 else 0 end),
+      (.worktree // "") ] | @tsv' "$job" 2>/dev/null)"
+  [ "${n_todo:-0}" -gt 0 ] || continue
+  # A job whose worktree is gone can never be delivered and never expires, so
+  # once that has been said (see the hold below) it is out of the scan for as
+  # long as the directory stays gone. Left in, about a hundred such jobs each
+  # wrote a line every 30 seconds and kept the registry read on every tick. The
+  # directory is tested again each time: a branch checked out there again puts
+  # the job back in play.
+  if [ "${gone_said:-0}" = 1 ] && [ ! -d "$gone_wt" ]; then continue; fi
   jobs_todo+=("$job")
 done
 [ ${#jobs_todo[@]} -gt 0 ] || exit 0
@@ -633,9 +647,20 @@ for job in "${jobs_todo[@]}"; do
       continue
     fi
     if [ ! -d "$worktree" ]; then
+      # Reached twice only by a path the scan's @tsv escaped (a backslash or a
+      # tab in it): the scan then tests a different string and lets the job
+      # through. Already said, so say nothing more.
+      [ -z "$(jq -r '.goneReportedAt // empty' "$job")" ] || continue
       printf 'hold  %s: worktree %s is gone; no session can be resolved and resume has nowhere to run\n' \
         "$label" "$worktree"
       held=$((held + 1))
+      # Said once, and recorded so that the scan can skip it. Only the stamp is
+      # written: pending, seen and status are untouched, so the feedback is as
+      # queued as it was. Not on a dry run, which must not use up the one report.
+      [ "$dry_run" -eq 0 ] || continue
+      jq --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '.goneReportedAt = $now' \
+        "$job" >"$job.tmp" && mv "$job.tmp" "$job"
+      /bin/rm -f "$job.tmp" 2>/dev/null
       continue
     fi
 

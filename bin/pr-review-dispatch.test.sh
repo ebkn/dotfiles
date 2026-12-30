@@ -803,6 +803,33 @@ case "$out" in
   *) ok "it does not repeat advice that cannot apply" ;;
 esac
 
+# That hold is said ONCE. Nothing expires such a job and nothing can ever deliver
+# it, so repeating the line every 30 seconds wrote ~100 lines a tick on this
+# machine (a 97 MB log) around the few holds that were news. The job itself is
+# untouched: the queue is still the only copy of that feedback.
+out=$(RESUME=1 run)
+eq "the next run says nothing about it" "" "$out"
+eq "the job is still queued" "pending" "$(job .status)"
+eq "with its items" "2" "$(job '.pending | length')"
+out=$(run --dry-run)
+eq "nor does a dry run repeat it" "" "$out"
+
+# Silence is for a worktree that is gone, not for the job: once the branch is
+# checked out there again the job is back in play and holds for the ordinary
+# reason, which CAN change.
+mkdir -p "$TMP/gone-worktree"
+out=$(run)
+has "a worktree that came back is reported again" "$out" "hold  acme/widget#42: no live session"
+/bin/rm -rf "$TMP/gone-worktree"
+
+# A dry run reports the hold without recording that it was said, or the real
+# run after it would stay silent about a job nobody was told of.
+reset
+make_job "$TMP/gone-worktree"
+run --dry-run >/dev/null
+out=$(run)
+has "a dry run does not use up the one report" "$out" "worktree $TMP/gone-worktree is gone"
+
 # Both detectors queue with a null sessionId when no session was live, so this
 # is the common shape under RESUME=1 -- where advice to set RESUME=1 is circular.
 reset
