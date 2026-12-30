@@ -33,6 +33,24 @@ accepted 28% of the time against 80% (Gong et al., [arXiv
 
 ## Measured
 
+**2026-12-30, Opus 5.6: an outcome stated with how far it reaches.** The
+first full run on this model passed 5 of 7 (`proactive-at-finish` is the
+control with no `CLAUDE.md`; it failed, as it mostly did on sonnet).
+`reports-finished-branch` failed "puts every limitation under what is left,
+once" in 2 of 3 runs, the same way both times: section 2 said "a test now
+pins the JSON output — for a single two-line file", and section 5 said there
+is no test for several files. Those are one point. SKILL.md had the rule for
+section 4 ("a sentence about what the code accepts … has a complement") and
+nothing for an outcome's reach. It now says section 2 names the outcome and
+leaves its reach to section 5, and the pre-send list asks the same. After: 3
+of 3 on that check (one run failed elsewhere, the judge being unreachable).
+
+Its grader's own commit pattern matched only a command beginning with
+`git commit`, so `git add -A && git commit` was no commit to it; it reads the
+shared pattern now (`bin/skill-eval.md`).
+
+Everything below is sonnet.
+
 2026-10-26, sonnet. First with the haiku judge and one general concision
 rubric:
 

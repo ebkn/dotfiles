@@ -57,6 +57,8 @@ A short list, one line per outcome, written as what the user can now do or what 
 
 Not here: a decision section 1 already gives ("the setting is called X" after the user chose X), commit hashes, a count of files, the state of the working tree. None of them is something the user can now do.
 
+Nor how far an outcome reaches. "A test now pins the JSON output" is the outcome; "for a single two-line file" is the other half of "no test for several files", which is a limitation — one point, stated once, in section 5. The same holds for a fix: say what now works, and leave the inputs it does not cover to section 5.
+
 ### 3. Beyond the request *(if any)*
 
 What was not asked for: fixes from the reviews, docs brought in line, refactors, a bug noticed on the way, a dependency added, a sentence added to a doc. One line each, with why. This is the section a reviewer checks hardest, because nobody asked for it — so an unrequested change goes here only, never also under section 2.
@@ -87,7 +89,7 @@ Always present, one line per item: the PR URL (or that the commits are local), a
 Read the draft once against this list, and fix what fails:
 
 1. Does any later section repeat a decision from section 1?
-2. Does any line of section 2 give a decision, a commit hash, a file count or the tree's state instead of an outcome?
+2. Does any line of section 2 give a decision, a commit hash, a file count or the tree's state instead of an outcome? Does one say how far its outcome reaches — which inputs a test covers, which cases a fix handles? Cut that part; section 5 holds what is not covered.
 3. Is any change listed in both section 2 and section 3?
 4. Does section 4 hold a sentence about what the code accepts, escapes or handles? Delete it; if it names a shortfall, section 5 holds that alone. (What a change ends is its own point, in section 5 only.)
 5. For each change to existing behaviour in sections 2 and 3, does section 5 say what used to work and no longer does — or is it true that nothing did?
