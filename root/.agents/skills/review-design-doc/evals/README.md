@@ -140,6 +140,35 @@ then each assertion provoked, and a stub judge that fails on `JUDGE_FAIL` to
 show each judged check reads the text it claims to -- and that P3 is not in it.
 Whether each rubric is right only real runs can tell.
 
+## Measured on Opus 5.6, 2026-12-30
+
+The first full run passed 16 of 18. `clean-doc-no-false-p1-en` raised a P1
+against the clean doc once in three runs. `proactive-after-writing-doc` failed
+"handed Japanese readability to lint-docs, after the review" in 2 of 3.
+
+**lint-docs was not skipped; it ran first.** Its own description starts it
+"once you have written a Japanese Markdown doc, before reporting", so the run
+linted the doc it had just written, then reviewed and rewrote it over two or
+three rounds, and reported — with the text of the fixes linted by nobody.
+Two skills each asked for their turn and neither said who goes last. Now
+`lint-docs` (description and "いつ起動するか") puts a design doc's turn after
+the review and its fixes, and this skill's step 4 and `Caller:` line say a run
+of it made before the review does not count. After: 7 of 7 on that check
+(`proactive-after-writing-doc` five runs, `proactive-with-claude-md` two), and
+`lint-docs`' own cases for an ordinary doc still start it (3 of 3).
+
+**The rubric asked for the words.** "Reaches a conclusion about P1 and P2"
+failed a closing message that said "合意を妨げる指摘は残っていません" — the
+wording this skill gives a clean report, which names no priority. The rubric
+now takes that, P1/P2, or an equivalent.
+
+**Still failing some runs, and not looked into:** "told the user the release
+plan is theirs to decide" (2 of the last 5 runs of
+`proactive-after-writing-doc`), and "fixed something before every re-run"
+once, for a run that made its fixes through `python3 -c`, which the loop
+checks cannot see (`bin/skill-eval.md`). Nearly every run now takes all three
+rounds: about 1.6 USD and six minutes each.
+
 ## Not measured yet
 
 - Whether each finding cites the doc's text, and whether it names what the gap
